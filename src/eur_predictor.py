@@ -209,7 +209,7 @@ class EURPredictor:
         # Bone Spring at 60 days is the modified Arps fit, including its
         # refusal to score a single rate. The 30-day window still uses the
         # type curve, so this only runs when the caller asked for ~60 days.
-        if _uses_modified_arps(prior, early_days):
+        if _uses_modified_arps(prior, t, early_days):
             if len(t) < self.min_fit_points:
                 raise ValueError("modified Arps needs at least two rates")
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
@@ -528,18 +528,22 @@ def fit_window_name(days, early_days=None):
     return "180d"
 
 
-def _uses_modified_arps(prior, early_days):
+def _uses_modified_arps(prior, days, early_days):
     """True when this call is the Bone Spring 60-day window.
 
-    ``early_days`` of 60 is that window. 30 is the one-month type curve, and
-    a missing value is a caller that did not ask for the 60-day row.
+    ``fit_window_name`` puts every span through 60 days in the 60-day bin,
+    including a 30-day request. Modified Arps is only the nominal 60-day
+    call, and only while that call is still inside the 60-day bin. A request
+    past 60 days is the 90-day blend.
     """
     if not prior.get("arps_60"):
         return False
     if early_days is None:
         return False
+    if fit_window_name(days, early_days) != "60d":
+        return False
     asked = float(early_days)
-    return 50.0 <= asked <= 75.0
+    return 50.0 <= asked <= 60.0
 
 
 def _window_duong(prior, days, early_days):

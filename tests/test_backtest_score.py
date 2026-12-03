@@ -122,6 +122,31 @@ def test_scoreboard_counts_failed_fits_as_unscored():
     assert np.isfinite(app["b"].iloc[0])
 
 
+def test_bone_spring_60_day_one_rate_is_unscored_without_an_explicit_prior():
+    # The caller omitted the prior. The fitter still loads the shipped Bone
+    # Spring prior, so a single rate in the 60-day window stays unscored.
+    oils = [9000, 0] + [8000 - 40 * i for i in range(94)]
+    frame = _series(oils)
+    frame["well_id"] = "4240000002"
+    frame["play"] = "bone_spring"
+    rows, _reference = hindcast_well(frame)
+    errors = pd.DataFrame(rows)
+    app = errors[
+        (errors["fit_window"] == "60d")
+        & (errors["model"] == "current_app")
+        & (errors["target"] == "36m")
+    ]
+    assert bool(app["fit_ok"].iloc[0]) is False
+    assert app["pct_error"].isna().all()
+    early = errors[
+        (errors["fit_window"] == "30d")
+        & (errors["model"] == "current_app")
+        & (errors["target"] == "36m")
+    ]
+    assert bool(early["fit_ok"].iloc[0]) is True
+    assert early["n_fit_points"].iloc[0] == 1
+
+
 def test_classify_play_keeps_the_two_plays_apart():
     assert classify_play("PHANTOM (WOLFCAMP)") == "wolfcamp"
     assert classify_play("SANDBAR (BONE SPRING)") == "bone_spring"

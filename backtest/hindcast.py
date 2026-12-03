@@ -232,16 +232,18 @@ def _forecast_volumes(model, params, frame):
     return out
 
 
-def _app_early_days(window, app_prior):
+def _app_early_days(window):
     """Nominal window the app fitter should see.
 
-    180 days keeps a short series on the 180-day curve. 60 days is passed
-    only for the Bone Spring modified-Arps window, so a single rate there is
-    unscored and a 30-day type curve is left alone.
+    180 days keeps a short series on the 180-day curve. 60 days is always
+    passed. The fitter applies modified Arps only when the resolved prior
+    has that flag, including when the caller omitted the prior and the
+    shipped Bone Spring prior is used. A 30-day call stays unset and remains
+    the type curve.
     """
     if window == "180d":
         return 180.0
-    if window == "60d" and isinstance(app_prior, dict) and app_prior.get("arps_60"):
+    if window == "60d":
         return 60.0
     return None
 
@@ -279,7 +281,7 @@ def hindcast_well(frame, app_prior=None):
                         play=play,
                         early_uptime=early_uptime,
                         early_until=early_until,
-                        early_days=_app_early_days(window, app_prior),
+                        early_days=_app_early_days(window),
                     )
                 else:
                     params = FITTERS[model](days, rates)

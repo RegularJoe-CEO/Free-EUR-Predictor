@@ -187,6 +187,14 @@ def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
     assert two["qi"] == pytest.approx(baseline[0])
     assert two["di"] == pytest.approx(baseline[1])
     assert two["b"] == pytest.approx(baseline[2])
+    # A request past 60 days is the 90-day blend, not modified Arps.
+    wider = predictor.predict(
+        pd.DataFrame({"days": [15.0, 45.0, 75.0], "rate_bblpd": [1200.0, 800.0, 500.0]}),
+        early_days=75,
+        play="bone_spring",
+    )
+    assert wider["method"] == "blended"
+    assert wider["blend_weight"] == pytest.approx(0.75)
     still_blend = predictor.predict(
         pd.DataFrame({"days": days, "rate_bblpd": rate}),
         early_days=90,
