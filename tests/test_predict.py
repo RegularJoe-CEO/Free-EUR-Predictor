@@ -86,6 +86,54 @@ def test_fit_matches_the_modified_arps_baseline():
     assert got[2] <= EURPredictor.b_max + 1e-9
 
 
+def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
+    # Three monthly midpoints are the scoreboard's 90-day window.
+    days = np.array([15.0, 45.0, 75.0])
+    predictor = EURPredictor()
+    rate = predictor.arps_hyperbolic(days, 1200.0, 0.004, 0.6)
+    result = predictor.predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate}),
+        early_days=90,
+        play="bone_spring",
+    )
+    assert result["ok"] is True
+    assert result["method"] == "blended"
+    assert result["blend_weight"] == pytest.approx(0.75)
+    assert result["m"] == pytest.approx(1.45)
+    assert result["q1"] is not None and result["a"] is not None
+    # qi, di, b stay the hyperbolic fit. They are not q1, a, m.
+    hyperbolic = predictor.fit_modified_hyperbolic(days, rate)
+    assert result["qi"] == pytest.approx(hyperbolic[0])
+    assert result["di"] == pytest.approx(hyperbolic[1])
+    assert result["b"] == pytest.approx(hyperbolic[2])
+    assert result["qi"] != pytest.approx(result["q1"])
+    blended = predictor.curve(
+        np.array([30.0, 400.0]),
+        result["qi"], result["di"], result["b"],
+        kind=2,
+        duong_q1=result["q1"], duong_a=result["a"], duong_m=result["m"],
+        blend_weight=result["blend_weight"],
+    )
+    pure_h = predictor.rate(np.array([30.0, 400.0]), result["qi"], result["di"], result["b"])
+    pure_d = predictor.forecast_rate(np.array([30.0, 400.0]), result["q1"], result["a"], result["m"])
+    np.testing.assert_allclose(blended, 0.25 * pure_h + 0.75 * pure_d)
+    # 60-day and 180-day Bone Spring windows stay on the hyperbolic.
+    short = predictor.predict(
+        pd.DataFrame({"days": days[:2], "rate_bblpd": rate[:2]}),
+        early_days=60,
+        play="bone_spring",
+    )
+    assert short["method"] == "modified_hyperbolic"
+    assert short["blend_weight"] is None
+    long = predictor.predict(
+        pd.DataFrame({"days": np.array([15.0, 45.0, 75.0, 165.0]), "rate_bblpd": [1200, 800, 500, 300]}),
+        early_days=180,
+        play="bone_spring",
+    )
+    assert long["method"] == "modified_hyperbolic"
+    assert long["blend_weight"] is None
+
+
 def test_short_window_uses_the_prior_m_and_stays_finite():
     # Three early rates of a b=1.8 hyperbola. A free b would follow that
     # curve. The app keeps the play prior's m and still stops at the limit.
