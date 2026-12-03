@@ -1,7 +1,7 @@
 [project]
 name = "free-eur-predictor"
 version = "4.0"
-dependencies = ["streamlit", "pandas", "numpy", "matplotlib", "scipy"]
+dependencies = ["streamlit", "pandas", "numpy", "matplotlib", "scipy", "pyshp"]
 
 [build-system]
 requires = ["setuptools>=61"]

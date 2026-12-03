@@ -17,8 +17,10 @@ Held-out median absolute percent error on 36-month cumulative oil is in [BACKTES
 | Eagle Ford | 41.9% | 38.8% | 20.3% | 10.8% |
 | Middle Bakken | 33.2% | 33.7% | 24.6% | 21.4% |
 | Three Forks | 26.7% | 33.5% | 37.0% | 18.3% |
+| Midland | 30.4% | 24.6% | 21.2% | 12.1% |
+| DJ Basin | 39.5% | 30.2% | 18.4% | 18.0% |
 
-At 180 days the app is ahead of Duong on Wolfcamp (14.6% vs 26.5%), Bone Spring (21.1% vs 25.9%), Eagle Ford (10.8% vs 18.8%), Middle Bakken (21.4% vs 34.8%), and Three Forks (18.3% vs 31.9%). At 90 days the app is ahead of Duong on Wolfcamp (22.9% vs 51.6%), Bone Spring (27.1% vs 50.8%), Eagle Ford (20.3% vs 47.8%), and Middle Bakken (24.6% vs 47.8%). Three Forks is 37.0% vs Duong 38.8%. Duong is not scored at 30 or 60 days. The one cell that still loses is Three Forks at 12 months on a 90-day fit: the app is 25.3% against 21.0% for Duong. That cell was the same on the previous scoreboard.
+At 180 days the app is ahead of Duong on Wolfcamp (14.6% vs 26.5%), Bone Spring (21.1% vs 25.9%), Eagle Ford (10.8% vs 18.8%), Middle Bakken (21.4% vs 34.8%), Three Forks (18.3% vs 31.9%), Midland (12.1% vs 15.2%), and DJ Basin (18.0% vs 31.8%). At 90 days the app is ahead of Duong on Wolfcamp (22.9% vs 51.6%), Bone Spring (27.1% vs 50.8%), Eagle Ford (20.3% vs 47.8%), Middle Bakken (24.6% vs 47.8%), Midland (21.2% vs 41.8%), and DJ Basin (18.4% vs 67.2%). Three Forks is 37.0% vs Duong 38.8%. Duong is not scored at 30 or 60 days. The one cell that still loses is Three Forks at 12 months on a 90-day fit: the app is 25.3% against 21.0% for Duong. Midland and DJ Basin do not lose a scored cell to modified Arps or Duong. The five plays that were already on the scoreboard match main on every current-app cell. Their EUR ratio is shrunk inside that fixed group, so adding these two basins does not move them.
 
 ## Error band
 
@@ -36,7 +38,7 @@ The page uses the late-life EUR row when its tails stay within 5 times that medi
 
 On the chart, P90, P50, and P10 start at the model rate at the end of the fit and at the oil already produced. The scoreboard correction ramps in over the next 12 months, and the integral to the economic limit still matches those EUR outcomes. It is not an uncertainty on each day's rate.
 
-The row is late-life EUR for the current model, the play you select, and the fit window (30, 60, 90, or 180 days). Plays in the scoreboard are Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks. If the published P10 signed error is -100%, the high case is not a finite multiple and the app says so.
+The row is late-life EUR for the current model, the play you select, and the fit window (30, 60, 90, or 180 days). Plays in the scoreboard are Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, Three Forks, Midland, and DJ Basin. If the published P10 signed error is -100%, the high case is not a finite multiple and the app says so.
 
 The numbers are 5-fold held out by well. The curve on the page uses the shipped play prior, fit on the whole play. A scored well used a prior fit on the other folds.
 

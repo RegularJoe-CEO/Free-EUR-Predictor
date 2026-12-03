@@ -61,12 +61,15 @@ TEXAS_PLAYS = ("wolfcamp", "bone_spring")
 EAGLE_FORD_PLAYS = ("eagle_ford",)
 RRC_PLAYS = TEXAS_PLAYS + EAGLE_FORD_PLAYS
 BAKKEN_PLAYS = ("middle_bakken", "three_forks")
+NEW_PLAYS = ("midland", "dj_basin")
 PLAY_LABEL = {
     "wolfcamp": "Wolfcamp",
     "bone_spring": "Bone Spring",
     "eagle_ford": "Eagle Ford",
     "middle_bakken": "Middle Bakken",
     "three_forks": "Three Forks",
+    "midland": "Midland",
+    "dj_basin": "DJ Basin",
 }
 
 
@@ -90,6 +93,21 @@ def load_inputs():
         nd_production = pd.read_csv(nd_prod_path, dtype={"well_id": str, "ym": str})
         wells = pd.concat([wells, nd_wells], ignore_index=True)
         production = pd.concat([production, nd_production], ignore_index=True)
+    for wells_name, prod_name in (
+        ("midland_wells.csv", "midland_production.csv"),
+        ("dj_wells.csv", "dj_production.csv"),
+    ):
+        extra_wells_path = DATA_DIR / wells_name
+        extra_prod_path = DATA_DIR / prod_name
+        if not extra_wells_path.exists() or not extra_prod_path.exists():
+            continue
+        extra_wells = pd.read_csv(
+            extra_wells_path,
+            dtype={"well_id": str, "api10": str, "first_ym": str, "lease_no": str},
+        )
+        extra_production = pd.read_csv(extra_prod_path, dtype={"well_id": str, "ym": str})
+        wells = pd.concat([wells, extra_wells], ignore_index=True)
+        production = pd.concat([production, extra_production], ignore_index=True)
     source = json.loads(source_path.read_text()) if source_path.exists() else {}
     return wells, production, source
 
@@ -356,7 +374,7 @@ def _eur_ratio_section(rows):
     table = _markdown_table(show, list(show.columns))
     return f"""## Late-life EUR
 
-The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the all-play median by n/(n+k), where n is the number of training wells in the play. k is chosen on the inner folds of that training set (seed 4860), by the lowest EUR median absolute error. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
+The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland and the DJ Basin each use only their own wells. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
 
 {table}
 
@@ -426,11 +444,11 @@ def render_report(source, wells, table, diagnostics, references, bakken_diagnost
         & (show["Model"].isin(["current app", "modified Arps", "Duong"]))
     ]
     sections = []
-    for play in RRC_PLAYS + BAKKEN_PLAYS:
+    for play in RRC_PLAYS + BAKKEN_PLAYS + NEW_PLAYS:
         part = show[show["Play"] == play]
         if part.empty:
             continue
-        sections.append(f"### {play.replace('_', ' ').title()}\n\n" + _markdown_table(part, columns))
+        sections.append(f"### {PLAY_LABEL.get(play, play.replace('_', ' ').title())}\n\n" + _markdown_table(part, columns))
 
     if len(references):
         texas_refs = references[references["play"].isin(list(RRC_PLAYS))]
@@ -465,6 +483,22 @@ def render_report(source, wells, table, diagnostics, references, bakken_diagnost
             "workbook at a time ([monthly production report index](https://www.dmr.nd.gov/oilgas/mprindex.asp)), "
             "not a single well-history file."
         )
+    extra_rows = []
+    if source.get("midland"):
+        extra_rows.append(f"| Midland | {counts.get('midland', 0)} |")
+    if source.get("dj"):
+        extra_rows.append(f"| DJ Basin | {counts.get('dj_basin', 0)} |")
+    if extra_rows:
+        new_sample = (
+            "\nMidland is 120 Spraberry and Wolfcamp single-well leases in six Midland Basin counties. "
+            "DJ Basin is 120 horizontal Niobrara and Codell wells from the free Colorado ECMC downloads. "
+            "Both keep at least 108 continuous months from first oil in 2012-2017. "
+            "The file hashes are `midland` and `dj` in `backtest/data/source.json`.\n\n"
+            + "| Play | Wells |\n| --- | --- |\n"
+            + "\n".join(extra_rows)
+        )
+    else:
+        new_sample = ""
 
     pdq_url = source.get("pdq_url", "")
     permit_url = source.get("horizontal_permits_url", "")
@@ -482,7 +516,7 @@ Rebuild the cache from the public RRC and NDIC files with:
 python -m backtest.fetch_public
 ```
 
-The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_RAW` (default `/tmp/rrc`), and the NDIC monthly workbooks into `$BACKTEST_RAW/ndic`. Those archives are not committed. The scoreboard command reads only `backtest/data/`. `python -m backtest.fetch_public --only ndic` rebuilds the Bakken files and leaves the Texas CSVs in place.
+The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_RAW` (default `/tmp/rrc`), and the NDIC monthly workbooks into `$BACKTEST_RAW/ndic`. Those archives are not committed. The scoreboard command reads only `backtest/data/`. `python -m backtest.fetch_public --only ndic` rebuilds the Bakken files and leaves the Texas CSVs in place. `python -m backtest.fetch_public --only midland` rebuilds the Midland files from that same PDQ dump. `python -m backtest.fetch_public --only dj` rebuilds the DJ Basin files from the ECMC downloads in `$BACKTEST_RAW/ecmc`.
 
 ## Sample
 
@@ -492,6 +526,7 @@ The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_
 | --- | --- |
 {rrc_counts}
 {bakken_sample}
+{new_sample}
 
 ## Where the data comes from
 
@@ -528,7 +563,7 @@ Months are counted from the first month with oil greater than zero. Nominal day 
 | 90 days | 3 | three calendar months |
 | 180 days | 6 | six calendar months |
 
-Each producing month is placed at its calendar midpoint, in days since the start of the first producing month. Shut-in months (oil = 0) stay on that calendar so later midpoints keep the gap, and they are left out of the rate fit. Actual cumulative oil is the sum of reported monthly oil, including zeros. When a month reports days on production between 1 and the calendar length, the rate is monthly oil divided by that count. A missing count, a zero, or a longer count uses the calendar length. NDIC supplies that count. RRC does not, so RRC rates use the calendar length.
+Each producing month is placed at its calendar midpoint, in days since the start of the first producing month. Shut-in months (oil = 0) stay on that calendar so later midpoints keep the gap, and they are left out of the rate fit. Actual cumulative oil is the sum of reported monthly oil, including zeros. When a month reports days on production between 1 and the calendar length, the rate is monthly oil divided by that count. A missing count, a zero, or a longer count uses the calendar length. NDIC and the Colorado ECMC production reports supply that count. RRC does not, so RRC and Midland rates use the calendar length.
 
 Targets are actual cumulative oil at 12, 24, and 36 months, and a late-life EUR reference. The reference is cumulative oil through the last reported month plus the remaining oil from an exponential decline fit to the last 24 months (at least 12 of them producing). The exponential stops at {ECONOMIC_LIMIT_BBLPD:.0f} bbl/d or 40 years. If the fitted tail is flatter than a {DMIN_EFFECTIVE_ANNUAL:.0%} effective annual decline, or is still rising, the tail is replaced by that 6% floor. {ref_line} This reference is not measured ultimate recovery. On a shale well that is still in transient flow, the floor cuts the tail and the exponential ignores a hyperbolic b, so the reference can sit below a real EUR.
 
@@ -596,14 +631,14 @@ def main():
     write_shipped_priors(full_sample_priors(cases))
     errors, references = run_hindcast(wells, production, app_priors=app_priors)
     errors, eur_ratio_rows = apply_eur_ratios(errors)
-    ratios, ratio_k = shipped_ratios(errors)
+    ratios, ratio_ks = shipped_ratios(errors)
     priors_path = ROOT / "src" / "play_priors.json"
     if priors_path.exists():
         shipped = json.loads(priors_path.read_text())
         for play, ratio in ratios.items():
             if play in shipped and isinstance(shipped[play], dict):
                 shipped[play]["eur_ratio"] = ratio
-                shipped[play]["eur_ratio_k"] = ratio_k
+                shipped[play]["eur_ratio_k"] = ratio_ks[play]
         priors_path.write_text(json.dumps(shipped, indent=2, sort_keys=True) + "\n")
     table = scoreboard_table(errors)
     texas_errors = errors[errors["play"].isin(list(TEXAS_PLAYS))]
@@ -612,6 +647,11 @@ def main():
     diagnostics = current_model_diagnostics(texas_errors)
     eagle_diagnostics = current_model_diagnostics(eagle_errors) if len(eagle_errors) else pd.DataFrame()
     bakken_diagnostics = current_model_diagnostics(bakken_errors) if len(bakken_errors) else pd.DataFrame()
+    play_diagnostics = {}
+    for play in NEW_PLAYS:
+        part = errors[errors["play"] == play]
+        if len(part):
+            play_diagnostics[play] = current_model_diagnostics(part)
     percent_cols = ["median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"]
     written = table.copy()
     for col in percent_cols:
@@ -634,6 +674,10 @@ def main():
         bakken_out = bakken_diagnostics.copy()
         bakken_out.insert(0, "sample", "bakken")
         diag_out = pd.concat([diag_out, bakken_out], ignore_index=True)
+    for play, frame in play_diagnostics.items():
+        extra = frame.copy()
+        extra.insert(0, "sample", "midland" if play == "midland" else "dj")
+        diag_out = pd.concat([diag_out, extra], ignore_index=True)
     diag_out.to_csv(diag_path, index=False)
     REPORT_PATH.write_text(render_report(
         source, wells, written, report_diag, references, bakken_diagnostics, fold_rows,

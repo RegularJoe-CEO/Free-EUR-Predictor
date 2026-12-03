@@ -62,6 +62,48 @@ def test_ratio_changes_eur_and_leaves_the_36_month_forecast():
     ].median()
 
 
+def test_removing_another_basin_leaves_the_other_plays_unchanged():
+    """Midland and the DJ Basin are their own basins. Dropping them does not move Delaware or Bakken."""
+    rows = []
+    plays = ("wolfcamp", "bone_spring", "middle_bakken", "three_forks", "midland", "dj_basin")
+    for play_index, play in enumerate(plays):
+        # The added basins have a very different EUR/cum ratio, which would
+        # move a pool that mixed every play.
+        ratio = 3.5 if play in ("midland", "dj_basin") else 1.4 + 0.05 * play_index
+        for well in range(8):
+            well_id = f"{play_index}{well:03d}"
+            actual_36 = 100000.0 + 1000.0 * well
+            actual_eur = actual_36 * ratio
+            forecast_36 = actual_36 * 0.8
+            for window in ("30d", "60d", "90d", "180d"):
+                for target, actual, forecast in (
+                    ("36m", actual_36, forecast_36),
+                    ("eur", actual_eur, forecast_36 * 0.5),
+                ):
+                    rows.append({
+                        "well_id": well_id,
+                        "play": play,
+                        "fit_window": window,
+                        "fit_months": 1,
+                        "model": "current_app",
+                        "target": target,
+                        "actual_bbl": actual,
+                        "forecast_bbl": forecast,
+                        "pct_error": (forecast - actual) / actual * 100.0,
+                        "fit_ok": True,
+                    })
+    full = pd.DataFrame(rows)
+    held = full[~full["play"].isin(["midland", "dj_basin"])].copy()
+    full_out, _full_report = apply_eur_ratios(full)
+    held_out, _held_report = apply_eur_ratios(held)
+    keep = ~full_out["play"].isin(["midland", "dj_basin"])
+    left = full_out.loc[keep, ["well_id", "play", "fit_window", "target", "forecast_bbl", "pct_error"]]
+    right = held_out[["well_id", "play", "fit_window", "target", "forecast_bbl", "pct_error"]]
+    left = left.sort_values(["well_id", "fit_window", "target"]).reset_index(drop=True)
+    right = right.sort_values(["well_id", "fit_window", "target"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(left, right)
+
+
 def test_extended_tail_is_continuous_and_matches_the_target():
     days = np.arange(1, int(np.floor(CUM36_DAYS)) + 1, dtype=float)
     rate = 200.0 * np.exp(-0.002 * days)

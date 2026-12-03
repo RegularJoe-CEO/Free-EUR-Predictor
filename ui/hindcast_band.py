@@ -42,6 +42,8 @@ PLAYS = (
     ("eagle_ford", "Eagle Ford"),
     ("middle_bakken", "Middle Bakken"),
     ("three_forks", "Three Forks"),
+    ("midland", "Midland"),
+    ("dj_basin", "DJ Basin"),
 )
 # fit_diagnostics.csv is split by basin, not by play.
 PLAY_SAMPLE = {
@@ -50,6 +52,8 @@ PLAY_SAMPLE = {
     "eagle_ford": "eagle_ford",
     "middle_bakken": "bakken",
     "three_forks": "bakken",
+    "midland": "midland",
+    "dj_basin": "dj",
 }
 
 

@@ -60,7 +60,15 @@ N_FOLDS = 5
 # before it replaces the legacy curve. Smaller moves are noise on a fold.
 SLACK = (1.0, 2.0)
 MIN_GAIN = 2.0
-PLAYS = ("wolfcamp", "bone_spring", "eagle_ford", "middle_bakken", "three_forks")
+PLAYS = (
+    "wolfcamp",
+    "bone_spring",
+    "eagle_ford",
+    "middle_bakken",
+    "three_forks",
+    "midland",
+    "dj_basin",
+)
 # 90-day Bone Spring blend. On each training fold of the 5-fold by-well split
 # (seed 4860) the search picked this same cell: Duong weight 0.75, m=1.45,
 # a shrunk toward 8, k=8. It is the only window where that blend lowered
@@ -225,13 +233,18 @@ def attach_legacy(cases):
 
 def _fit_params(case, prior):
     predictor = EURPredictor()
-    packed, _method = predictor.forecast_parameters(
-        case["t"],
-        case["q"],
-        prior,
-        early_uptime=case["early_uptime"],
-        early_until=case["early_until"],
-    )
+    try:
+        packed, _method = predictor.forecast_parameters(
+            case["t"],
+            case["q"],
+            prior,
+            early_uptime=case["early_uptime"],
+            early_until=case["early_until"],
+        )
+    except (RuntimeError, ValueError, FloatingPointError, OverflowError):
+        # A rising window can exhaust the hyperbolic solver. That training
+        # well is unscored for this candidate. Fits that succeed are unchanged.
+        return None
     return packed
 
 
@@ -253,7 +266,10 @@ def _score_prior(cases, prior, legacy_by_key):
     buckets = {}
     for case in cases:
         packed = _fit_params(case, prior)
-        volumes = _volumes(packed, case)
+        if packed is None:
+            volumes = {name: np.nan for name in ("12m", "24m", "36m", "eur")}
+        else:
+            volumes = _volumes(packed, case)
         for target, error in volumes.items():
             buckets.setdefault((case["window"], target), []).append(error)
     cells = {}
@@ -537,7 +553,7 @@ def _best_raw_tail(group, prior):
     for case in group:
         try:
             prepared.append((case, *_curve_arrays(case, prior)))
-        except (ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+        except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
             continue
     if not prepared:
         return 1.0
