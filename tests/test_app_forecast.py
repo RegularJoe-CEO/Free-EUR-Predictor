@@ -199,6 +199,38 @@ def test_band_ties_to_the_fit_and_keeps_the_displayed_eur():
     plt.close(fig)
 
 
+def test_monthly_cumulative_uses_reported_volumes_not_midpoint_gaps():
+    parsed = load_production("Date,Oil (BBL)\nJan 2015,3100\nFeb 2015,2800\nMar 2015,2500\n")
+    case = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert case.history_volume.sum() == pytest.approx(8400)
+    skipped = load_production("Date,Oil (BBL)\nJan 2015,3100\nMar 2015,2500\n")
+    skipped_case = compute_case(
+        skipped, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50
+    )
+    assert skipped_case.history_volume.sum() == pytest.approx(5600)
+
+
+def test_monthly_rate_uses_the_calendar_month():
+    parsed = load_production("Date,Oil (bbl/d)\nJan 2015,100\nFeb 2015,100\n")
+    case = compute_case(parsed, fit_window=60, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert case.history_volume.sum() == pytest.approx(100 * 31 + 100 * 28)
+
+
+def test_cumulative_axis_includes_an_arps_line_above_the_band():
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    from ui.forecast import make_figure
+
+    case = _sample_case()
+    case.arps.rate = np.full(case.arps.rate.shape, 8000.0)
+    fig = make_figure(case, log_scale=False, span="36 months")
+    for ax in fig.axes:
+        arps = next(line for line in ax.lines if "Arps" in line.get_label())
+        assert ax.get_ylim()[1] >= float(np.nanmax(arps.get_ydata()))
+    plt.close(fig)
+
+
 def test_streamlit_sample_well_runs_end_to_end():
     from streamlit.testing.v1 import AppTest
 

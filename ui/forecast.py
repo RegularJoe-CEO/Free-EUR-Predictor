@@ -94,6 +94,7 @@ class ForecastCase:
     b_at_cap: bool
     history_days: np.ndarray
     history_rate: np.ndarray
+    history_volume: np.ndarray
     forecast_days: np.ndarray
     forecast_rate: np.ndarray
     play: str
@@ -119,7 +120,7 @@ def compute_case(
     unit = "MBO" if is_oil else "MMscf"
     volume_name = "bbl" if is_oil else "Mscf"
     rate_label = "Oil rate (BOPD)" if is_oil else "Gas rate (Mscf/d)"
-    history_days, history_rate = _history(frame, rate_col)
+    history_days, history_rate, history_volume = _history(frame, rate_col)
     empty_arps = ArpsResult(False, "", None, None, None, None, np.array([]), np.array([]), False)
 
     try:
@@ -158,6 +159,7 @@ def compute_case(
             b_at_cap=False,
             history_days=history_days,
             history_rate=history_rate,
+            history_volume=history_volume,
             forecast_days=np.array([]),
             forecast_rate=np.array([]),
             play=play,
@@ -223,6 +225,7 @@ def compute_case(
         b_at_cap=b_at_cap,
         history_days=history_days,
         history_rate=history_rate,
+        history_volume=history_volume,
         forecast_days=forecast_days,
         forecast_rate=forecast_rate,
         play=play,
@@ -261,11 +264,58 @@ def _first_year_decline(days: np.ndarray, rate: np.ndarray) -> float | None:
     return 1.0 - q_year / q_start
 
 
-def _history(frame: pd.DataFrame, rate_col: str) -> tuple[np.ndarray, np.ndarray]:
+def _history(frame: pd.DataFrame, rate_col: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Days, rate, and the volume each point represents.
+
+    A reported monthly volume is kept as stored. A monthly rate with a date
+    uses that calendar month's length. Daily points are one day of rate.
+    A monthly point with neither a volume nor a date counts as one average
+    month, not the gap to the next point, so a missing month does not inflate it.
+    """
     days = pd.to_numeric(frame["days"], errors="coerce").to_numpy(dtype=float)
     rate = pd.to_numeric(frame[rate_col], errors="coerce").to_numpy(dtype=float)
     mask = np.isfinite(days) & np.isfinite(rate)
-    return days[mask], rate[mask]
+    days, rate = days[mask], rate[mask]
+    month_col = "oil_bbl_month" if rate_col == "rate_bblpd" else "gas_mcf_month"
+    reported = None
+    if month_col in frame.columns:
+        reported = pd.to_numeric(frame[month_col], errors="coerce").to_numpy(dtype=float)[mask]
+    dates = None
+    if "date" in frame.columns:
+        dates = pd.to_datetime(frame["date"], errors="coerce").to_numpy()[mask]
+    if len(days) >= 2:
+        gaps = np.diff(np.sort(days))
+        typical = float(np.median(gaps[gaps > 0])) if np.any(gaps > 0) else 1.0
+    else:
+        typical = 1.0
+    daily = typical <= 1.5
+    volumes = np.empty(len(days), dtype=float)
+    for index, point_rate in enumerate(rate):
+        if reported is not None and np.isfinite(reported[index]):
+            volumes[index] = max(float(reported[index]), 0.0)
+            continue
+        if daily:
+            volumes[index] = max(float(point_rate), 0.0)
+            continue
+        length = _month_length(None if dates is None else dates[index])
+        if length is None:
+            length = 30.4375
+        volumes[index] = max(float(point_rate), 0.0) * length
+    return days, rate, volumes
+
+
+def _month_length(value) -> float | None:
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        return None
+    stamp = pd.Timestamp(value)
+    if pd.isna(stamp):
+        return None
+    return float(stamp.days_in_month)
 
 
 def _fit_points(frame: pd.DataFrame, rate_col: str, fit_window: int) -> tuple[np.ndarray, np.ndarray]:
@@ -565,7 +615,7 @@ def _actual_volume_at(case: ForecastCase, t_end: float) -> float:
     """Produced volume, in the rate's volume units, at the end of the fit."""
     if len(case.history_days) == 0:
         return 0.0
-    produced = _produced(case.history_days, case.history_rate)
+    produced = np.cumsum(case.history_volume) if len(case.history_volume) else np.array([])
     eligible = np.flatnonzero(case.history_days <= t_end + 1e-6)
     if len(eligible) == 0:
         return 0.0
@@ -611,7 +661,7 @@ def draw_forecast(
     # Inside the fit window the chart shows actuals only. Band curves leave
     # that window on the model rate; the scoreboard scale ramps in after it.
     plotted = _plot_band(ax, case, x_max, volume=False)
-    _plot_arps(ax, case, x_max, volume=False)
+    plotted.extend(_plot_arps(ax, case, x_max, volume=False))
     plotted.extend(_plot_actuals(ax, case, x_max, log_scale=log_scale, volume=False))
     _mark_fit_window(ax, case, x_max, fonts["marker"])
     _finish_axis(
@@ -632,7 +682,7 @@ def draw_cumulative(ax, case: ForecastCase, *, span: str, compact: bool = False)
     fonts = _fonts(compact)
     x_max = _x_max_days(case, span)
     plotted = _plot_band(ax, case, x_max, volume=True)
-    _plot_arps(ax, case, x_max, volume=True)
+    plotted.extend(_plot_arps(ax, case, x_max, volume=True))
     plotted.extend(_plot_actuals(ax, case, x_max, log_scale=False, volume=True))
     _mark_fit_window(ax, case, x_max, fonts["marker"])
     ylabel = "Cumulative oil (MBO)" if case.is_oil else f"Cumulative gas ({case.unit})"
@@ -705,25 +755,27 @@ def _plot_band(ax, case: ForecastCase, x_max: float, *, volume: bool) -> list:
     return [y90, y50, y10]
 
 
-def _plot_arps(ax, case: ForecastCase, x_max: float, *, volume: bool) -> None:
+def _plot_arps(ax, case: ForecastCase, x_max: float, *, volume: bool) -> list:
     if not case.arps.ok or len(case.arps.days) == 0:
-        return
+        return []
     inside = (case.arps.days >= float(case.fit_window)) & (case.arps.days <= x_max)
     if not inside.any():
-        return
+        return []
     y = case.arps.rate
     if volume:
         y = _cumulative(case.arps.days, case.arps.rate) / 1000.0
+    shown = y[inside]
     label = "Modified Arps (same fit)" if case.arps.matches_model else "Modified Arps"
     ax.plot(
         _months(case.arps.days[inside]),
-        y[inside],
+        shown,
         color=ARPS,
         lw=1.8,
         ls="--",
         label=label,
         zorder=2,
     )
+    return [shown]
 
 
 def _plot_actuals(ax, case: ForecastCase, x_max: float, *, log_scale: bool, volume: bool) -> list:
@@ -733,7 +785,7 @@ def _plot_actuals(ax, case: ForecastCase, x_max: float, *, log_scale: bool, volu
     hist_x = case.history_days[show]
     hist_y = case.history_rate[show]
     if volume:
-        full = _produced(case.history_days, case.history_rate) / 1000.0
+        full = np.cumsum(case.history_volume) / 1000.0
         hist_y = full[show]
     elif log_scale:
         positive = hist_y > 0
@@ -753,21 +805,6 @@ def _plot_actuals(ax, case: ForecastCase, x_max: float, *, log_scale: bool, volu
         zorder=4,
     )
     return [hist_y]
-
-
-def _produced(days: np.ndarray, rate: np.ndarray) -> np.ndarray:
-    """Oil (or gas) at each history point. Daily rows are one day each."""
-    if len(days) == 0:
-        return np.array([])
-    amount = np.where(np.isfinite(rate), np.maximum(rate, 0.0), 0.0)
-    if len(days) == 1:
-        return amount.copy()
-    gaps = np.diff(np.asarray(days, dtype=float))
-    typical = float(np.median(gaps)) if len(gaps) else 1.0
-    if typical <= 1.5:
-        return np.cumsum(amount)
-    widths = np.concatenate([gaps, [typical]])
-    return np.cumsum(amount * widths)
 
 
 def _mark_fit_window(ax, case: ForecastCase, x_max: float, marker_size: int) -> None:
