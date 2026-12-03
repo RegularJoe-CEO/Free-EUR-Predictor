@@ -274,6 +274,37 @@ def test_tail_scale_lifts_only_after_the_last_fitted_day():
     assert one["eur_volume"] == pytest.approx(untouched["eur_volume"])
 
 
+def test_requested_window_picks_the_scale_when_a_month_is_shut_in():
+    # Two producing months and a shut-in third. The last rate is at day 45,
+    # which on its own is the 60-day bin. A caller who asked for 90 days
+    # still uses the 90-day scale.
+    days = np.array([15.0, 45.0])
+    rate = np.array([900.0, 600.0])
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "tail_scales": {"60d": 1.0, "90d": 1.25, "180d": 1.5},
+    }
+    asked = EURPredictor().predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate}),
+        early_days=90,
+        priors=prior,
+    )
+    assert asked["tail_scale"] == pytest.approx(1.25)
+    assert asked["method"] == "modified_duong"
+
+
+def test_one_positive_rate_stays_unscaled_while_the_tail_is_chosen():
+    from backtest.priors import _candidate_scale
+
+    assert _candidate_scale({"t": np.array([15.0])}, 1.2) == pytest.approx(1.0)
+    assert _candidate_scale({"t": np.array([15.0, 45.0])}, 1.2) == pytest.approx(1.2)
+
+
 def test_tail_scale_shrinks_like_the_duong_data_weight():
     from backtest.priors import _shrink_tail
 

@@ -22,6 +22,7 @@ from scipy.optimize import least_squares
 
 from backtest.hindcast import (
     HORIZON_MONTHS,
+    WINDOW_DAYS,
     WINDOW_MONTHS,
     actual_cumulative,
     first_month_uptime,
@@ -447,8 +448,13 @@ def _shrink_tail(raw, n_months, strength=TAIL_STRENGTH):
 
 
 def _curve_arrays(case, prior):
-    """Daily rate of ``prior`` with no tail scale, plus the last fitted day."""
-    early = 180.0 if case.get("window") == "180d" else None
+    """Daily rate of ``prior`` with no tail scale, plus the last fitted day.
+
+    ``early_days`` is the nominal end of the requested window, the same value
+    the hindcast and the UI pass, so a shut-in month does not relabel a 90-day
+    fit as 60-day.
+    """
+    early = WINDOW_DAYS.get(case.get("window"))
     predictor = EURPredictor()
     bare = dict(prior)
     bare.pop("tail_scales", None)
@@ -465,8 +471,21 @@ def _curve_arrays(case, prior):
     return t, q, float(np.max(case["t"]))
 
 
+def _candidate_scale(case, scale):
+    """Scale used while choosing the tail factor.
+
+    A window with one positive rate is a type curve. That forecast is not
+    scaled, so the candidate has to leave it alone. The well still counts in
+    the training medians.
+    """
+    if len(np.asarray(case["t"])) < EURPredictor.min_fit_points:
+        return 1.0
+    return float(scale)
+
+
 def _scaled_errors(case, t, q, t_cut, scale):
-    qq = q if abs(float(scale) - 1.0) < 1e-12 else np.where(t > t_cut, q * float(scale), q)
+    used = _candidate_scale(case, scale)
+    qq = q if abs(used - 1.0) < 1e-12 else np.where(t > t_cut, q * used, q)
     out = {}
     for target in ("12m", "24m", "36m"):
         day = case["hday"][target]
