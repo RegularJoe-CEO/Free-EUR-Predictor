@@ -243,6 +243,46 @@ def test_streamlit_sample_well_shows_the_forecast():
     assert "q1 " in captions
 
 
+def test_tail_scale_lifts_only_after_the_last_fitted_day():
+    days = np.array([15.0, 45.0, 75.0])
+    rate = np.array([900.0, 600.0, 420.0])
+    frame = pd.DataFrame({"days": days, "rate_bblpd": rate})
+    plain = {"multi": "duong", "m": 1.35, "a_prior": 4.0, "k": 8.0, "b_one": 1.2, "de_one": 0.70}
+    scaled_prior = dict(plain)
+    scaled_prior["tail_scales"] = {"60d": 1.0, "90d": 1.25, "180d": 1.0}
+    base = EURPredictor().predict(frame, early_days=90, priors=plain)
+    scaled = EURPredictor().predict(frame, early_days=90, priors=scaled_prior)
+    assert base["ok"] and scaled["ok"]
+    assert scaled["tail_scale"] == pytest.approx(1.25)
+    assert scaled["eur_volume"] > base["eur_volume"]
+    predictor = EURPredictor()
+    grid = np.array([30.0, 75.0, 76.0, 200.0, 400.0])
+    base_q = predictor.curve(*([grid] + list(predictor.forecast_parameters(days, rate, plain, early_days=90)[0])))
+    scaled_q = predictor.curve(*([grid] + list(predictor.forecast_parameters(days, rate, scaled_prior, early_days=90)[0])))
+    np.testing.assert_allclose(scaled_q[:2], base_q[:2])
+    assert np.all(scaled_q[2:] > base_q[2:] * 1.2)
+    # One rate stays on the type curve even if the 60-day scale is not 1.
+    one_prior = dict(plain)
+    one_prior["tail_scales"] = {"60d": 1.5, "90d": 1.5, "180d": 1.5}
+    one = EURPredictor().predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [800.0]}),
+        priors=one_prior,
+    )
+    untouched = EURPredictor().predict(pd.DataFrame({"days": [15.0], "rate_bblpd": [800.0]}))
+    assert one["method"] == "type_curve_prior"
+    assert one["tail_scale"] == pytest.approx(1.0)
+    assert one["eur_volume"] == pytest.approx(untouched["eur_volume"])
+
+
+def test_tail_scale_shrinks_like_the_duong_data_weight():
+    from backtest.priors import _shrink_tail
+
+    # Two months against strength 8 is the same 2/10 weight as a 60-day Duong a.
+    assert _shrink_tail(1.20, 2) == pytest.approx(1.0 + 0.20 * 0.20)
+    assert _shrink_tail(0.90, 6) == pytest.approx(1.0 + (6 / 14) * (0.90 - 1.0))
+    assert _shrink_tail(1.0, 3) == pytest.approx(1.0)
+
+
 def test_run_eur_prints_barrels_and_mbo():
     completed = subprocess.run(
         [sys.executable, "run_eur.py", "sample_well.csv", "--days=45"],

@@ -67,6 +67,14 @@ BONE_SPRING_90_BLEND = {
     "k": 8.0,
 }
 MULTI_WINDOWS = ("60d", "90d", "180d")
+# Post-window rate scale. The grid is the training search. A candidate has to
+# keep every training horizon's median absolute error within TAIL_SLACK of the
+# unscaled curve. The winning scale is then shrunk toward 1 by n / (n + 8),
+# the weight an n-month Duong fit already gives its own a against a strength-8
+# prior. One rate is not on this grid.
+TAIL_SCALE_GRID = tuple(round(0.90 + 0.02 * i, 2) for i in range(16))
+TAIL_SLACK = 1.0
+TAIL_STRENGTH = 8.0
 ONE_WINDOWS = ("30d",)
 TARGETS = ("12m", "24m", "36m", "eur")
 PRIORS_PATH = Path(__file__).resolve().parents[1] / "src" / "play_priors.json"
@@ -432,6 +440,120 @@ def choose_duong_180(cases):
     }
 
 
+def _shrink_tail(raw, n_months, strength=TAIL_STRENGTH):
+    """Pull a training-set scale toward 1 by the Duong data weight n / (n + strength)."""
+    weight = float(n_months) / (float(n_months) + float(strength))
+    return 1.0 + weight * (float(raw) - 1.0)
+
+
+def _curve_arrays(case, prior):
+    """Daily rate of ``prior`` with no tail scale, plus the last fitted day."""
+    early = 180.0 if case.get("window") == "180d" else None
+    predictor = EURPredictor()
+    bare = dict(prior)
+    bare.pop("tail_scales", None)
+    packed, _method = predictor.forecast_parameters(
+        case["t"],
+        case["q"],
+        bare,
+        early_uptime=case["early_uptime"],
+        early_until=case["early_until"],
+        early_days=early,
+    )
+    t = np.arange(1, predictor.forecast_days + 1, dtype=float)
+    q = np.asarray(predictor.curve(t, *packed), dtype=float)
+    return t, q, float(np.max(case["t"]))
+
+
+def _scaled_errors(case, t, q, t_cut, scale):
+    qq = q if abs(float(scale) - 1.0) < 1e-12 else np.where(t > t_cut, q * float(scale), q)
+    out = {}
+    for target in ("12m", "24m", "36m"):
+        day = case["hday"][target]
+        actual = case["actual"][target]
+        if day is None or actual is None or actual <= 0:
+            out[target] = np.nan
+            continue
+        last = int(np.floor(day))
+        if last < 2:
+            out[target] = np.nan
+            continue
+        forecast = float(np.trapezoid(qq[:last], t[:last]))
+        out[target] = (forecast - actual) / actual * 100.0
+    actual_eur = case["actual"]["eur"]
+    above = np.flatnonzero(qq >= ECONOMIC_LIMIT_BBLPD)
+    if len(above) == 0 or int(above[-1]) + 1 < 2:
+        forecast_eur = 0.0
+    else:
+        last = int(above[-1]) + 1
+        forecast_eur = float(np.trapezoid(qq[:last], t[:last]))
+    if actual_eur is None or actual_eur <= 0 or not np.isfinite(forecast_eur):
+        out["eur"] = np.nan
+    else:
+        out["eur"] = (forecast_eur - actual_eur) / actual_eur * 100.0
+    return out
+
+
+def _best_raw_tail(group, prior):
+    """Training scale closest to unbiased 36-month oil, inside the median gate."""
+    prepared = []
+    for case in group:
+        try:
+            prepared.append((case, *_curve_arrays(case, prior)))
+        except (ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            continue
+    if not prepared:
+        return 1.0
+
+    def stats_at(scale):
+        buckets = {name: [] for name in TARGETS}
+        for case, t, q, t_cut in prepared:
+            errors = _scaled_errors(case, t, q, t_cut, scale)
+            for name in TARGETS:
+                buckets[name].append(errors[name])
+        scored = {}
+        for name, values in buckets.items():
+            stats = _cell_stats(values)
+            if stats is None:
+                return None
+            scored[name] = stats
+        return scored
+
+    base = stats_at(1.0)
+    if base is None:
+        return 1.0
+    best_scale = 1.0
+    best_rank = (abs(base["36m"]["bias"]), abs(base["eur"]["bias"]), base["36m"]["med"])
+    for scale in TAIL_SCALE_GRID:
+        scored = stats_at(scale)
+        if scored is None:
+            continue
+        if any(scored[name]["med"] > base[name]["med"] + TAIL_SLACK + 1e-9 for name in TARGETS):
+            continue
+        rank = (abs(scored["36m"]["bias"]), abs(scored["eur"]["bias"]), scored["36m"]["med"])
+        if rank < best_rank:
+            best_rank = rank
+            best_scale = float(scale)
+    return best_scale
+
+
+def choose_tail_scales(cases, prior):
+    """Shrunk post-window scales for 60, 90, and 180 days. One rate is left at 1."""
+    scales = {}
+    for window in MULTI_WINDOWS:
+        group = [case for case in cases if case.get("window") == window]
+        n_months = int(WINDOW_MONTHS[window])
+        raw = _best_raw_tail(group, prior) if group else 1.0
+        scales[window] = round(_shrink_tail(raw, n_months), 6)
+    return scales
+
+
+def _with_tail_scales(prior, cases):
+    out = dict(prior)
+    out["tail_scales"] = choose_tail_scales(cases, prior)
+    return out
+
+
 def _with_bone_spring_180(play, prior, cases):
     """Attach a 180-day Duong prior when that window's own search picks one."""
     if play != "bone_spring":
@@ -550,11 +672,13 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
             prior = _with_bone_spring_blend(play, prior)
             prior = _with_bone_spring_180(play, prior, train)
             prior = _with_one_rate_profile(prior, train)
+            prior = _with_tail_scales(prior, train)
             for well_id in test_ids:
                 chosen[well_id] = prior
             spec = prior.get("duong_180") if isinstance(prior.get("duong_180"), dict) else None
             one = prior.get("one_duong") if isinstance(prior.get("one_duong"), dict) else None
-            flat = {key: value for key, value in prior.items() if key != "one_duong"}
+            scales = prior.get("tail_scales") or {}
+            flat = {key: value for key, value in prior.items() if key not in ("one_duong", "tail_scales")}
             report.append({
                 "play": play,
                 "fold": fold,
@@ -565,6 +689,9 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
                 "k_180": None if spec is None else spec["k"],
                 "one_a": None if one is None else one["a"],
                 "one_m": None if one is None else one["m"],
+                "scale_60": scales.get("60d"),
+                "scale_90": scales.get("90d"),
+                "scale_180": scales.get("180d"),
             })
     return chosen, report
 
@@ -578,7 +705,8 @@ def full_sample_priors(cases, grids=None):
     for play, play_cases in by_play.items():
         prior = _with_bone_spring_blend(play, choose_prior(play_cases, grids=grids))
         prior = _with_bone_spring_180(play, prior, play_cases)
-        table[play] = _with_one_rate_profile(prior, play_cases)
+        prior = _with_one_rate_profile(prior, play_cases)
+        table[play] = _with_tail_scales(prior, play_cases)
     return table
 
 

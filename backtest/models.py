@@ -82,10 +82,11 @@ def fit_current_app(days, rates, prior=None, play=None, early_uptime=1.0, early_
 
     ``early_days`` is the last day in the series the caller already limited to
     the monthly window, so the ``days <= early_days`` slice inside ``predict``
-    keeps those points. Returns
-    ``(p0, p1, p2, early_uptime, early_until, kind)``. Kind 0 is modified
-    Duong and kind 1 is modified hyperbolic. The first three numbers are what
-    ``predict`` stores on ``qi``, ``di``, and ``b``.
+    keeps those points. Returns twelve numbers: ``p0, p1, p2, early_uptime,
+    early_until, kind``, then Duong ``q1, a, m`` and ``blend_weight`` (zeros
+    unless the row is a blend), then ``tail_scale`` and ``tail_after``. Kind 0
+    is modified Duong and kind 1 is modified hyperbolic. The first three
+    numbers are what ``predict`` stores on ``qi``, ``di``, and ``b``.
     """
     from src.eur_predictor import resolve_prior
 
@@ -105,8 +106,9 @@ def fit_current_app(days, rates, prior=None, play=None, early_uptime=1.0, early_
 def current_app_rate(t, p0, p1, p2, early_uptime=1.0, early_until=0.0, kind=0.0, *blend):
     """Rate the app forecasts with for one packed parameter row.
 
-    A blend row carries four extra numbers after ``kind``: Duong q1, a, m,
-    and the Duong share. A Duong or hyperbolic row does not.
+    Every row carries six numbers after ``kind``: Duong q1, a, m, the Duong
+    share, the post-window scale, and the last fitted day. Unused blend
+    slots are zero and an unscaled row has scale 1.
     """
     return EURPredictor().curve(
         t, p0, p1, p2, early_uptime, early_until, kind, *blend

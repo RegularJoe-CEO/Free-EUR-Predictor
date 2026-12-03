@@ -14,9 +14,9 @@ P10 and P90, which is the reserves naming: P10 is the high side. They are
 percentiles of past error on this play and window, not a probability for the
 well on screen.
 
-P50 is the model forecast, unshifted. The median signed error (bias) is
-reported beside it. The median hindcast outcome is the same inversion applied
-to the bias, and it is not relabeled as P50.
+P50 is the bias-corrected median, forecast / (1 + bias / 100), using the
+median signed error on the same scoreboard row. The raw model forecast is
+reported beside it.
 
 A signed error of -100% makes the denominator zero. That high side is not a
 finite multiple of the forecast.

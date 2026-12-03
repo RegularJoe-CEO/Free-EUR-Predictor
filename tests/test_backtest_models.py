@@ -87,8 +87,10 @@ def test_current_app_fit_is_the_forecast_and_stops_at_the_limit():
     t = _monthly_grid(8)
     q = arps_hyperbolic_rate(t, qi, di, b)
     got = fit_current_app(t, q)
-    assert len(got) == 6
+    # p0..kind, then the unused blend slots, then tail scale and tail day.
+    assert len(got) == 12
     assert got[5] == pytest.approx(0.0)
+    assert got[10] == pytest.approx(1.0)
     barrels = integrate_daily(
         lambda time: current_app_rate(time, *got),
         APP_FORECAST_DAYS,
@@ -139,8 +141,9 @@ def test_one_monthly_point_uses_the_type_curve_prior():
     # One RRC month cannot identify qi, di, and b. The app scales a fixed
     # type curve through that rate and the scoreboard records that forecast.
     params = fit_current_app([15.0], [800.0])
-    assert len(params) == 6
+    assert len(params) == 12
     assert params[5] == pytest.approx(1.0)
+    assert params[10] == pytest.approx(1.0)
     assert params[2] == pytest.approx(EURPredictor.prior_b)
     effective = 1.0 - math.exp(-params[1] * 365.0)
     assert effective == pytest.approx(EURPredictor.prior_effective_annual)
