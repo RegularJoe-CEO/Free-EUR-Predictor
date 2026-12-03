@@ -1,10 +1,12 @@
-# Free EUR Predictor
+# Early-life oil EUR
 
-EUR for an oil or gas rate series. The web app and `run_eur.py` call the same model, `EURPredictor` in `src/eur_predictor.py`.
+EUR from the first 30 to 180 days of production. The web app and `run_eur.py` call the same model, `EURPredictor` in `src/eur_predictor.py`.
 
-With two or more rates the decline is modified Duong. The exponent comes from a play prior, and the fit shrinks toward that prior. It switches to exponential at a 6% effective annual terminal decline and stops at 50 bbl/d or 30 years. EUR is the integral of that rate. For oil, that integral is barrels, and MBO is barrels / 1,000. Bone Spring keeps the modified hyperbolic, because the Duong prior did not improve that play without hurting another horizon.
+With two or more rates the decline is modified Duong. m comes from a play prior, and a is fit on the window and shrunk toward that prior. The curve switches to exponential at a 6% effective annual terminal decline and stops at 50 bbl/d or 30 years. EUR is the integral of that rate. For oil, that integral is barrels, and MBO is barrels / 1,000. Bone Spring keeps the modified hyperbolic, because the Duong prior did not improve that play without hurting another horizon.
 
-One rate cannot identify the decline. The app then scales a type curve through that rate and says it is a prior, not a fit. On a partial first month, that month of the forecast is scaled by days on production.
+One rate cannot identify the decline. The app then scales a type curve through that rate and says it is a prior, not a fit. On a partial first month, that month of the forecast is scaled by days on production. In the model result, `qi`, `di`, and `b` are Duong `q1`, `a`, and `m` when the fit is Duong. The app labels them that way.
+
+The page plots actual rates, the model forecast, and the modified Arps baseline (the modified hyperbolic PHDwin and ARIES expose, without the play prior). For oil it also draws a P10/P90 band from the held-out error distribution for the play and fit window you select. P50 is the model EUR, unshifted. The band is only as wide as that scoreboard row. See [Error band](#error-band).
 
 Held-out median absolute percent error on 36-month cumulative oil is in [BACKTEST.md](BACKTEST.md). The app rows are 5-fold by well. Baselines are not.
 
@@ -17,7 +19,27 @@ Held-out median absolute percent error on 36-month cumulative oil is in [BACKTES
 
 At 180 days the app is ahead of Duong on Wolfcamp (14.8% vs 25.6%), Middle Bakken (20.4% vs 34.8%), and Three Forks (17.2% vs 31.9%). Bone Spring stays at 29.1%, and Duong is 25.1% there. At 90 days the app is ahead of Duong on Wolfcamp (25.2% vs 51.6%) and Middle Bakken (24.6% vs 47.8%). Three Forks is 38.1% vs Duong 38.8%. Bone Spring is 65.7% vs Duong 51.9%. Duong is not scored at 30 or 60 days.
 
-### Try it
+## Error band
+
+The scoreboard's percent error is (forecast - actual) / actual * 100. Positive means the forecast was high. P10 and P90 in those tables are the 10th and 90th percentiles of that signed error.
+
+The app inverts them. For a model EUR F and a signed error e:
+
+```
+outcome = F / (1 + e / 100)
+```
+
+The high case, labeled P10, uses the 10th percentile of signed error. The low case, labeled P90, uses the 90th percentile. P50 is F itself. The median signed error (bias) is shown next to P50 and is not removed from it. The median hindcast outcome would be F / (1 + bias / 100). When the 90th percentile of signed error is still negative, that low case sits above the model EUR.
+
+The shaded band multiplies the forecast rate by P10/F and P90/F, so the shaded cumulative matches those EUR outcomes. It is not an uncertainty on each day's rate.
+
+The row is late-life EUR for the current model, the play you select, and the fit window (30, 60, 90, or 180 days). Plays in the scoreboard are Wolfcamp, Bone Spring, Middle Bakken, and Three Forks. If the published P10 signed error is -100%, the high case is not a finite multiple and the app says so.
+
+The numbers are 5-fold held out by well. The curve on the page uses the shipped play prior, fit on the whole play. A scored well used a prior fit on the other folds.
+
+Late-life EUR in the hindcast is cumulative oil through the last reported month plus an exponential tail. It is not measured ultimate recovery. On 36-month oil the errors are smaller, and the app quotes that row beside the EUR band. Both sets of numbers are in [BACKTEST.md](BACKTEST.md).
+
+## Try it
 
 [https://free-eur-predictor.replit.app/](https://free-eur-predictor.replit.app/)
 
@@ -32,4 +54,4 @@ Or:
 python run_eur.py sample_well.csv --days=45
 ```
 
-Upload a Texas RRC lease production CSV, or a file with `days` and `rate_bblpd`. The sample well is daily rates; the button in the app loads it.
+Upload a Texas RRC lease production CSV (monthly or daily, oil required, gas and water optional), or a file with `days` and `rate_bblpd`. Column names are matched loosely (`Oil (BBL)`, `BOPD`, `LEASE_OIL_PROD_VOL`, and the usual RRC headers). The sample well is daily rates. The "Run sample well" button loads it. The forecast CSV and a one-page PDF are on the results page.

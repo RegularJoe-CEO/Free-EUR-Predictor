@@ -103,19 +103,32 @@ def test_short_window_uses_the_prior_m_and_stays_finite():
 def test_streamlit_sample_well_shows_the_forecast():
     from streamlit.testing.v1 import AppTest
 
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=60)
+    from ui.hindcast_band import error_row, format_number, volume_band
+
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=90)
     app.run()
     assert not app.exception
-    app.checkbox[0].check().run()
+    sample = next(button for button in app.button if "sample" in button.label.lower())
+    sample.click().run()
     assert not app.exception
-    app.button[0].click().run()
-    assert not app.exception
-    assert app.metric
     shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
+    captions = " ".join(caption.value for caption in app.caption)
+    blob = shown + " " + captions
     assert "MBO" in shown
-    assert "2,850" not in shown
-    assert "+18%" not in shown
-    assert not any("P50" in metric.label or "P10" in metric.label for metric in app.metric)
+    assert "2,850" not in blob
+    assert "+18%" not in blob
+    assert any("P50" in metric.label for metric in app.metric)
+    assert any("P10" in metric.label for metric in app.metric)
+    assert any("P90" in metric.label for metric in app.metric)
+    direct = EURPredictor().predict(pd.read_csv("sample_well.csv"), early_days=90, play="wolfcamp")
+    row = error_row("wolfcamp", 90, "eur")
+    band = volume_band(direct["eur_thousands"], row)
+    assert format_number(band.p50) in shown
+    assert format_number(band.p10) in shown
+    assert format_number(band.p90) in shown
+    assert "Wolfcamp 90-day" in captions
+    assert "P50 is the model EUR" in captions
+    assert "q1 " in captions
 
 
 def test_run_eur_prints_barrels_and_mbo():
