@@ -26,12 +26,11 @@ from ui.hindcast_band import (
     ErrorRow,
     FitCoverage,
     VolumeBand,
-    error_row,
+    display_band,
     fit_coverage,
     format_pct,
     format_volume,
     play_label,
-    volume_band,
 )
 from ui.parse_production import ParseResult
 
@@ -195,13 +194,7 @@ def compute_case(
             np.allclose([qi, di, b], [arps.qi, arps.di, arps.b], rtol=1e-4, atol=1e-5)
         )
 
-    band = None
-    context = None
-    if is_oil:
-        row = error_row(play, int(fit_window), "eur")
-        if row is not None and np.isfinite(row.p10_pct) and np.isfinite(row.p90_pct):
-            band = volume_band(eur_thousands, row)
-        context = error_row(play, int(fit_window), "36m")
+    band = display_band(eur_thousands, play, int(fit_window)) if is_oil else None
 
     case = ForecastCase(
         ok=True,
@@ -235,7 +228,7 @@ def compute_case(
         n_months=parsed.n_months,
         short_history=parsed.n_months < WINDOW_MONTHS[int(fit_window)],
         band=band,
-        context_36m=context,
+        context_36m=None,
         coverage=fit_coverage(int(fit_window), play),
         arps=arps,
         export_csv="",
@@ -320,15 +313,16 @@ def forecast_csv(case: ForecastCase) -> str:
     columns = {
         "days": days.astype(int),
         "months": np.round(days / MONTH_DAYS, 3),
-        "rate_p50": np.round(rate, 4),
-        f"cumulative_{case.volume_name}_p50": np.round(cumulative, 2),
-        f"cumulative_{case.unit.lower()}_p50": np.round(cumulative / 1000.0, 4),
+        "rate_model": np.round(rate, 4),
+        "rate_p50": np.round(rate * (case.band.p50_scale if case.band is not None else 1.0), 4),
+        f"cumulative_{case.volume_name}_p50": np.round(
+            cumulative * (case.band.p50_scale if case.band is not None else 1.0), 2
+        ),
     }
-    if case.band is not None and case.band.p10_scale is not None:
+    if case.band is not None:
         columns["rate_p10"] = np.round(rate * case.band.p10_scale, 4)
-        columns[f"cumulative_{case.volume_name}_p10"] = np.round(cumulative * case.band.p10_scale, 2)
-    if case.band is not None and case.band.p90_scale is not None:
         columns["rate_p90"] = np.round(rate * case.band.p90_scale, 4)
+        columns[f"cumulative_{case.volume_name}_p10"] = np.round(cumulative * case.band.p10_scale, 2)
         columns[f"cumulative_{case.volume_name}_p90"] = np.round(cumulative * case.band.p90_scale, 2)
     if case.arps.ok and len(case.arps.days):
         arps_rate = np.interp(days, case.arps.days, case.arps.rate, left=np.nan, right=np.nan)
@@ -417,33 +411,19 @@ def band_summary(case: ForecastCase) -> str:
             "The hindcast is oil. No P10/P90 band is drawn for gas, and the gas EUR is not a reserves category."
         )
     if case.band is None:
-        return "No late-life EUR row was found in the scoreboard for this play and fit window."
+        return "No scoreboard row was found for this play and fit window."
     row = case.band.row
-    label = f"{play_label(case.play)} {case.fit_window}-day"
-    p50 = format_volume(case.band.p50, case.unit)
-    median = format_volume(case.band.median_outcome, case.unit)
+    label = f"{play_label(case.play)} {case.fit_window}-day {case.band.target_label}"
     parts = [
-        f"P50 is the model EUR ({p50}), not shifted for bias. "
-        f"On the {label} late-life EUR hindcast the median signed error is {format_pct(row.bias_pct, signed=True)}, "
-        f"so the median outcome was {median}."
+        f"P50 is the bias-corrected median on {label}: "
+        f"model EUR / (1 + {format_pct(row.bias_pct, signed=True)} / 100). "
+        f"Model EUR is {format_volume(case.eur_thousands, case.unit)}."
     ]
-    if case.band.p10 is None:
+    if case.band.p10_capped or case.band.p90_capped:
         parts.append(
-            f"The published P10 signed error is {format_pct(row.p10_pct, signed=True)}, "
-            "which does not invert to a finite high case."
+            f"A hindcast tail wider than {5:g} times P50 is shown as above or below that cap."
         )
-    else:
-        parts.append(
-            f"P10 (high) {format_volume(case.band.p10, case.unit)} and "
-            f"P90 (low) {format_volume(case.band.p90, case.unit)} invert the published "
-            f"{format_pct(row.p10_pct, signed=True)} and {format_pct(row.p90_pct, signed=True)} "
-            "signed errors: outcome = forecast / (1 + error / 100)."
-        )
-    parts.append("The shaded band is that multiple of the forecast rate. It is not a reserves category.")
-    if case.band.p90 is not None and case.band.p90 > case.band.p50:
-        parts.append(
-            "Signed error on this row is still negative at the 90th percentile, so the low case sits above the model EUR."
-        )
+    parts.append("P90 and P10 invert the signed-error percentiles on that same row.")
     return " ".join(parts)
 
 
@@ -459,33 +439,24 @@ def band_detail(case: ForecastCase) -> str:
         "The chart labels follow the reserves names. The high case (P10) uses the 10th percentile "
         "of signed error, because that is where the forecast was low and the actual was high. "
         "The low case (P90) uses the 90th percentile. "
-        "outcome = forecast / (1 + signed error / 100). "
-        "A signed error of -100% has no finite inverse, and the app says the high side is not bounded.",
+        "P50 = forecast / (1 + median signed error / 100). "
+        "P10 inverts the 10th percentile of signed error and P90 inverts the 90th, so P90 <= P50 <= P10. "
+        "A tail that is unbounded or wider than 5 times P50 is shown as above or below that cap.",
         (
-            f"This band uses the current-app late-life EUR row for {play_label(row.play)}, "
+            f"This band uses the current-app {case.band.target_label} row for {play_label(row.play)}, "
             f"{row.fit_window} ({row.fit_months} months): "
             f"{row.n_scored} of {row.n_wells} leases scored, "
             f"median absolute error {format_pct(row.median_abs_pct)}, "
             f"signed P10 {format_pct(row.p10_pct, signed=True)}, "
             f"signed P90 {format_pct(row.p90_pct, signed=True)}, "
-            f"bias {format_pct(row.bias_pct, signed=True)}."
+            f"bias {format_pct(row.bias_pct, signed=True)}. "
+            "Late-life EUR is used only when its tails stay within 5 times the median outcome. "
+            "Otherwise the band is 36-month cumulative oil, which is measured production."
         ),
-        "The shaded band multiplies the whole forecast rate by P10 / P50 and P90 / P50, so the "
-        "shaded cumulative matches those EUR outcomes. It is not an uncertainty on each day's rate.",
-        "Late-life EUR in the hindcast is cumulative oil through the last reported month plus an "
-        "exponential tail. It is not measured ultimate recovery. On a well still in transient flow "
-        "the tail is capped, so the reference can sit below a real EUR. See BACKTEST.md.",
-        "The scoreboard rows are 5-fold held out by well. This curve uses the shipped play prior, "
-        "the one fit on the whole play for the interactive app. A scored well used a prior fit on the other folds.",
+        "The shaded band and the P50 line scale the model rate by those outcomes. "
+        "It is not an uncertainty on each day's rate. The scoreboard rows are 5-fold held out by well. "
+        "See BACKTEST.md.",
     ]
-    if case.context_36m is not None and np.isfinite(case.context_36m.median_abs_pct):
-        ctx = case.context_36m
-        lines.append(
-            f"On 36-month oil for the same play and window, median absolute error is "
-            f"{format_pct(ctx.median_abs_pct)}, signed P10 {format_pct(ctx.p10_pct, signed=True)}, "
-            f"signed P90 {format_pct(ctx.p90_pct, signed=True)}, "
-            f"bias {format_pct(ctx.bias_pct, signed=True)}. That row is measured oil, and it is not the band drawn here."
-        )
     if case.coverage is not None and np.isfinite(case.coverage.median_m):
         lines.append(
             f"Fit coverage, {case.coverage.sample} sample, {case.fit_window} days: "
@@ -506,7 +477,7 @@ def short_history_text(case: ForecastCase) -> str | None:
 
 
 def make_figure(case: ForecastCase, *, log_scale: bool, span: str) -> Figure:
-    fig, ax = plt.subplots(figsize=(10.2, 4.7), dpi=120)
+    fig, ax = plt.subplots(figsize=(10.0, 4.45), dpi=120)
     fig.patch.set_facecolor("white")
     ax.set_facecolor("white")
     draw_forecast(ax, case, log_scale=log_scale, span=span)
@@ -526,19 +497,19 @@ def draw_forecast(ax, case: ForecastCase, *, log_scale: bool, span: str) -> None
     def months(days: np.ndarray) -> np.ndarray:
         return np.asarray(days, dtype=float) / MONTH_DAYS
 
+    scale_p50 = case.band.p50_scale if case.band is not None else 1.0
     high = None
     low = None
     if case.band is not None and len(case.forecast_days):
-        if case.band.p10_scale is not None:
-            high = case.forecast_rate * case.band.p10_scale
-        if case.band.p90_scale is not None:
-            low = case.forecast_rate * case.band.p90_scale
+        high = case.forecast_rate * case.band.p10_scale
+        low = case.forecast_rate * case.band.p90_scale
 
     plotted_rates = []
     if len(case.forecast_days):
         inside = case.forecast_days <= x_max
         x_forecast = months(case.forecast_days[inside])
-        y_forecast = case.forecast_rate[inside]
+        y_model = case.forecast_rate[inside]
+        y_p50 = y_model * scale_p50
         if len(x_forecast):
             if low is not None and high is not None:
                 ax.fill_between(
@@ -546,21 +517,18 @@ def draw_forecast(ax, case: ForecastCase, *, log_scale: bool, span: str) -> None
                     low[inside],
                     high[inside],
                     color=BAND,
-                    alpha=0.14,
+                    alpha=0.16,
                     linewidth=0,
                     label="P10 to P90",
                     zorder=1,
                 )
-                plotted_rates.extend([low[inside], high[inside], y_forecast])
-            elif low is not None:
-                ax.plot(x_forecast, low[inside], color=BAND, lw=1.0, ls=(0, (2, 2)), label="P90 low", zorder=2)
-                plotted_rates.extend([low[inside], y_forecast])
-            elif high is not None:
-                ax.plot(x_forecast, high[inside], color=BAND, lw=1.0, ls=(0, (2, 2)), label="P10 high", zorder=2)
-                plotted_rates.extend([high[inside], y_forecast])
+                plotted_rates.extend([low[inside], high[inside], y_p50])
+            if case.band is not None:
+                ax.plot(x_forecast, y_model, color="#5c6b7a", lw=1.35, label="Model", zorder=2)
+                ax.plot(x_forecast, y_p50, color=FORECAST, lw=2.2, label="P50", zorder=3)
             else:
-                plotted_rates.append(y_forecast)
-            ax.plot(x_forecast, y_forecast, color=FORECAST, lw=1.9, label="P50 forecast", zorder=3)
+                ax.plot(x_forecast, y_model, color=FORECAST, lw=2.2, label="Forecast", zorder=3)
+                plotted_rates.append(y_model)
 
     if case.arps.ok and len(case.arps.days):
         inside = case.arps.days <= x_max
@@ -603,24 +571,29 @@ def draw_forecast(ax, case: ForecastCase, *, log_scale: bool, span: str) -> None
         ax.axvline(window_months, color="#8a8378", lw=0.8, ls=(0, (2, 2)), zorder=1)
         ax.annotate(
             "Fit window",
-            xy=(window_months, 1.0),
+            xy=(window_months, 0.02),
             xycoords=("data", "axes fraction"),
-            xytext=(4, -2),
+            xytext=(4, 0),
             textcoords="offset points",
             ha="left",
-            va="top",
-            fontsize=7.5,
-            color="#5e584e",
+            va="bottom",
+            fontsize=9,
+            color=INK,
             annotation_clip=False,
         )
 
-    ax.set_xlim(0, x_max / MONTH_DAYS)
-    ax.set_xlabel("Months since first production", color=INK, fontsize=9)
-    ax.set_ylabel(case.rate_label, color=INK, fontsize=9)
+    ax.set_xlim(0, (x_max / MONTH_DAYS) * 1.03)
+    ax.set_xlabel("Months since first production", color=INK, fontsize=11)
+    ax.set_ylabel(case.rate_label, color=INK, fontsize=11)
     _style_axis(ax, log_scale=log_scale, plotted_rates=plotted_rates, economic_limit=case.economic_limit)
-    legend = ax.legend(frameon=True, fontsize=8, loc="upper right")
+    legend = ax.legend(
+        frameon=True,
+        fontsize=12,
+        loc="upper right",
+        borderaxespad=0.4,
+    )
     legend.get_frame().set_edgecolor(SPINE)
-    legend.get_frame().set_linewidth(0.6)
+    legend.get_frame().set_linewidth(0.8)
     legend.get_frame().set_facecolor("white")
 
 
@@ -650,7 +623,7 @@ def _style_axis(ax, *, log_scale: bool, plotted_rates: list, economic_limit: flo
         ax.spines[spine].set_visible(False)
     ax.spines["left"].set_color(SPINE)
     ax.spines["bottom"].set_color(SPINE)
-    ax.tick_params(colors=MUTED, labelsize=8)
+    ax.tick_params(colors=INK, labelsize=10)
 
 
 def make_pdf(case: ForecastCase, source_name: str) -> bytes:

@@ -29,7 +29,9 @@ The app inverts them. For a model EUR F and a signed error e:
 outcome = F / (1 + e / 100)
 ```
 
-The high case, labeled P10, uses the 10th percentile of signed error. The low case, labeled P90, uses the 90th percentile. P50 is F itself. The median signed error (bias) is shown next to P50 and is not removed from it. The median hindcast outcome would be F / (1 + bias / 100). When the 90th percentile of signed error is still negative, that low case sits above the model EUR.
+The high case, labeled P10, uses the 10th percentile of signed error. The low case, labeled P90, uses the 90th percentile. P50 is the bias-corrected median, F / (1 + bias / 100), not the raw model EUR. The model EUR is shown beside it. A tail that is unbounded or wider than 5 times P50 is shown as above or below that cap, so the displayed numbers stay P90 <= P50 <= P10.
+
+The page uses the late-life EUR row when its tails stay within 5 times that median. Otherwise it uses 36-month cumulative oil.
 
 The shaded band multiplies the forecast rate by P10/F and P90/F, so the shaded cumulative matches those EUR outcomes. It is not an uncertainty on each day's rate.
 

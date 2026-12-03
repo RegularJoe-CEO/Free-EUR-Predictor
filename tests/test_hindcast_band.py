@@ -6,6 +6,7 @@ import pytest
 from ui.hindcast_band import (
     PLAYS,
     default_fit_window,
+    display_band,
     error_row,
     format_pct,
     headline_180,
@@ -32,28 +33,42 @@ def test_signed_error_inverts_to_the_actual():
     assert invert_signed_percent(1000, -150) is None
 
 
-def test_band_uses_the_published_late_life_row():
-    row = error_row("wolfcamp", 180, "eur")
-    assert row is not None
-    assert row.n_wells == 72
-    assert np.isfinite(row.p10_pct) and np.isfinite(row.p90_pct)
-    band = volume_band(1000, row)
-    assert band.p50 == pytest.approx(1000)
-    assert band.p10 == pytest.approx(1000 / (1 + row.p10_pct / 100))
-    assert band.p90 == pytest.approx(1000 / (1 + row.p90_pct / 100))
-    assert band.p10 > band.p50 > band.p90
-    assert band.median_outcome == pytest.approx(1000 / (1 + row.bias_pct / 100))
-    assert band.median_outcome != pytest.approx(band.p50)
+def test_p50_is_the_bias_corrected_median():
+    row = error_row("wolfcamp", 90, "36m")
+    band = volume_band(1000, row, "36-month cumulative oil")
+    assert band.p50 == pytest.approx(1000 / (1 + row.bias_pct / 100))
+    assert band.p90 <= band.p50 <= band.p10
+    assert band.raw_forecast == pytest.approx(1000)
+    assert band.p50 != pytest.approx(band.raw_forecast)
 
 
-def test_thirty_day_high_side_is_not_bounded():
+def test_wide_tail_is_capped_at_five_times_p50():
     row = error_row("wolfcamp", 30, "eur")
-    assert row.p10_pct == pytest.approx(-100)
+    assert row.p10_pct <= -100
     band = volume_band(800, row)
-    assert band.p10 is None
-    assert band.p10_scale is None
-    assert band.p90 is not None
-    assert band.p90 < band.p50
+    assert band.p10_capped
+    assert band.p10 == pytest.approx(5 * band.p50)
+    assert band.p90 <= band.p50 <= band.p10
+
+
+def test_displayed_band_is_monotonic_for_every_row():
+    frame = load_scoreboard()
+    current = frame[frame["model"] == "current_app"][["play", "fit_window"]].drop_duplicates()
+    assert len(current) > 0
+    for record in current.itertuples(index=False):
+        window = int(str(record.fit_window).replace("d", ""))
+        band = display_band(1000.0, record.play, window)
+        assert band is not None, (record.play, window)
+        assert band.p90 <= band.p50 + 1e-6
+        assert band.p50 <= band.p10 + 1e-6
+        assert band.p10 <= band.p50 * 5 + 1e-6
+        assert band.p90 + 1e-6 >= band.p50 / 5
+
+
+def test_wolfcamp_90_day_band_uses_36_month_oil():
+    band = display_band(1000.0, "wolfcamp", 90)
+    assert band.target_label == "36-month cumulative oil"
+    assert band.p90 <= band.p50 <= band.p10
 
 
 def test_headline_comes_from_the_scoreboard_file():
@@ -69,18 +84,10 @@ def test_headline_comes_from_the_scoreboard_file():
     assert format_pct(wolf.median_abs_pct) == "14.8%"
 
 
-def test_every_current_app_eur_row_inverts_or_is_unbounded():
-    plays = load_scoreboard()
-    plays = plays.loc[plays["model"] == "current_app", "play"].drop_duplicates()
+def test_every_scoreboard_window_has_a_finite_row():
+    frame = load_scoreboard()
+    plays = frame.loc[frame["model"] == "current_app", "play"].drop_duplicates()
     for play in plays:
         for window in (30, 60, 90, 180):
-            row = error_row(play, window, "eur")
-            assert row.n_scored > 0
-            band = volume_band(1000, row)
-            assert band.p50 == 1000
-            if np.isfinite(row.p90_pct):
-                assert band.p90 == pytest.approx(invert_signed_percent(1000, row.p90_pct))
-            if row.p10_pct <= -100:
-                assert band.p10 is None
-            else:
-                assert band.p10 == pytest.approx(invert_signed_percent(1000, row.p10_pct))
+            assert error_row(play, window, "36m") is not None
+            assert error_row(play, window, "eur") is not None

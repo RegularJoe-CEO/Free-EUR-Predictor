@@ -123,21 +123,31 @@ class ErrorRow:
         return int(self.fit_window.replace("d", ""))
 
 
+# A hindcast tail wider than this, relative to the bias-corrected median,
+# is too wide to print as a reserves-style number.
+TAIL_CAP = 5.0
+
+
 @dataclass(frozen=True)
 class VolumeBand:
-    """EUR outcomes implied by one scoreboard row.
+    """Displayed EUR band for one scoreboard row.
 
-    ``p50`` is the model forecast. ``p10`` is the high outcome and ``p90`` is
-    the low outcome. Either tail is None when the published percentile does
-    not invert to a finite positive volume.
+    ``p50`` is the bias-corrected median outcome, forecast / (1 + bias/100).
+    ``p10`` is the high side and ``p90`` the low side, from the same row's
+    signed-error percentiles, capped at ``TAIL_CAP`` times ``p50``.
+    ``p90 <= p50 <= p10``. Scales multiply the model rate.
     """
 
     p50: float
-    p10: float | None
-    p90: float | None
-    p10_scale: float | None
-    p90_scale: float | None
-    median_outcome: float | None
+    p10: float
+    p90: float
+    p10_scale: float
+    p90_scale: float
+    p50_scale: float
+    raw_forecast: float
+    p10_capped: bool
+    p90_capped: bool
+    target_label: str
     row: ErrorRow
 
 
@@ -202,17 +212,60 @@ def error_row(
     return _row_from_frame(frame, play, window_days, target)
 
 
-def volume_band(forecast: float, row: ErrorRow) -> VolumeBand:
-    """Scale ``forecast`` by the inverted signed-error percentiles on ``row``."""
-    p50 = float(forecast)
-    p10 = invert_signed_percent(p50, row.p10_pct)
-    p90 = invert_signed_percent(p50, row.p90_pct)
-    median_outcome = invert_signed_percent(p50, row.bias_pct)
+def row_is_noisy(row: ErrorRow) -> bool:
+    """True when a tail is unbounded or more than ``TAIL_CAP`` times the median outcome."""
+    if not np.isfinite(row.p10_pct) or not np.isfinite(row.p90_pct) or not np.isfinite(row.bias_pct):
+        return True
+    if row.p10_pct <= -100.0 or row.bias_pct <= -100.0 or row.p90_pct <= -100.0:
+        return True
+    median_den = 1.0 + row.bias_pct / 100.0
+    high_den = 1.0 + row.p10_pct / 100.0
+    low_den = 1.0 + row.p90_pct / 100.0
+    if median_den <= 1e-9 or high_den <= 1e-9 or low_den <= 1e-9:
+        return True
+    high_over_median = median_den / high_den
+    low_under_median = low_den / median_den
+    return high_over_median > TAIL_CAP or low_under_median > TAIL_CAP
 
-    def _scale(outcome: float | None) -> float | None:
-        if outcome is None or not np.isfinite(p50) or p50 <= 0:
-            return None
-        return outcome / p50
+
+def band_source(play: str, window_days: int, path: Path | None = None) -> tuple[ErrorRow | None, str]:
+    """Late-life EUR, or 36-month oil when that EUR tail is too wide."""
+    late = error_row(play, window_days, "eur", path)
+    months = error_row(play, window_days, "36m", path)
+    if late is not None and not row_is_noisy(late):
+        return late, "late-life EUR"
+    if months is not None:
+        return months, "36-month cumulative oil"
+    return late, "late-life EUR"
+
+
+def volume_band(forecast: float, row: ErrorRow, target_label: str = "late-life EUR") -> VolumeBand:
+    """Bias-corrected P50 with P90 and P10 from the same signed-error row.
+
+    P50 is forecast / (1 + median signed error / 100). The high side inverts
+    the 10th percentile of signed error and the low side inverts the 90th.
+    A tail that does not invert, or that exceeds ``TAIL_CAP`` times P50, is
+    replaced by that cap.
+    """
+    raw = float(forecast)
+    p50 = invert_signed_percent(raw, row.bias_pct)
+    if p50 is None or p50 <= 0:
+        p50 = raw if raw > 0 else 0.0
+    high = invert_signed_percent(raw, row.p10_pct)
+    low = invert_signed_percent(raw, row.p90_pct)
+    cap_high = TAIL_CAP * p50
+    cap_low = p50 / TAIL_CAP
+    p10_capped = high is None or high > cap_high
+    p90_capped = low is None or low < cap_low
+    p10 = cap_high if p10_capped else high
+    p90 = cap_low if p90_capped else low
+    p90 = min(p90, p50)
+    p10 = max(p10, p50)
+
+    def _scale(outcome: float) -> float:
+        if raw <= 0:
+            return 1.0
+        return outcome / raw
 
     return VolumeBand(
         p50=p50,
@@ -220,9 +273,30 @@ def volume_band(forecast: float, row: ErrorRow) -> VolumeBand:
         p90=p90,
         p10_scale=_scale(p10),
         p90_scale=_scale(p90),
-        median_outcome=median_outcome,
+        p50_scale=_scale(p50),
+        raw_forecast=raw,
+        p10_capped=p10_capped,
+        p90_capped=p90_capped,
+        target_label=target_label,
         row=row,
     )
+
+
+def display_band(forecast: float, play: str, window_days: int, path: Path | None = None) -> VolumeBand | None:
+    """Band the page shows for one play and fit window."""
+    row, label = band_source(play, window_days, path)
+    if row is None or not np.isfinite(row.bias_pct):
+        return None
+    return volume_band(forecast, row, label)
+
+
+def format_edge(value: float, *, capped_high: bool = False, capped_low: bool = False) -> str:
+    number = format_number(value)
+    if capped_high:
+        return f"above {number}"
+    if capped_low:
+        return f"below {number}"
+    return number
 
 
 def fit_coverage(window_days: int, play: str | None = None, path: Path | None = None) -> FitCoverage | None:

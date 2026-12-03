@@ -103,7 +103,7 @@ def test_short_window_uses_the_prior_m_and_stays_finite():
 def test_streamlit_sample_well_shows_the_forecast():
     from streamlit.testing.v1 import AppTest
 
-    from ui.hindcast_band import error_row, format_number, volume_band
+    from ui.hindcast_band import display_band, format_edge, format_number
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=90)
     app.run()
@@ -121,13 +121,12 @@ def test_streamlit_sample_well_shows_the_forecast():
     assert any("P10" in metric.label for metric in app.metric)
     assert any("P90" in metric.label for metric in app.metric)
     direct = EURPredictor().predict(pd.read_csv("sample_well.csv"), early_days=90, play="wolfcamp")
-    row = error_row("wolfcamp", 90, "eur")
-    band = volume_band(direct["eur_thousands"], row)
+    band = display_band(direct["eur_thousands"], "wolfcamp", 90)
     assert format_number(band.p50) in shown
-    assert format_number(band.p10) in shown
-    assert format_number(band.p90) in shown
-    assert "Wolfcamp 90-day" in captions
-    assert "P50 is the model EUR" in captions
+    assert format_edge(band.p90, capped_low=band.p90_capped) in shown
+    assert format_edge(band.p10, capped_high=band.p10_capped) in shown
+    assert "36-month" in captions
+    assert "Model EUR" in captions
     assert "q1 " in captions
 
 
