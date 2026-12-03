@@ -1,0 +1,43 @@
+{
+  "built_at": "2026-12-03T15:13:56Z",
+  "pdq_url": "https://mft.rrc.texas.gov/link/1f5ddb8d-329a-4459-b7f8-177b4f5ee60d",
+  "pdq_manual_url": "https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf",
+  "pdq_filename": "PDQ_DSV.zip",
+  "pdq_bytes": 3734056883,
+  "pdq_sha256": "08c4e2e2b5a3db94890b58714c7cf77ee21d61d3af6365a146d769996e7a2395",
+  "horizontal_permits_url": "https://mft.rrc.texas.gov/link/c725637f-6748-47b9-ad74-e0396879d88b",
+  "horizontal_permits_manual_url": "https://www.rrc.texas.gov/media/yi0p3f3j/horizontaldrillingpermits.pdf",
+  "horizontal_permits_filename": "daf318",
+  "horizontal_permits_bytes": 62712604,
+  "horizontal_permits_sha256": "e787fcbe25970428815943bbd9565d1c11c482184e9a273f9bfc059dd66a3102",
+  "allocation": "No allocation. An oil lease is kept only when OG_WELL_COMPLETION lists one API and the horizontal-permit file validates that same API to the same lease in Wolfcamp or Bone Spring.",
+  "sample_rule": {
+    "min_months": 108,
+    "per_year": 12,
+    "first_year_min": 2012,
+    "first_year_max": 2017,
+    "pool": {
+      "wolfcamp": 317,
+      "bone_spring": 40
+    },
+    "counts": {
+      "wolfcamp": 72,
+      "bone_spring": 40
+    }
+  },
+  "counts_by_play": {
+    "wolfcamp": 72,
+    "bone_spring": 40
+  },
+  "filters": {
+    "districts": "RRC internal 10 (District 08) and 11 (District 8A)",
+    "schedule": "oil leases only; gas-well condensate is not included",
+    "min_first_6_months_oil_bbl": 8000.0,
+    "max_single_month_oil_bbl": 450000.0,
+    "excluded_field_names": "SPRABERRY and names that cite both Wolfcamp and Bone Spring"
+  },
+  "wells_csv": "backtest/data/wells.csv",
+  "production_csv": "backtest/data/production.csv",
+  "n_wells": 112,
+  "n_production_rows": 15373
+}
