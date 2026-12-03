@@ -79,8 +79,14 @@ def classify_midland_field(field_name):
 
 
 def _formations_match(permit_formation, production_formation):
-    if production_formation is None:
-        return True
+    """True when both names are Spraberry and/or Wolfcamp and agree.
+
+    ``None`` is an unclassified name (Clear Fork, Bone Spring, or anything
+    else). A blank production field is handled by the caller and is not
+    passed here. An unclassified name does not match.
+    """
+    if production_formation is None or permit_formation is None:
+        return False
     if permit_formation == production_formation:
         return True
     # A combined Spraberry-Wolfcamp field name agrees with either bench.

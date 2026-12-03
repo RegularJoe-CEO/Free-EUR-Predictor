@@ -186,10 +186,11 @@ def load_horizontal_oil(wells_zip: Path, bhl_zip: Path, work: Path):
     work.mkdir(parents=True, exist_ok=True)
     wells_dir = work / "wells"
     bhl_dir = work / "bhl"
-    if not any(wells_dir.glob("*.shp")):
-        zipfile.ZipFile(wells_zip).extractall(wells_dir)
-    if not any(bhl_dir.glob("*.shp")):
-        zipfile.ZipFile(bhl_zip).extractall(bhl_dir)
+    # Always extract. A newer ZIP must not keep the previous shapefile.
+    wells_dir.mkdir(parents=True, exist_ok=True)
+    bhl_dir.mkdir(parents=True, exist_ok=True)
+    zipfile.ZipFile(wells_zip).extractall(wells_dir)
+    zipfile.ZipFile(bhl_zip).extractall(bhl_dir)
     wells_shp = next(wells_dir.glob("*.shp"))
     bhl_shp = next(bhl_dir.glob("*.shp"))
     headers = {}

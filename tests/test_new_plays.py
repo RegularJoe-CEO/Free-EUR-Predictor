@@ -51,6 +51,16 @@ def test_existing_scoreboard_rows_match_main():
     assert kept == fixture
 
 
+def test_unclassified_production_field_does_not_match_a_spraberry_permit():
+    from backtest.midland import _formations_match
+
+    assert _formations_match("spraberry", "spraberry") is True
+    assert _formations_match("spraberry", "spraberry_wolfcamp") is True
+    assert classify_midland_field("SPRABERRY (TREND AREA CL. FK.)") is None
+    assert _formations_match("spraberry", classify_midland_field("SPRABERRY (TREND AREA CL. FK.)")) is False
+    assert _formations_match("spraberry", classify_midland_field("SANDBAR (BONE SPRING)")) is False
+
+
 def test_classify_midland_field_keeps_spraberry_and_drops_clearfork():
     assert classify_midland_field("SPRABERRY (TREND AREA)") == "spraberry"
     assert classify_midland_field("LIN (WOLFCAMP)") == "wolfcamp"
