@@ -76,22 +76,53 @@ def test_one_rate_is_a_prior_and_arps_is_not_drawn():
 
 def test_bone_spring_180_day_uses_duong_names():
     parsed = load_production("days,rate_bblpd\n30,800\n60,500\n90,350\n120,280\n")
-    case = compute_case(parsed, fit_window=180, play="bone_spring", rate_col="rate_bblpd", economic_limit=50)
+    prior = {
+        "multi": "legacy",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "hyperbolic_60": True,
+        "duong_180": {"m": 1.15, "a_prior": 1.0, "k": 8.0},
+    }
+    case = compute_case(
+        parsed, fit_window=180, play="bone_spring", rate_col="rate_bblpd",
+        economic_limit=50, priors=prior,
+    )
     assert case.ok
     assert case.method == "modified_duong"
     assert case.q1 is not None and case.m is not None
     assert case.qi == pytest.approx(case.q1)
     shown = parameter_text(case)
     assert shown.startswith("q1 ")
+    blended = compute_case(
+        parsed, fit_window=180, play="bone_spring", rate_col="rate_bblpd",
+        economic_limit=50, priors={**prior, "blend_180": {"weight": 0.4}},
+    )
+    assert blended.method == "duong_blend"
+    assert parameter_text(blended).startswith("q1 ")
+    assert "Unconstrained share 40%" in parameter_text(blended)
     short = compute_case(
         load_production("days,rate_bblpd\n30,800\n60,500\n"),
         fit_window=60,
         play="bone_spring",
         rate_col="rate_bblpd",
         economic_limit=50,
+        priors=prior,
     )
     assert short.method == "modified_hyperbolic"
     assert parameter_text(short).startswith("qi ")
+    anchored = compute_case(
+        load_production("days,rate_bblpd\n30,800\n60,500\n"),
+        fit_window=60,
+        play="bone_spring",
+        rate_col="rate_bblpd",
+        economic_limit=50,
+        priors={**prior, "blend_60": {"weight": 0.5}, "one_anchor": {"q_med": 200.0, "s": 1.0, "w": 0.0}},
+    )
+    assert anchored.method == "anchor_blend"
+    assert parameter_text(anchored).startswith("60-day blend")
 
 
 def test_gas_has_no_oil_band():

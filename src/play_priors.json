@@ -2,6 +2,12 @@
   "bone_spring": {
     "a_prior": 4.0,
     "b_one": 1.2,
+    "blend_180": {
+      "weight": 0.4
+    },
+    "blend_60": {
+      "weight": 0.5
+    },
     "blend_90": {
       "a_prior": 8.0,
       "k": 8.0,
@@ -14,8 +20,9 @@
       "k": 8.0,
       "m": 1.15
     },
-    "eur_ratio": 1.7544206066350985,
-    "eur_ratio_k": 32.0,
+    "eur_ratio": 1.7045266413104878,
+    "eur_ratio_k": 128.0,
+    "hyperbolic_60": true,
     "k": 8.0,
     "m": 1.35,
     "multi": "legacy",
@@ -38,8 +45,8 @@
     "a_prior": 8.0,
     "b_one": 0.8,
     "de_one": 0.8,
-    "eur_ratio": 1.587309506572156,
-    "eur_ratio_k": 32.0,
+    "eur_ratio": 1.6021037090138457,
+    "eur_ratio_k": 128.0,
     "k": 8.0,
     "m": 1.45,
     "multi": "duong",
@@ -62,8 +69,8 @@
     "a_prior": 4.0,
     "b_one": 0.8,
     "de_one": 0.9,
-    "eur_ratio": 1.5751424193937058,
-    "eur_ratio_k": 32.0,
+    "eur_ratio": 1.59982100395835,
+    "eur_ratio_k": 128.0,
     "k": 8.0,
     "m": 1.35,
     "multi": "duong",
@@ -86,8 +93,8 @@
     "a_prior": 2.0,
     "b_one": 0.8,
     "de_one": 0.9,
-    "eur_ratio": 1.5770145220243248,
-    "eur_ratio_k": 32.0,
+    "eur_ratio": 1.6036275547222152,
+    "eur_ratio_k": 128.0,
     "k": 8.0,
     "m": 1.25,
     "multi": "duong",
@@ -110,8 +117,8 @@
     "a_prior": 4.0,
     "b_one": 1.2,
     "de_one": 0.7,
-    "eur_ratio": 1.7149045769012115,
-    "eur_ratio_k": 32.0,
+    "eur_ratio": 1.6803071392155249,
+    "eur_ratio_k": 128.0,
     "k": 8.0,
     "m": 1.35,
     "multi": "duong",
