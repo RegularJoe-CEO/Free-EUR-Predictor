@@ -83,7 +83,7 @@ def test_headline_comes_from_the_scoreboard_file():
         assert rendered in text
         assert format_pct(row.median_abs_pct) in table
     wolf = error_row("wolfcamp", 180, "36m")
-    assert format_pct(wolf.median_abs_pct) == "14.8%"
+    assert format_pct(wolf.median_abs_pct) == "14.7%"
 
 
 def test_every_scoreboard_window_has_a_finite_row():

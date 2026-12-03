@@ -13,7 +13,9 @@ with m taken from a play prior rather than fit well by well. a is fit from the
 rates in the window and shrunk toward that same prior, so two noisy months
 cannot pin a flat tail. Once the nominal decline flattens through a 6%
 effective annual minimum, the rate switches to exponential at that minimum
-and stops at an economic limit (default 50 bbl/d) or 30 years.
+and stops at an economic limit (default 50 bbl/d) or 30 years. On a
+multi-point fit the rate after the last fitted day can be multiplied by a
+play-and-window scale from the prior. One rate is not scaled.
 
 One positive rate cannot identify q1, a, and m. On a window of 60 days or
 longer, that case scales the play's modified Duong profile through the
@@ -199,6 +201,9 @@ class EURPredictor:
         blend: the first three numbers are the hyperbolic qi, di, and b, and
         the row continues ``(q1, a, m, weight)`` with ``weight`` the Duong
         share. The first-month uptime scale is applied only to the one-point curve.
+        Every row ends with ``tail_scale`` and ``tail_after``. ``tail_scale`` is 1
+        on a one-point prior. On a multi-point fit it is the play-window scale,
+        and ``tail_after`` is the last fitted day.
         """
         t = np.asarray(days, dtype=float)
         q = np.asarray(rates, dtype=float)
@@ -208,32 +213,33 @@ class EURPredictor:
             spec = _one_rate_duong(prior, early_days)
             if spec is not None:
                 q1 = _scale_q1(float(t[0]), float(q[0]), spec["a"], spec["m"])
-                return (
+                return _pack(
                     q1, spec["a"], spec["m"], float(early_uptime), float(early_until), 0.0
                 ), "type_curve_prior"
             b = float(prior["b_one"])
             di = dmin_per_day(float(prior["de_one"]))
             qi = float(q[0]) * (1.0 + b * di * float(t[0])) ** (1.0 / b)
-            return (qi, di, b, float(early_uptime), float(early_until), 1.0), "type_curve_prior"
+            return _pack(qi, di, b, early_uptime, early_until, 1.0), "type_curve_prior"
+        scale, after = _tail_for(prior, t, early_days)
         blend = _window_blend(prior, t, early_days)
         if blend is not None:
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
             q1, a = _fit_a(t, q, blend["m"], blend["a_prior"], blend["k"])
             weight = float(blend["weight"])
-            return (
-                qi, di, b, 1.0, 0.0, 2.0, q1, a, float(blend["m"]), weight
+            return _pack(
+                qi, di, b, 1.0, 0.0, 2.0, q1, a, float(blend["m"]), weight, scale, after
             ), "blended"
         window_duong = _window_duong(prior, t, early_days)
         if window_duong is not None:
             q1, a = _fit_a(
                 t, q, window_duong["m"], window_duong["a_prior"], window_duong["k"]
             )
-            return (q1, a, float(window_duong["m"]), 1.0, 0.0, 0.0), "modified_duong"
+            return _pack(q1, a, float(window_duong["m"]), 1.0, 0.0, 0.0, tail_scale=scale, tail_after=after), "modified_duong"
         if prior.get("multi") == "legacy":
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
-            return (qi, di, b, 1.0, 0.0, 1.0), "modified_hyperbolic"
+            return _pack(qi, di, b, 1.0, 0.0, 1.0, tail_scale=scale, tail_after=after), "modified_hyperbolic"
         q1, a = _fit_a(t, q, prior["m"], prior["a_prior"], prior["k"])
-        return (q1, a, float(prior["m"]), 1.0, 0.0, 0.0), "modified_duong"
+        return _pack(q1, a, float(prior["m"]), 1.0, 0.0, 0.0, tail_scale=scale, tail_after=after), "modified_duong"
 
     def curve(
         self,
@@ -248,26 +254,32 @@ class EURPredictor:
         duong_a=0.0,
         duong_m=0.0,
         blend_weight=0.0,
+        tail_scale=1.0,
+        tail_after=0.0,
     ):
         """Forecast rate for one packed parameter row."""
+        time = np.asarray(t, dtype=float)
         if float(kind) >= 1.5:
             weight = float(blend_weight)
-            hyperbolic = np.asarray(self.rate(t, p0, p1, p2), dtype=float)
+            hyperbolic = np.asarray(self.rate(time, p0, p1, p2), dtype=float)
             duong = np.asarray(
-                self.forecast_rate(t, duong_q1, duong_a, duong_m), dtype=float
+                self.forecast_rate(time, duong_q1, duong_a, duong_m), dtype=float
             )
-            return (1.0 - weight) * hyperbolic + weight * duong
-        if float(kind) >= 0.5:
-            q = np.asarray(self.rate(t, p0, p1, p2), dtype=float)
+            q = (1.0 - weight) * hyperbolic + weight * duong
+        elif float(kind) >= 0.5:
+            q = np.asarray(self.rate(time, p0, p1, p2), dtype=float)
             until = float(early_until)
             uptime = float(early_uptime)
             if until > 0.0 and uptime < 0.999:
-                t = np.asarray(t, dtype=float)
-                q = np.where(t <= until, q * uptime, q)
-            return q
-        return self.forecast_rate(
-            t, p0, p1, p2, early_uptime=early_uptime, early_until=early_until
-        )
+                q = np.where(time <= until, q * uptime, q)
+        else:
+            q = np.asarray(
+                self.forecast_rate(
+                    time, p0, p1, p2, early_uptime=early_uptime, early_until=early_until
+                ),
+                dtype=float,
+            )
+        return _apply_tail(time, q, tail_scale, tail_after)
 
     def cumulative(
         self,
@@ -283,6 +295,8 @@ class EURPredictor:
         duong_a=0.0,
         duong_m=0.0,
         blend_weight=0.0,
+        tail_scale=1.0,
+        tail_after=0.0,
     ):
         """Barrels from day 1 through ``t_end``.
 
@@ -308,6 +322,8 @@ class EURPredictor:
                 duong_a=duong_a,
                 duong_m=duong_m,
                 blend_weight=blend_weight,
+                tail_scale=tail_scale,
+                tail_after=tail_after,
             ),
             dtype=float,
         )
@@ -385,23 +401,24 @@ class EURPredictor:
             packed, method = self.forecast_parameters(
                 t, q, prior, early_uptime=uptime, early_until=until, early_days=early_days
             )
-            kind = float(packed[5])
-            duong_q1 = duong_a = duong_m = None
-            blend_weight = None
-            if kind >= 1.5:
-                p0, p1, p2, uptime, until, kind, duong_q1, duong_a, duong_m, blend_weight = packed
-            else:
-                p0, p1, p2, uptime, until, kind = packed[:6]
+            (
+                p0, p1, p2, uptime, until, kind,
+                duong_q1, duong_a, duong_m, blend_weight,
+                tail_scale, tail_after,
+            ) = packed
+            kind = float(kind)
             volume, days, rate = self.cumulative(
                 p0, p1, p2,
                 q_limit=self.economic_limit,
                 early_uptime=uptime,
                 early_until=until,
                 kind=kind,
-                duong_q1=0.0 if duong_q1 is None else duong_q1,
-                duong_a=0.0 if duong_a is None else duong_a,
-                duong_m=0.0 if duong_m is None else duong_m,
-                blend_weight=0.0 if blend_weight is None else blend_weight,
+                duong_q1=duong_q1,
+                duong_a=duong_a,
+                duong_m=duong_m,
+                blend_weight=blend_weight,
+                tail_scale=tail_scale,
+                tail_after=tail_after,
             )
         except Exception as exc:
             empty["n_points"] = int(len(t))
@@ -463,6 +480,11 @@ class EURPredictor:
                 "and stops at the economic limit."
             )
             q1 = a = m = None
+        if abs(float(tail_scale) - 1.0) > 1e-6:
+            reason += (
+                f" After day {float(tail_after):.0f} the rate is multiplied by "
+                f"{float(tail_scale):.3f}, a scale fit on other wells of this play and window."
+            )
         return {
             "ok": True,
             "method": method,
@@ -474,7 +496,8 @@ class EURPredictor:
             "a": None if a is None else float(a),
             "m": None if m is None else float(m),
             "kind": float(kind),
-            "blend_weight": None if blend_weight is None else float(blend_weight),
+            "blend_weight": None if kind < 1.5 else float(blend_weight),
+            "tail_scale": float(tail_scale),
             "eur_volume": float(volume),
             "eur_thousands": float(volume) / 1000.0,
             "n_points": int(len(t)),
@@ -516,6 +539,44 @@ def _shipped_priors():
     except (OSError, json.JSONDecodeError):
         return {}
     return loaded if isinstance(loaded, dict) else {}
+
+
+def _pack(
+    p0, p1, p2, uptime, until, kind,
+    duong_q1=0.0, duong_a=0.0, duong_m=0.0, blend_weight=0.0,
+    tail_scale=1.0, tail_after=0.0,
+):
+    """Fixed-length parameter row. The last two numbers are the post-window scale."""
+    return (
+        float(p0), float(p1), float(p2), float(uptime), float(until), float(kind),
+        float(duong_q1), float(duong_a), float(duong_m), float(blend_weight),
+        float(tail_scale), float(tail_after),
+    )
+
+
+def _apply_tail(t, q, tail_scale, tail_after):
+    """Multiply the rate after the last fitted day. The fitted day itself stays put."""
+    scale = float(tail_scale)
+    after = float(tail_after)
+    q = np.asarray(q, dtype=float)
+    if not np.isfinite(scale) or scale <= 0.0 or abs(scale - 1.0) < 1e-9 or after <= 0.0:
+        return q
+    t = np.asarray(t, dtype=float)
+    return np.where(t > after, q * scale, q)
+
+
+def _tail_for(prior, days, early_days):
+    """Play-window scale and the last fitted day, or (1, 0) when this fit is unscaled."""
+    table = prior.get("tail_scales")
+    if not isinstance(table, dict):
+        return 1.0, 0.0
+    name = fit_window_name(days, early_days)
+    if name not in table:
+        return 1.0, 0.0
+    scale = float(table[name])
+    if not np.isfinite(scale) or scale <= 0.0:
+        return 1.0, 0.0
+    return scale, float(np.max(np.asarray(days, dtype=float)))
 
 
 def fit_window_name(days, early_days=None):

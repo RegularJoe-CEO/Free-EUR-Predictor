@@ -31,6 +31,14 @@ WINDOW_MONTHS = {
     "90d": 3,
     "180d": 6,
 }
+# Nominal last day of each window. The UI passes this as ``early_days``, so a
+# shut-in inside the window still uses the window the caller asked for.
+WINDOW_DAYS = {
+    "30d": 30.0,
+    "60d": 60.0,
+    "90d": 90.0,
+    "180d": 180.0,
+}
 HORIZON_MONTHS = {
     "12m": 12,
     "24m": 24,
@@ -270,9 +278,7 @@ def hindcast_well(frame, app_prior=None):
                         play=play,
                         early_uptime=early_uptime,
                         early_until=early_until,
-                        early_days=_nominal_window_days(window) if len(days) < 2 else (
-                            180.0 if window == "180d" else None
-                        ),
+                        early_days=WINDOW_DAYS[window],
                     )
                 else:
                     params = FITTERS[model](days, rates)
