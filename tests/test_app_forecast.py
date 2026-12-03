@@ -43,7 +43,7 @@ def test_sample_well_matches_predict_and_the_scoreboard_band():
     expected = display_band(direct["eur_thousands"], "wolfcamp", 90)
     assert case.band.p50 == pytest.approx(expected.p50)
     assert case.band.p90 <= case.band.p50 <= case.band.p10
-    assert case.band.target_label == "36-month cumulative oil"
+    assert case.band.target_label == "late-life EUR"
     assert case.arps.ok
     assert case.arps.matches_model is False
     assert "rate_p50" in case.export_csv

@@ -58,6 +58,36 @@ def test_economic_limit_is_applied():
     assert tighter["economic_limit"] == 50
 
 
+def test_long_window_one_rate_uses_the_duong_profile():
+    prior = {
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "one_duong": {"a": 1.6, "m": 1.12},
+    }
+    frame = pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0]})
+    predictor = EURPredictor()
+    short = predictor.predict(frame, early_days=30, priors=prior)
+    assert short["method"] == "type_curve_prior"
+    assert short["b"] == pytest.approx(1.2)
+    assert short["q1"] is None
+    long = predictor.predict(frame, early_days=60, priors=prior)
+    assert long["ok"] is True
+    assert long["method"] == "type_curve_prior"
+    assert long["m"] == pytest.approx(1.12)
+    assert long["a"] == pytest.approx(1.6)
+    assert long["q1"] == pytest.approx(long["qi"])
+    assert "not a fit" in long["reason"]
+    q_at_point = float(predictor.duong_rate(15.0, long["q1"], long["a"], long["m"]))
+    assert q_at_point == pytest.approx(400.0)
+    # A second rate stays on the multi-point path. The profile is one-rate only.
+    two = predictor.predict(
+        pd.DataFrame({"days": [15.0, 45.0], "rate_bblpd": [400.0, 300.0]}),
+        early_days=60,
+        priors={**prior, "multi": "legacy", "m": 1.35, "a_prior": 4.0, "k": 8.0},
+    )
+    assert two["method"] == "modified_hyperbolic"
+
+
 def test_one_rate_is_a_type_curve_prior():
     result = EURPredictor().predict(pd.DataFrame({"days": [15.0], "rate_bblpd": [800.0]}))
     assert result["ok"] is True
@@ -208,7 +238,7 @@ def test_streamlit_sample_well_shows_the_forecast():
     assert format_number(band.p50) in shown
     assert format_edge(band.p90, capped_low=band.p90_capped) in shown
     assert format_edge(band.p10, capped_high=band.p10_capped) in shown
-    assert "36-month" in captions
+    assert "late-life EUR" in captions
     assert "Model EUR" in captions
     assert "q1 " in captions
 
