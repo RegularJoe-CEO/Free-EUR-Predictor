@@ -43,6 +43,7 @@ GRID = "#e4ddd0"
 SPINE = "#cfc6b8"
 FORECAST = "#1e3a4c"
 BAND = "#1e3a4c"
+FIT = "#3d6b82"
 ARPS = "#8c4a2f"
 ACTUAL = "#3f3a34"
 MONTH_DAYS = 365.25 / 12.0
@@ -754,51 +755,6 @@ def band_summary(case: ForecastCase) -> str:
     return " ".join(parts)
 
 
-def band_detail(case: ForecastCase) -> str:
-    """Full derivation, including the 36-month row and fit coverage."""
-    if case.band is None:
-        return band_summary(case)
-    row = case.band.row
-    lines = [
-        "Signed percent error in the scoreboard is (forecast - actual) / actual * 100. "
-        "Positive means the forecast was high. P10 and P90 in that table are the 10th and 90th "
-        "percentiles of the signed error, not the reserves P10 and P90.",
-        "The chart labels follow the reserves names. The high case (P10) uses the 10th percentile "
-        "of signed error, because that is where the forecast was low and the actual was high. "
-        "The low case (P90) uses the 90th percentile. "
-        "P50 = forecast / (1 + median signed error / 100). "
-        "P10 inverts the 10th percentile of signed error and P90 inverts the 90th, so P90 <= P50 <= P10. "
-        "A tail that is unbounded or wider than 5 times P50 is shown as above or below that cap.",
-        (
-            f"This band uses the current-app {case.band.target_label} row for {play_label(row.play)}, "
-            f"{row.fit_window} ({row.fit_months} months): "
-            f"{row.n_scored} of {row.n_wells} leases scored, "
-            f"median absolute error {format_pct(row.median_abs_pct)}, "
-            f"signed P10 {format_pct(row.p10_pct, signed=True)}, "
-            f"signed P90 {format_pct(row.p90_pct, signed=True)}, "
-            f"bias {format_pct(row.bias_pct, signed=True)}. "
-            "Late-life EUR is used only when its tails stay within 5 times the median outcome. "
-            "Otherwise the band is 36-month cumulative oil, which is measured production."
-        ),
-        "On the chart, P90, P50, and P10 start at the model rate at the end of the fit, "
-        "and the cumulative starts at the oil already produced. "
-        "The bias correction applies only after that day. It ramps in over 12 months, "
-        "multiplier = 1 + (K - 1) * (1 - exp(-(t - t_end) / 12 months)). "
-        "K is solved for each curve so the integral to the economic limit is still that EUR. "
-        "It is not an uncertainty on each day's rate. The scoreboard rows are 5-fold held out by well. "
-        "See BACKTEST.md.",
-        "The late-life EUR band is wide because the model EUR is still about 60% low on Wolfcamp 90-day, "
-        "and a fix is in progress.",
-    ]
-    if case.coverage is not None and np.isfinite(case.coverage.median_m):
-        lines.append(
-            f"Fit coverage, {case.coverage.sample} sample, {case.fit_window} days: "
-            f"{case.coverage.n_prior} of {case.coverage.n_wells} wells used the type-curve prior. "
-            f"Median m or b on that row is {case.coverage.median_m:.2f}."
-        )
-    return "\n\n".join(lines)
-
-
 def short_history_text(case: ForecastCase) -> str | None:
     if not case.short_history:
         return None
@@ -895,6 +851,100 @@ def _integral(days: np.ndarray, rate: np.ndarray) -> float:
     return float(np.sum(np.diff(days) * (rate[:-1] + rate[1:]) / 2.0))
 
 
+def _forecast_rate_on(case: ForecastCase, day: float) -> float | None:
+    """Rate on ``day`` only when that day sits inside the returned forecast.
+
+    ``numpy.interp`` repeats the end value outside the series. A gas forecast
+    can stop at the economic limit before the fit window, and that repeated
+    rate is not a model rate on the missing day.
+    """
+    if len(case.forecast_days) < 2:
+        return None
+    days = np.asarray(case.forecast_days, dtype=float)
+    if float(day) < float(days[0]) - 1e-6 or float(day) > float(days[-1]) + 1e-6:
+        return None
+    value = float(np.interp(float(day), days, case.forecast_rate))
+    if not np.isfinite(value):
+        return None
+    return value
+
+
+def endpoint_rates(case: ForecastCase) -> tuple[float | None, float | None]:
+    """Model rate at the end of the fit, and the last measured rate in the window.
+
+    The model number is the curve ``predict`` returned, read at the fit window.
+    It is omitted when the forecast stops before that day. The scoreboard ramp
+    is still 1 on a day the forecast does reach, so P50 starts on this rate.
+    """
+    model = _forecast_rate_on(case, float(case.fit_window))
+    actual = None
+    if len(case.history_days):
+        days = np.asarray(case.history_days, dtype=float)
+        eligible = np.flatnonzero(days <= float(case.fit_window) + 1e-6)
+        if len(eligible):
+            last = eligible[int(np.argmax(days[eligible]))]
+            actual = float(case.history_rate[last])
+            if not np.isfinite(actual):
+                actual = None
+    return model, actual
+
+
+def _fmt_rate(value: float) -> str:
+    return f"{value:,.0f}"
+
+
+def chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
+    """Say what the chart draws, including the fit rate against the last actual."""
+    unit = _rate_unit(case)
+    model, actual = endpoint_rates(case)
+    covers = model is not None
+    if case.is_oil:
+        cumulative = (
+            "The lower panel is cumulative oil (MBO). "
+            "The forecast there starts from oil already produced."
+        )
+    else:
+        cumulative = (
+            f"The lower panel is cumulative gas ({case.unit}). "
+            "The forecast there starts from gas already produced."
+        )
+    if not covers:
+        last = float(case.forecast_days[-1]) if len(case.forecast_days) else None
+        if last is None:
+            lead = "Points are the measured rates. This fit has no forecast rate to draw."
+        else:
+            lead = (
+                "Points are the measured rates. "
+                f"The model fit stops on day {last:.0f}, before the end of the fit window, "
+                "so there is no model rate on that day."
+            )
+    elif case.band is None:
+        lead = (
+            "Points are the measured rates. The line through the fit window is the model fit. "
+            "The forecast and the dashed modified Arps line start at the end of that window."
+        )
+    else:
+        lead = (
+            "Points are the measured rates. The line through the fit window is the model fit. "
+            "P50 leaves the end of that window on the model rate, "
+            "then the scoreboard correction ramps in over 12 months."
+        )
+    if model is not None and actual is not None:
+        lead += (
+            f" The fit at the end of the window is {_fmt_rate(model)} {unit},"
+            f" and the last measured rate in the window is {_fmt_rate(actual)} {unit}."
+            " The curve is fit to the whole window, so it is not pinned to the last day."
+        )
+    parts = [lead, cumulative]
+    if log_scale:
+        parts.append("Zero rates are omitted on the log scale.")
+    if span != "Economic limit" and case.life_days is not None:
+        parts.append(
+            f"Charts show {span}. EUR is the integral out to {case.life_days / 365.25:.1f} years."
+        )
+    return " ".join(parts)
+
+
 def make_figure(case: ForecastCase, *, log_scale: bool, span: str) -> Figure:
     fig, axes = plt.subplots(
         2,
@@ -924,9 +974,11 @@ def draw_forecast(
 ) -> None:
     fonts = _fonts(compact)
     x_max = _x_max_days(case, span)
-    # Inside the fit window the chart shows actuals only. Band curves leave
-    # that window on the model rate; the scoreboard scale ramps in after it.
-    plotted = _plot_band(ax, case, x_max, volume=False)
+    # The model fit runs through the window so the end-of-fit gap is visible.
+    # P50, the band, and Arps leave that window on the model rate. The
+    # scoreboard scale ramps in after it.
+    plotted = _plot_fit(ax, case, x_max, log_scale=log_scale)
+    plotted.extend(_plot_band(ax, case, x_max, volume=False))
     plotted.extend(_plot_arps(ax, case, x_max, volume=False))
     plotted.extend(_plot_actuals(ax, case, x_max, log_scale=log_scale, volume=False))
     _mark_fit_window(ax, case, x_max, fonts["marker"])
@@ -988,6 +1040,32 @@ def _x_max_days(case: ForecastCase, span: str) -> float:
             candidates.append(float(case.arps.days.max()))
         x_max = max(candidates) if candidates else MONTH_DAYS
     return max(float(x_max), MONTH_DAYS)
+
+
+def _plot_fit(ax, case: ForecastCase, x_max: float, *, log_scale: bool) -> list:
+    """Model rate from the first forecast day through the end of the fit."""
+    if len(case.forecast_days) < 2:
+        return []
+    end = float(case.fit_window)
+    days = np.asarray(case.forecast_days, dtype=float)
+    rate = np.asarray(case.forecast_rate, dtype=float)
+    shown = days <= end + 1e-6
+    days, rate = days[shown], rate[shown]
+    # Add the window endpoint only when the returned series covers that day.
+    # A forecast that already ended keeps its last day. Extending it would
+    # draw a flat segment at the final rate across days the model did not return.
+    covered = _forecast_rate_on(case, end)
+    if covered is not None and (len(days) == 0 or float(days[-1]) < end - 1e-6):
+        days = np.concatenate([days, [end]])
+        rate = np.concatenate([rate, [covered]])
+    keep = (days <= x_max + 1e-6) & np.isfinite(rate)
+    if log_scale:
+        keep = keep & (rate > 0)
+    days, rate = days[keep], rate[keep]
+    if len(days) < 2:
+        return []
+    ax.plot(_months(days), rate, color=FIT, lw=1.7, label="Model fit", zorder=2)
+    return [rate]
 
 
 def _plot_band(ax, case: ForecastCase, x_max: float, *, volume: bool) -> list:
@@ -1119,7 +1197,15 @@ def _finish_axis(
 
 def _legend(ax, size: int, loc: str) -> None:
     handles, labels = ax.get_legend_handles_labels()
-    order = ["Actuals", "P50", "Forecast", "P90 to P10", "Modified Arps", "Modified Arps (same fit)"]
+    order = [
+        "Actuals",
+        "Model fit",
+        "P50",
+        "Forecast",
+        "P90 to P10",
+        "Modified Arps",
+        "Modified Arps (same fit)",
+    ]
     paired = [(handle, label) for handle, label in zip(handles, labels) if label and not str(label).startswith("_")]
     if not paired:
         return
