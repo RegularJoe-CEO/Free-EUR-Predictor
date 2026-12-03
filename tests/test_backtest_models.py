@@ -1,14 +1,12 @@
-"""Fitter behavior: formulas, a synthetic recovery, and the app's own curve_fit path."""
+"""Fitter behavior: formulas, a synthetic recovery, and the app's predict path."""
 
 import math
 
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.optimize import curve_fit
 
 from src.eur_predictor import EURPredictor
-import src.eur_predictor as model_module
 
 from backtest.models import (
     B_MAX,
@@ -84,40 +82,42 @@ def test_sepd_fit_recovers_cumulative():
     assert forecast == pytest.approx(actual, rel=0.05)
 
 
-def test_current_app_fit_is_the_predict_curve_fit():
+def test_current_app_fit_matches_modified_arps_and_stops_at_the_limit():
     qi, di, b = 900.0, 0.002, 1.1
     t = _monthly_grid(8)
     q = arps_hyperbolic_rate(t, qi, di, b)
     got = fit_current_app(t, q)
-    direct, _ = curve_fit(
-        EURPredictor().arps_hyperbolic,
-        t,
-        q,
-        p0=[2000, 0.001, 1.0],
-        bounds=(0, [10000, 1, 2]),
+    np.testing.assert_allclose(got, fit_modified_arps(t, q), rtol=1e-8, atol=1e-8)
+    assert got[2] <= EURPredictor.b_max + 1e-9
+    barrels = integrate_daily(
+        lambda time: current_app_rate(time, *got),
+        APP_FORECAST_DAYS,
+        q_limit=ECONOMIC_LIMIT_BBLPD,
+        max_day=APP_FORECAST_DAYS,
     )
-    np.testing.assert_allclose(got, direct)
-    barrels = integrate_daily(lambda time: current_app_rate(time, *got), 365.0)
-    manual = float(np.trapezoid(current_app_rate(np.arange(1, 366), *got), np.arange(1, 366)))
+    manual = EURPredictor().cumulative(*got, q_limit=ECONOMIC_LIMIT_BBLPD)[0]
     assert barrels == pytest.approx(manual)
-    assert model_module.curve_fit is curve_fit
+    np.testing.assert_allclose(
+        current_app_rate(np.linspace(1, 8000, 40), *got),
+        modified_arps_rate(np.linspace(1, 8000, 40), *got),
+    )
 
 
-def test_current_app_restores_curve_fit_when_the_fit_fails():
-    # A zero rate is dropped, so predict is never given a point and the fit raises.
+def test_current_app_rejects_a_window_with_no_positive_rate():
     with pytest.raises(Exception):
         fit_current_app([15.0], [0.0])
-    assert model_module.curve_fit is curve_fit
 
 
-def test_current_app_returns_a_vector_on_one_monthly_point():
-    # scipy curve_fit does not refuse a 3-parameter fit to one point. That is
-    # what EURPredictor.predict will do with a single RRC month. The covariance
-    # is not identified; the scoreboard still records the forecast.
+def test_one_monthly_point_uses_the_type_curve_prior():
+    # One RRC month cannot identify qi, di, and b. The app scales a fixed
+    # type curve through that rate and the scoreboard records that forecast.
     params = fit_current_app([15.0], [800.0])
     assert len(params) == 3
-    assert np.all(np.isfinite(params))
-    assert model_module.curve_fit is curve_fit
+    assert params[2] == pytest.approx(EURPredictor.prior_b)
+    effective = 1.0 - math.exp(-params[1] * 365.0)
+    assert effective == pytest.approx(EURPredictor.prior_effective_annual)
+    q_at_point = float(arps_hyperbolic_rate(15.0, *params))
+    assert q_at_point == pytest.approx(800.0)
 
 
 def test_economic_limit_keeps_a_non_monotone_forecast_until_the_last_day_above_it():
@@ -134,4 +134,6 @@ def test_economic_limit_keeps_a_non_monotone_forecast_until_the_last_day_above_i
 
 def test_app_forecast_length_matches_predict_arange():
     assert APP_FORECAST_DAYS == len(np.arange(1, 365 * 30))
+    assert EURPredictor.forecast_days == APP_FORECAST_DAYS
+    assert EURPredictor().economic_limit == ECONOMIC_LIMIT_BBLPD
     assert math.isclose(dmin_per_day(0.06) * 365, -math.log(0.94))

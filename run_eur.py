@@ -1,12 +1,35 @@
 import sys
+
 import pandas as pd
+
 from src.eur_predictor import EURPredictor
 
-if __name__ == '__main__':
-    data_file = sys.argv[1] if len(sys.argv) > 1 else 'sample_well.csv'
-    days = int([arg for arg in sys.argv if arg.startswith('--days=')][0].split('=')[1]) if any(arg.startswith('--days=') for arg in sys.argv) else 45
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    data_file = "sample_well.csv"
+    early_days = 45
+    positional = []
+    for arg in argv:
+        if arg.startswith("--days="):
+            early_days = int(arg.split("=", 1)[1])
+        else:
+            positional.append(arg)
+    if positional:
+        data_file = positional[0]
     df = pd.read_csv(data_file)
-    predictor = EURPredictor()
-    result = predictor.predict(df, early_days=days)
-    result.save_outputs()
-    print('Forecast complete! Check outputs/ folder for Excel and plots.')
+    result = EURPredictor().predict(df, early_days=early_days)
+    if not result["ok"]:
+        print(result["reason"])
+        return 1
+    print(f"EUR: {result['eur_volume']:.0f} bbl ({result['eur_thousands']:.1f} MBO)")
+    print(
+        f"{result['method']}: qi={result['qi']:.1f} bbl/d, "
+        f"di={result['di']:.6f} /day, b={result['b']:.3f}, "
+        f"economic limit {result['economic_limit']:.0f} bbl/d"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

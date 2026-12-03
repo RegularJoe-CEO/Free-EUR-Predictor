@@ -18,6 +18,7 @@ from backtest.hindcast import (
     scoreboard_table,
 )
 from backtest.models import APP_FORECAST_DAYS, B_MAX, B_MIN, DMIN_EFFECTIVE_ANNUAL, ECONOMIC_LIMIT_BBLPD
+from src.eur_predictor import EURPredictor
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "backtest" / "data"
@@ -90,27 +91,29 @@ def run_hindcast(wells, production):
 
 
 def current_model_diagnostics(errors):
-    """Bound hits on the app fit. One row per well and window (the 36-month target)."""
+    """Prior use and b-cap hits. One row per well and window (the 36-month target)."""
     current = errors[(errors["model"] == "current_app") & (errors["target"] == "36m")].copy()
+    cap = EURPredictor.b_max
     notes = []
     for window in WINDOW_ORDER:
         part = current[current["fit_window"] == window]
         ok = part[part["fit_ok"].astype(bool)]
         n = len(part)
         n_ok = len(ok)
-        hit_qi = int((ok["qi"] >= 9999).sum()) if n_ok and "qi" in ok.columns else 0
-        hit_b = int((ok["b"] >= 1.9).sum()) if n_ok and "b" in ok.columns else 0
-        hit_di = int((ok["di"] >= 0.99).sum()) if n_ok and "di" in ok.columns else 0
         under = int((ok["n_fit_points"] < 3).sum()) if n_ok and "n_fit_points" in ok.columns else 0
+        prior_rows = ok[ok["n_fit_points"] < EURPredictor.min_fit_points] if n_ok and "n_fit_points" in ok.columns else ok.iloc[0:0]
+        prior = int(len(prior_rows))
+        # The prior's b is the cap by construction. Count pins on real fits only.
+        fitted = ok.drop(index=prior_rows.index) if n_ok and "b" in ok.columns else ok.iloc[0:0]
+        hit_b = int((fitted["b"] >= cap - 0.01).sum()) if len(fitted) else 0
         notes.append({
             "fit_window": window,
             "n_wells": n,
             "n_fit": n_ok,
             "fit_rate": (n_ok / n) if n else np.nan,
+            "n_prior": prior,
             "n_underdetermined": under,
-            "n_qi_at_10000": hit_qi,
-            "n_b_near_2": hit_b,
-            "n_di_at_1": hit_di,
+            "n_b_at_cap": hit_b,
         })
     return pd.DataFrame(notes)
 
@@ -173,10 +176,9 @@ def render_report(source, wells, table, diagnostics, references):
         "n_wells": "Wells",
         "n_fit": "Fits",
         "fit_rate": "Fit rate %",
+        "n_prior": "Prior",
         "n_underdetermined": "Underdetermined",
-        "n_qi_at_10000": "qi at 10,000",
-        "n_b_near_2": "b near 2",
-        "n_di_at_1": "di at 1",
+        "n_b_at_cap": "b at cap",
     })
     diag_cols = list(diag_show.columns)
 
@@ -248,8 +250,8 @@ Targets are actual cumulative oil at 12, 24, and 36 months, and a late-life EUR 
 
 ## Models
 
-* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. Arps hyperbolic, `p0 = [2000, 0.001, 1]`, bounds qi in (0, 10000], di in (0, 1], b in (0, 2]. The 36-month (and 12- and 24-month) forecast is the integral of that rate curve, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T the way the app integrates. The app's own EUR print is that integral over {APP_FORECAST_DAYS} days divided by 365 and labeled MBO. The scoreboard compares the barrel integral, not the divided printout. The stored economic limit of {ECONOMIC_LIMIT_BBLPD:.0f} bbl/d is not applied, because `predict` does not apply it.
-* **modified Arps** — hyperbolic with b limited to [{B_MIN}, {B_MAX}], then exponential once instantaneous nominal decline reaches a {DMIN_EFFECTIVE_ANNUAL:.0%} effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Integral stops at {ECONOMIC_LIMIT_BBLPD:.0f} bbl/d or {APP_FORECAST_DAYS} days. This is the modified hyperbolic PHDwin and ARIES expose.
+* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. Modified hyperbolic fit of qi, di, and b, with b in [{EURPredictor.b_min}, {EURPredictor.b_max}]. The rate switches to exponential once instantaneous nominal decline reaches a {EURPredictor.dmin_effective_annual:.0%} effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Fewer than {EURPredictor.min_fit_points} positive rates do not identify that curve. The app then scales a fixed type curve through the observed rate and labels it as a prior: b = {EURPredictor.prior_b}, first-year effective decline = {EURPredictor.prior_effective_annual:.0%}, then the same terminal decline. The prior was not adjusted to this sample. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is that integral out to {EURPredictor.forecast_days} days or until the rate falls below {EURPredictor.economic_limit_default:.0f} bbl/d, whichever comes first. MBO is the barrel total divided by 1,000.
+* **modified Arps** — hyperbolic with b limited to [{B_MIN}, {B_MAX}], then exponential once instantaneous nominal decline reaches a {DMIN_EFFECTIVE_ANNUAL:.0%} effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Integral stops at {ECONOMIC_LIMIT_BBLPD:.0f} bbl/d or {APP_FORECAST_DAYS} days. This is the modified hyperbolic PHDwin and ARIES expose. It does not use the app's one-point prior, so a window with one positive rate is unscored.
 * **Duong** — `q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )`, with m in (1.001, 1.70] and a in (0, 10]. Needs at least three positive rates.
 * **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.
 
@@ -267,7 +269,7 @@ Current app against modified Arps. Median absolute percent error, signed P10 and
 
 ## Current app fit coverage
 
-The app fits three Arps parameters. On a single monthly point, `scipy.optimize.curve_fit` still returns a parameter vector and `predict` will print an EUR, but it cannot estimate a covariance. Those forecasts are scored, because that is what the app produces, and they are counted below as underdetermined (`n_fit_points` < 3). `qi` is capped at 10,000 bbl/d and `b` is allowed up to 2. Duong and SEPD are not fit on fewer than three positive rates. Modified Arps is not fit on fewer than two.
+The app fits qi, di, and b when it has at least {EURPredictor.min_fit_points} positive rates. One positive rate is the type-curve prior described above. Those rows are scored, because that is what the app produces, and they are counted below as prior and as underdetermined (`n_fit_points` < 3). b is capped at {EURPredictor.b_max}, and short fits can pin on that cap. Duong and SEPD are not fit on fewer than three positive rates. Modified Arps is not fit on fewer than two and does not use the prior.
 
 {_markdown_table(diag_show, diag_cols)}
 
