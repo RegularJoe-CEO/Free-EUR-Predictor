@@ -274,15 +274,12 @@ def _chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
         )
     else:
         lead = (
-            "Points are the actual rates. The P50 line, the P90 to P10 band, and the dashed "
-            "modified Arps line start at the end of the fit window."
+            "P90, P50, and P10 start at the model rate at the end of the fit, "
+            "and their cumulative starts at the oil already produced. "
+            "The bias correction applies only after that day and ramps in over 12 months, "
+            "so the integral to the economic limit is still the displayed EUR."
         )
     parts = [lead, cumulative]
-    if case.band is not None:
-        parts.append(
-            "Cumulative curves are the integral of the forecast. "
-            "A bias-corrected P50 does not have to meet the last actual point."
-        )
     if log_scale:
         parts.append("Zero rates are omitted on the log scale.")
     if span != "Economic limit" and case.life_days is not None:

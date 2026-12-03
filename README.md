@@ -33,7 +33,7 @@ The high case, labeled P10, uses the 10th percentile of signed error. The low ca
 
 The page uses the late-life EUR row when its tails stay within 5 times that median. Otherwise it uses 36-month cumulative oil.
 
-The shaded band multiplies the forecast rate by P10/F and P90/F, so the shaded cumulative matches those EUR outcomes. It is not an uncertainty on each day's rate.
+On the chart, P90, P50, and P10 start at the model rate at the end of the fit and at the oil already produced. The scoreboard correction ramps in over the next 12 months, and the integral to the economic limit still matches those EUR outcomes. It is not an uncertainty on each day's rate.
 
 The row is late-life EUR for the current model, the play you select, and the fit window (30, 60, 90, or 180 days). Plays in the scoreboard are Wolfcamp, Bone Spring, Middle Bakken, and Three Forks. If the published P10 signed error is -100%, the high case is not a finite multiple and the app says so.
 

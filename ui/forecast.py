@@ -42,6 +42,11 @@ BAND = "#1e3a4c"
 ARPS = "#8c4a2f"
 ACTUAL = "#3f3a34"
 MONTH_DAYS = 365.25 / 12.0
+# Scoreboard correction is applied only after the fit window, and it ramps in
+# over 12 months. At the end of the fit the multiplier is 1, so the rate is
+# the model rate. K is solved so the integral to the economic limit is the
+# displayed EUR.
+RAMP_DAYS = 12.0 * MONTH_DAYS
 
 SPAN_DAYS = {
     "36 months": 365.25 * 3,
@@ -459,9 +464,15 @@ def band_detail(case: ForecastCase) -> str:
             "Late-life EUR is used only when its tails stay within 5 times the median outcome. "
             "Otherwise the band is 36-month cumulative oil, which is measured production."
         ),
-        "The shaded band and the P50 line scale the model rate by those outcomes. "
+        "On the chart, P90, P50, and P10 start at the model rate at the end of the fit, "
+        "and the cumulative starts at the oil already produced. "
+        "The bias correction applies only after that day. It ramps in over 12 months, "
+        "multiplier = 1 + (K - 1) * (1 - exp(-(t - t_end) / 12 months)). "
+        "K is solved for each curve so the integral to the economic limit is still that EUR. "
         "It is not an uncertainty on each day's rate. The scoreboard rows are 5-fold held out by well. "
         "See BACKTEST.md.",
+        "The late-life EUR band is wide because the model EUR is still about 60% low on Wolfcamp 90-day, "
+        "and a fix is in progress.",
     ]
     if case.coverage is not None and np.isfinite(case.coverage.median_m):
         lines.append(
@@ -500,6 +511,74 @@ def scoreboard_line(case: ForecastCase) -> str:
     )
 
 
+@dataclass(frozen=True)
+class TiedCurve:
+    """One displayed band curve, tied to the fit window."""
+
+    days: np.ndarray
+    rate: np.ndarray
+    cumulative: np.ndarray
+    eur: float
+    k: float
+
+
+def tied_band(case: ForecastCase) -> dict[str, TiedCurve] | None:
+    """P90, P50, and P10 rates that meet the model at the end of the fit.
+
+    Cumulative at that day is the oil already produced. Afterward the
+    scoreboard factor ramps in over ``RAMP_DAYS``:
+
+        multiplier = 1 + (K - 1) * (1 - exp(-(t - t_end) / RAMP_DAYS))
+
+    K is solved so the integral to the economic limit equals the displayed EUR.
+    """
+    if case.band is None or len(case.forecast_days) < 2:
+        return None
+    t_end = float(case.fit_window)
+    mask = case.forecast_days >= t_end - 1e-6
+    days = np.asarray(case.forecast_days[mask], dtype=float)
+    model = np.asarray(case.forecast_rate[mask], dtype=float)
+    if len(days) < 2:
+        return None
+    if days[0] > t_end + 1e-6:
+        q_end = float(np.interp(t_end, case.forecast_days, case.forecast_rate))
+        days = np.concatenate([[t_end], days])
+        model = np.concatenate([[q_end], model])
+    actual = _actual_volume_at(case, t_end)
+    weight = 1.0 - np.exp(-(days - days[0]) / RAMP_DAYS)
+    model_integral = _integral(days, model)
+    weight_integral = _integral(days, model * weight)
+    curves: dict[str, TiedCurve] = {}
+    for name, eur in (("p90", case.band.p90), ("p50", case.band.p50), ("p10", case.band.p10)):
+        target = float(eur) * 1000.0
+        if weight_integral > 1.0:
+            k = 1.0 + (target - actual - model_integral) / weight_integral
+        else:
+            k = 1.0
+        rate = model * (1.0 + (k - 1.0) * weight)
+        cumulative = actual + _cumulative(days, rate)
+        curves[name] = TiedCurve(days, rate, cumulative, float(eur), float(k))
+    return curves
+
+
+def _actual_volume_at(case: ForecastCase, t_end: float) -> float:
+    """Produced volume, in the rate's volume units, at the end of the fit."""
+    if len(case.history_days) == 0:
+        return 0.0
+    produced = _produced(case.history_days, case.history_rate)
+    eligible = np.flatnonzero(case.history_days <= t_end + 1e-6)
+    if len(eligible) == 0:
+        return 0.0
+    last = eligible[int(np.argmax(case.history_days[eligible]))]
+    return float(produced[last])
+
+
+def _integral(days: np.ndarray, rate: np.ndarray) -> float:
+    if len(days) < 2:
+        return 0.0
+    return float(np.sum(np.diff(days) * (rate[:-1] + rate[1:]) / 2.0))
+
+
 def make_figure(case: ForecastCase, *, log_scale: bool, span: str) -> Figure:
     fig, axes = plt.subplots(
         2,
@@ -529,33 +608,9 @@ def draw_forecast(
 ) -> None:
     fonts = _fonts(compact)
     x_max = _x_max_days(case, span)
-    # Forecast curves start where the fit window ends. Duong is unbounded at
-    # t = 0, and the bias-corrected P50 does not pass through the observed
-    # rates. Inside the window the chart shows actuals only.
-    forecast_start = float(case.fit_window)
-    plotted = []
-    if len(case.forecast_days):
-        shown = (case.forecast_days >= forecast_start) & (case.forecast_days <= x_max)
-        x_forecast = _months(case.forecast_days[shown])
-        y_model = case.forecast_rate[shown]
-        if len(x_forecast):
-            if case.band is not None:
-                y_p50 = y_model * case.band.p50_scale
-                ax.fill_between(
-                    x_forecast,
-                    y_model * case.band.p90_scale,
-                    y_model * case.band.p10_scale,
-                    color=BAND,
-                    alpha=0.2,
-                    linewidth=0,
-                    label="P90 to P10",
-                    zorder=1,
-                )
-                ax.plot(x_forecast, y_p50, color=FORECAST, lw=2.5, label="P50", zorder=3)
-                plotted.extend([y_model * case.band.p90_scale, y_model * case.band.p10_scale, y_p50])
-            else:
-                ax.plot(x_forecast, y_model, color=FORECAST, lw=2.5, label="Forecast", zorder=3)
-                plotted.append(y_model)
+    # Inside the fit window the chart shows actuals only. Band curves leave
+    # that window on the model rate; the scoreboard scale ramps in after it.
+    plotted = _plot_band(ax, case, x_max, volume=False)
     _plot_arps(ax, case, x_max, volume=False)
     plotted.extend(_plot_actuals(ax, case, x_max, log_scale=log_scale, volume=False))
     _mark_fit_window(ax, case, x_max, fonts["marker"])
@@ -576,31 +631,7 @@ def draw_forecast(
 def draw_cumulative(ax, case: ForecastCase, *, span: str, compact: bool = False) -> None:
     fonts = _fonts(compact)
     x_max = _x_max_days(case, span)
-    forecast_start = float(case.fit_window)
-    plotted = []
-    if len(case.forecast_days):
-        cumulative = _cumulative(case.forecast_days, case.forecast_rate) / 1000.0
-        shown = (case.forecast_days >= forecast_start) & (case.forecast_days <= x_max)
-        x_forecast = _months(case.forecast_days[shown])
-        if len(x_forecast):
-            y_model = cumulative[shown]
-            if case.band is not None:
-                y_p50 = y_model * case.band.p50_scale
-                ax.fill_between(
-                    x_forecast,
-                    y_model * case.band.p90_scale,
-                    y_model * case.band.p10_scale,
-                    color=BAND,
-                    alpha=0.2,
-                    linewidth=0,
-                    label="P90 to P10",
-                    zorder=1,
-                )
-                ax.plot(x_forecast, y_p50, color=FORECAST, lw=2.5, label="P50", zorder=3)
-                plotted.extend([y_model * case.band.p90_scale, y_model * case.band.p10_scale, y_p50])
-            else:
-                ax.plot(x_forecast, y_model, color=FORECAST, lw=2.5, label="Forecast", zorder=3)
-                plotted.append(y_model)
+    plotted = _plot_band(ax, case, x_max, volume=True)
     _plot_arps(ax, case, x_max, volume=True)
     plotted.extend(_plot_actuals(ax, case, x_max, log_scale=False, volume=True))
     _mark_fit_window(ax, case, x_max, fonts["marker"])
@@ -641,6 +672,37 @@ def _x_max_days(case: ForecastCase, span: str) -> float:
             candidates.append(float(case.arps.days.max()))
         x_max = max(candidates) if candidates else MONTH_DAYS
     return max(float(x_max), MONTH_DAYS)
+
+
+def _plot_band(ax, case: ForecastCase, x_max: float, *, volume: bool) -> list:
+    tied = tied_band(case)
+    if tied is None:
+        if len(case.forecast_days) == 0:
+            return []
+        shown = (case.forecast_days >= float(case.fit_window)) & (case.forecast_days <= x_max)
+        if not np.any(shown):
+            return []
+        y = case.forecast_rate[shown]
+        if volume:
+            full = _cumulative(case.forecast_days, case.forecast_rate) / 1000.0
+            y = full[shown]
+        ax.plot(_months(case.forecast_days[shown]), y, color=FORECAST, lw=2.5, label="Forecast", zorder=3)
+        return [y]
+    shown = tied["p50"].days <= x_max
+    x = _months(tied["p50"].days[shown])
+    if len(x) == 0:
+        return []
+
+    def _y(name: str) -> np.ndarray:
+        curve = tied[name]
+        if volume:
+            return curve.cumulative[shown] / 1000.0
+        return curve.rate[shown]
+
+    y90, y50, y10 = _y("p90"), _y("p50"), _y("p10")
+    ax.fill_between(x, y90, y10, color=BAND, alpha=0.2, linewidth=0, label="P90 to P10", zorder=1)
+    ax.plot(x, y50, color=FORECAST, lw=2.5, label="P50", zorder=3)
+    return [y90, y50, y10]
 
 
 def _plot_arps(ax, case: ForecastCase, x_max: float, *, volume: bool) -> None:

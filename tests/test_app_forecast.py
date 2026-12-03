@@ -169,6 +169,36 @@ def test_forecast_lines_start_where_the_fit_window_ends():
     plt.close(fig)
 
 
+def test_band_ties_to_the_fit_and_keeps_the_displayed_eur():
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    from ui.forecast import make_figure, tied_band
+
+    case = _sample_case()
+    tied = tied_band(case)
+    assert tied is not None
+    model_end = float(np.interp(case.fit_window, case.forecast_days, case.forecast_rate))
+    produced = np.cumsum(case.history_rate)
+    at_end = case.history_days <= case.fit_window
+    actual = float(produced[at_end][-1])
+    assert tied["p90"].rate[0] == pytest.approx(tied["p10"].rate[0])
+    for name, eur in (("p90", case.band.p90), ("p50", case.band.p50), ("p10", case.band.p10)):
+        curve = tied[name]
+        assert curve.days[0] == pytest.approx(case.fit_window)
+        assert curve.rate[0] == pytest.approx(model_end, rel=0.01)
+        assert curve.cumulative[0] == pytest.approx(actual, rel=0.01)
+        rest = float(np.sum(np.diff(curve.days) * (curve.rate[:-1] + curve.rate[1:]) / 2.0))
+        assert (curve.cumulative[0] + rest) / 1000.0 == pytest.approx(eur, rel=0.01)
+
+    fig = make_figure(case, log_scale=True, span="36 months")
+    rate_line = next(line for line in fig.axes[0].lines if line.get_label() == "P50")
+    cum_line = next(line for line in fig.axes[1].lines if line.get_label() == "P50")
+    assert float(rate_line.get_ydata()[0]) == pytest.approx(model_end, rel=0.01)
+    assert float(cum_line.get_ydata()[0]) == pytest.approx(actual / 1000.0, rel=0.01)
+    plt.close(fig)
+
+
 def test_streamlit_sample_well_runs_end_to_end():
     from streamlit.testing.v1 import AppTest
 
@@ -189,6 +219,9 @@ def test_streamlit_sample_well_runs_end_to_end():
     text = " ".join(block.value for block in app.markdown)
     assert "sample_well.csv" in text
     assert "P50 is the model EUR bias-corrected from the held-out scoreboard." in text
+    assert "ramps in over 12 months" in text
+    assert "about 60% low on Wolfcamp 90-day" in text
+    assert "fix is in progress" in text
     assert scoreboard_line(_sample_case()) in text
 
 
