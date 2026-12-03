@@ -379,6 +379,39 @@ def _sample_paragraph(rule):
     )
 
 
+
+def _losing_cells_paragraph(table):
+    """Plain-English list of current-app cells that lose to Arps or Duong."""
+    app = table[table["model"] == "current_app"]
+    lines = []
+    for other, label in (("modified_arps", "modified Arps"), ("duong", "Duong")):
+        right = table[table["model"] == other]
+        merged = app.merge(right, on=["play", "fit_window", "target"], suffixes=("_app", "_other"))
+        lose = merged[
+            (merged["n_scored_other"].fillna(0) > 0)
+            & merged["median_abs_pct_error_other"].notna()
+            & (merged["median_abs_pct_error_app"] > merged["median_abs_pct_error_other"] + 1e-9)
+        ]
+        for _, row in lose.sort_values(["play", "fit_window", "target"]).iterrows():
+            target = TARGET_LABEL.get(row["target"], row["target"])
+            play = PLAY_LABEL.get(row["play"], str(row["play"]).replace("_", " ").title())
+            lines.append(
+                f"{play} at the {row['fit_window']} window on {target} loses to {label}: "
+                f"the app is {_fmt(row['median_abs_pct_error_app'], 1)}% against "
+                f"{_fmt(row['median_abs_pct_error_other'], 1)}%."
+            )
+    if not lines:
+        return (
+            "On this scoreboard the current app does not lose to modified Arps or "
+            "Duong in any scored cell.\n\n"
+        )
+    return (
+        "The current app does not beat every baseline in every cell. "
+        + " ".join(lines)
+        + "\n\n"
+    )
+
+
 def render_report(source, wells, table, diagnostics, references, bakken_diagnostics=None, fold_rows=None, eur_ratio_rows=None):
     counts = wells.groupby("play").size().to_dict()
     count_text = ", ".join(f"{play} {counts.get(play, 0)}" for play in RRC_PLAYS)
@@ -518,6 +551,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 
 {_markdown_table(headline, columns)}
 
+{_losing_cells_paragraph(table)}
 ## Full scoreboard
 
 {"\n\n".join(sections)}

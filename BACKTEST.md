@@ -182,6 +182,8 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | three_forks | 180d (6 mo) | 36-month cum | modified Arps | 47 | 47 | 41.4 | -29.8 | 123.2 | 28.7 |
 | three_forks | 180d (6 mo) | 36-month cum | Duong | 47 | 47 | 31.9 | -15.7 | 168.1 | 27.7 |
 
+The current app does not beat every baseline in every cell. Three Forks at the 90d window on 12-month cum loses to Duong: the app is 25.3% against 21.0%.
+
 ## Full scoreboard
 
 ### Wolfcamp

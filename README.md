@@ -18,7 +18,7 @@ Held-out median absolute percent error on 36-month cumulative oil is in [BACKTES
 | Middle Bakken | 33.2% | 33.7% | 24.6% | 21.4% |
 | Three Forks | 26.7% | 33.5% | 37.0% | 18.3% |
 
-At 180 days the app is ahead of Duong on Wolfcamp (14.6% vs 26.5%), Bone Spring (21.1% vs 25.9%), Eagle Ford (10.8% vs 18.8%), Middle Bakken (21.4% vs 34.8%), and Three Forks (18.3% vs 31.9%). At 90 days the app is ahead of Duong on Wolfcamp (22.9% vs 51.6%), Bone Spring (27.1% vs 50.8%), Eagle Ford (20.3% vs 47.8%), and Middle Bakken (24.6% vs 47.8%). Three Forks is 37.0% vs Duong 38.8%. Duong is not scored at 30 or 60 days.
+At 180 days the app is ahead of Duong on Wolfcamp (14.6% vs 26.5%), Bone Spring (21.1% vs 25.9%), Eagle Ford (10.8% vs 18.8%), Middle Bakken (21.4% vs 34.8%), and Three Forks (18.3% vs 31.9%). At 90 days the app is ahead of Duong on Wolfcamp (22.9% vs 51.6%), Bone Spring (27.1% vs 50.8%), Eagle Ford (20.3% vs 47.8%), and Middle Bakken (24.6% vs 47.8%). Three Forks is 37.0% vs Duong 38.8%. Duong is not scored at 30 or 60 days. The one cell that still loses is Three Forks at 12 months on a 90-day fit: the app is 25.3% against 21.0% for Duong. That cell was the same on the previous scoreboard.
 
 ## Error band
 
