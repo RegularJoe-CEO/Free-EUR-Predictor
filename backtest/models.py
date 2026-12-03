@@ -21,9 +21,9 @@ from src.eur_predictor import EURPredictor
 B_MIN = 0.01
 B_MAX = 1.20
 DMIN_EFFECTIVE_ANNUAL = 0.06
-# The app stores this limit and never applies it. Baselines do.
+# Same limit the app applies when it integrates EUR.
 ECONOMIC_LIMIT_BBLPD = 50.0
-APP_FORECAST_DAYS = 365 * 30 - 1  # np.arange(1, 365 * 30) in EURPredictor.predict
+APP_FORECAST_DAYS = 365 * 30 - 1  # EURPredictor.forecast_days, days 1..365*30-1
 
 
 def dmin_per_day(effective_annual=DMIN_EFFECTIVE_ANNUAL):
@@ -80,42 +80,27 @@ def _curve_fit(func, t, q, **kwargs):
 
 
 def fit_current_app(days, rates):
-    """Fit by calling ``EURPredictor.predict`` and capturing its curve_fit result.
+    """Parameters ``EURPredictor.predict`` uses for this window.
 
     ``early_days`` is the last day in the series the caller already limited to
     the monthly window, so the ``days <= early_days`` slice inside ``predict``
-    keeps those points. Returns (qi, di, b) in the app's parameterization.
+    keeps those points. One positive rate returns the app's type-curve prior
+    instead of a three-parameter fit. Returns (qi, di, b).
     """
-    import src.eur_predictor as model_module
-
     t, q = _as_arrays(days, rates)
     if len(t) < 1:
         raise ValueError("no positive rates")
     frame = pd.DataFrame({"days": t, "rate_bblpd": q})
-    captured = {}
-    original = model_module.curve_fit
-
-    def _spy(func, xdata, ydata, *args, **kwargs):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", OptimizeWarning)
-            popt, pcov = original(func, xdata, ydata, *args, **kwargs)
-        captured["popt"] = np.asarray(popt, dtype=float)
-        return popt, pcov
-
-    model_module.curve_fit = _spy
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            EURPredictor().predict(frame, early_days=float(np.max(t)))
-    finally:
-        model_module.curve_fit = original
-    if "popt" not in captured:
-        raise RuntimeError("EURPredictor.predict did not fit")
-    return captured["popt"]
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = EURPredictor().predict(frame, early_days=float(np.max(t)))
+    if not result["ok"]:
+        raise RuntimeError(result.get("reason") or "EURPredictor.predict did not fit")
+    return np.array([result["qi"], result["di"], result["b"]], dtype=float)
 
 
 def current_app_rate(t, qi, di, b):
-    """Rate function object the app uses (``EURPredictor.arps_hyperbolic``)."""
-    return EURPredictor().arps_hyperbolic(t, qi, di, b)
+    """Modified-hyperbolic rate ``EURPredictor.rate`` forecasts with."""
+    return EURPredictor().rate(t, qi, di, b)
 
 
 def fit_modified_arps(days, rates):
@@ -234,10 +219,9 @@ FITTERS = {
     "sepd": fit_sepd,
 }
 
-# How each model's EUR integral is limited. The app integrates a fixed
-# 30-year hyperbolic path and does not apply its stored 50 bbl/d limit.
+# Late-life EUR stops at this rate. 12/24/36-month cumulatives do not.
 EUR_LIMIT = {
-    "current_app": None,
+    "current_app": ECONOMIC_LIMIT_BBLPD,
     "modified_arps": ECONOMIC_LIMIT_BBLPD,
     "duong": ECONOMIC_LIMIT_BBLPD,
     "sepd": ECONOMIC_LIMIT_BBLPD,

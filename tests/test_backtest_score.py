@@ -114,10 +114,11 @@ def test_scoreboard_counts_failed_fits_as_unscored():
     ].iloc[0]
     assert cell["n_wells"] == 1
     assert cell["n_scored"] == 0
-    # The app's curve_fit still returns a vector from that one point.
+    # One month is the type-curve prior, so the app still returns a forecast.
     app = errors[(errors["fit_window"] == "30d") & (errors["model"] == "current_app") & (errors["target"] == "36m")]
     assert bool(app["fit_ok"].iloc[0]) is True
     assert np.isfinite(app["pct_error"].iloc[0])
+    assert app["b"].iloc[0] == pytest.approx(1.2)
 
 
 def test_classify_play_keeps_the_two_plays_apart():
