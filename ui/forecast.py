@@ -447,15 +447,12 @@ def _monthly_frame(case: ForecastCase) -> pd.DataFrame:
     last = float(case.forecast_days[-1])
     if case.arps.ok and len(case.arps.days):
         last = max(last, float(case.arps.days[-1]))
-    count = max(1, int(np.ceil((last / MONTH_DAYS) - 1e-9)))
-    ends = np.arange(1, count + 1, dtype=float) * MONTH_DAYS
-    ends[-1] = min(float(ends[-1]), last)
-    starts = np.concatenate([[0.0], ends[:-1]])
-    actual_rate, actual_cum = _monthly_actuals(case, starts, ends)
+    starts, ends, labels, exclusive = _export_bins(case, last)
+    actual_rate, actual_cum = _monthly_actuals(case, starts, ends, exclusive=exclusive)
     volume = "bbl" if case.is_oil else "mscf"
     columns: dict[str, object] = {
-        "month": np.arange(1, count + 1),
-        "date": _month_dates(case, count),
+        "month": np.arange(1, len(ends) + 1),
+        "date": labels,
     }
     if case.is_oil:
         columns["actual_oil_rate_bbl_d"] = np.round(actual_rate, 2)
@@ -490,18 +487,75 @@ def _monthly_frame(case: ForecastCase) -> pd.DataFrame:
     return pd.DataFrame(columns)
 
 
-def _month_dates(case: ForecastCase, count: int) -> list[str]:
+def _export_bins(case: ForecastCase, last: float):
+    """Month bins for the CSV. Dated files use calendar months. Undated files use equal months."""
+    calendar = _calendar_bins(case, last)
+    if calendar is not None:
+        return calendar
+    count = max(1, int(np.ceil((last / MONTH_DAYS) - 1e-9)))
+    ends = np.arange(1, count + 1, dtype=float) * MONTH_DAYS
+    ends[-1] = min(float(ends[-1]), last)
+    starts = np.concatenate([[0.0], ends[:-1]])
+    return starts, ends, [""] * count, False
+
+
+def _calendar_bins(case: ForecastCase, last: float):
+    """Inclusive starts and exclusive ends, in the same day numbers as the forecast."""
     if case.history_dates is None or len(case.history_dates) == 0:
-        return [""] * count
-    parsed = pd.to_datetime(pd.Series(case.history_dates), errors="coerce").dropna()
-    if parsed.empty:
-        return [""] * count
-    origin = pd.Timestamp(parsed.min())
-    start = pd.Timestamp(year=origin.year, month=origin.month, day=1)
-    return [(start + pd.DateOffset(months=i)).strftime("%Y-%m") for i in range(count)]
+        return None
+    days = np.asarray(case.history_days, dtype=float)
+    stamps = pd.to_datetime(np.asarray(case.history_dates), errors="coerce")
+    if len(stamps) != len(days):
+        return None
+    valid = np.isfinite(days) & ~pd.isna(stamps)
+    if not valid.any():
+        return None
+    day_vals = days[valid]
+    stamp_vals = pd.DatetimeIndex(stamps[valid])
+    if len(day_vals) >= 2:
+        gaps = np.diff(np.sort(day_vals))
+        positive = gaps[gaps > 0]
+        typical = float(np.median(positive)) if len(positive) else 1.0
+    else:
+        typical = 1.0
+    daily = typical <= 1.5
+    if daily:
+        index = int(np.argmin(day_vals))
+        origin_day = float(day_vals[index])
+        origin = pd.Timestamp(stamp_vals[index]).normalize()
+
+        def day_of(stamp: pd.Timestamp) -> float:
+            return origin_day + float((stamp.normalize() - origin).days)
+
+        first_month = pd.Timestamp(origin.year, origin.month, 1)
+        last_date = origin + pd.Timedelta(days=float(last) - origin_day)
+    else:
+        earliest = pd.Timestamp(stamp_vals.min())
+        first_month = pd.Timestamp(earliest.year, earliest.month, 1)
+
+        def day_of(stamp: pd.Timestamp) -> float:
+            return float((stamp.normalize() - first_month).days)
+
+        last_date = first_month + pd.Timedelta(days=float(last))
+    last_month = pd.Timestamp(last_date.year, last_date.month, 1)
+    starts: list[float] = []
+    ends: list[float] = []
+    labels: list[str] = []
+    cursor = first_month
+    for _ in range(480):
+        if cursor > last_month:
+            break
+        nxt = pd.Timestamp(cursor + pd.DateOffset(months=1))
+        starts.append(day_of(cursor))
+        ends.append(day_of(nxt))
+        labels.append(f"{cursor.year:04d}-{cursor.month:02d}")
+        cursor = nxt
+    if not starts:
+        return None
+    return np.asarray(starts, dtype=float), np.asarray(ends, dtype=float), labels, True
 
 
-def _monthly_actuals(case: ForecastCase, starts: np.ndarray, ends: np.ndarray):
+def _monthly_actuals(case: ForecastCase, starts: np.ndarray, ends: np.ndarray, *, exclusive: bool):
     """Mean rate, and cumulative volume, using the same history volume as the chart."""
     days = np.asarray(case.history_days, dtype=float)
     rate = np.asarray(case.history_rate, dtype=float)
@@ -519,10 +573,14 @@ def _monthly_actuals(case: ForecastCase, starts: np.ndarray, ends: np.ndarray):
         end = float(end)
         if start >= last:
             break
-        known = days <= end + 1e-6
+        if exclusive:
+            known = days < end - 1e-6
+            inside = known & (days >= start - 1e-6)
+        else:
+            known = days <= end + 1e-6
+            inside = known & (days > start)
         if not known.any():
             continue
-        inside = known & (days > start)
         if inside.any():
             rates[i] = float(np.mean(rate[inside]))
         cums[i] = float(running[known][-1])
