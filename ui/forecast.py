@@ -504,25 +504,29 @@ def draw_forecast(ax, case: ForecastCase, *, log_scale: bool, span: str) -> None
         high = case.forecast_rate * case.band.p10_scale
         low = case.forecast_rate * case.band.p90_scale
 
+    # Forecast curves start where the fit window ends. Duong is unbounded at
+    # t = 0, and the bias-corrected P50 is not the curve that passes through
+    # the observed rates. Inside the window the chart shows actuals only.
+    forecast_start = float(case.fit_window)
     plotted_rates = []
     if len(case.forecast_days):
-        inside = case.forecast_days <= x_max
-        x_forecast = months(case.forecast_days[inside])
-        y_model = case.forecast_rate[inside]
+        shown = (case.forecast_days >= forecast_start) & (case.forecast_days <= x_max)
+        x_forecast = months(case.forecast_days[shown])
+        y_model = case.forecast_rate[shown]
         y_p50 = y_model * scale_p50
         if len(x_forecast):
             if low is not None and high is not None:
                 ax.fill_between(
                     x_forecast,
-                    low[inside],
-                    high[inside],
+                    low[shown],
+                    high[shown],
                     color=BAND,
                     alpha=0.16,
                     linewidth=0,
                     label="P10 to P90",
                     zorder=1,
                 )
-                plotted_rates.extend([low[inside], high[inside], y_p50])
+                plotted_rates.extend([low[shown], high[shown], y_p50])
             if case.band is not None:
                 ax.plot(x_forecast, y_model, color="#5c6b7a", lw=1.35, label="Model", zorder=2)
                 ax.plot(x_forecast, y_p50, color=FORECAST, lw=2.2, label="P50", zorder=3)
@@ -531,7 +535,7 @@ def draw_forecast(ax, case: ForecastCase, *, log_scale: bool, span: str) -> None
                 plotted_rates.append(y_model)
 
     if case.arps.ok and len(case.arps.days):
-        inside = case.arps.days <= x_max
+        inside = (case.arps.days >= forecast_start) & (case.arps.days <= x_max)
         if inside.any():
             label = "Modified Arps (same fit)" if case.arps.matches_model else "Modified Arps"
             ax.plot(

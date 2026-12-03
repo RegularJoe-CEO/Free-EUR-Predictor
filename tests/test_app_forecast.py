@@ -118,6 +118,34 @@ def test_streamlit_upload_runs_a_monthly_lease():
     assert "divided by the days" in captions
 
 
+def test_forecast_lines_start_where_the_fit_window_ends():
+    import matplotlib.pyplot as plt
+
+    from ui.forecast import MONTH_DAYS, make_figure
+
+    case = _sample_case()
+    fig = make_figure(case, log_scale=True, span="36 months")
+    ax = fig.axes[0]
+    start = case.fit_window / MONTH_DAYS
+    for line in ax.lines:
+        label = line.get_label()
+        if label.startswith("_"):
+            continue
+        xs = line.get_xdata()
+        if len(xs) == 0:
+            continue
+        if len(xs) <= 2 and abs(float(min(xs)) - start) < 0.05 and abs(float(max(xs)) - start) < 0.05:
+            continue
+        assert float(min(xs)) >= start - 0.02, label
+    bands = [coll for coll in ax.collections if coll.get_label() == "P10 to P90"]
+    assert bands
+    assert float(bands[0].get_paths()[0].vertices[:, 0].min()) >= start - 0.02
+    actuals = [coll for coll in ax.collections if coll.get_label() == "Actuals"]
+    assert actuals
+    assert float(actuals[0].get_offsets()[:, 0].min()) < start
+    plt.close(fig)
+
+
 def test_displayed_p50_is_not_the_raw_model_eur():
     case = _sample_case()
     assert format_volume(case.eur_thousands) != format_volume(case.band.p50)

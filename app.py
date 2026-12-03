@@ -78,10 +78,14 @@ st.markdown(
         border-top: 3px solid #1e3a4c;
         padding: 0.35rem 0.7rem 0.25rem;
       }
-      div[data-testid="stCaptionContainer"] p,
-      [data-testid="stWidgetLabel"] p,
-      [data-testid="stTooltipHoverTarget"] {
-        color: #1f1c18;
+      [data-testid="stCaptionContainer"],
+      [data-testid="stCaptionContainer"] p,
+      [data-testid="stCaptionContainer"] span,
+      .stCaption,
+      .stCaption p {
+        color: #1f1c18 !important;
+        font-size: 15px !important;
+        line-height: 1.45 !important;
       }
     </style>
     """,
@@ -306,7 +310,10 @@ _log_scale = _settings_now["log_scale"]
 _span = _settings_now["span"]
 _figure = make_figure(_case, log_scale=_log_scale, span=_span)
 st.pyplot(_figure, clear_figure=True, width="stretch")
-_chart_note = "Dashed vertical line: end of the fit window."
+_chart_note = (
+    "Inside the fit window the chart shows the actual rates only. "
+    "Forecast lines start at the dashed line, where that window ends."
+)
 if _log_scale:
     _chart_note += " Zero rates are omitted on the log scale."
 if _span != "Economic limit" and _case.life_days is not None:
