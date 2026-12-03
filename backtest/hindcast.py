@@ -1,8 +1,10 @@
-"""Turn a monthly lease series into hindcast forecasts.
+"""Turn a monthly series into hindcast forecasts.
 
-RRC production is one row per calendar month. A nominal day window maps to
-the nearest month count: 30 days -> 1 month, 60 -> 2, 90 -> 3, 180 -> 6.
-There is no daily allocation hiding inside that map.
+Production is one row per calendar month. A nominal day window maps to the
+nearest month count: 30 days -> 1 month, 60 -> 2, 90 -> 3, 180 -> 6.
+The month's place on the clock is the calendar midpoint. The rate uses
+days on production when that count is present, and the calendar length
+otherwise.
 """
 
 import math
@@ -40,15 +42,38 @@ MIN_TAIL_POSITIVE_MONTHS = 12
 TAIL_D_FLOOR_EFFECTIVE_ANNUAL = 0.06
 MAX_TAIL_YEARS = 40.0
 MODELS = ("current_app", "modified_arps", "duong", "sepd")
+# bone_spring then wolfcamp matches the original Texas scoreboard order.
+# Bakken benches follow so a regenerated file appends them.
+PLAY_ORDER = ("bone_spring", "wolfcamp", "middle_bakken", "three_forks")
+
+
+def rate_day_count(days_produced, days_in_month):
+    """Days to divide monthly oil by when computing an average daily rate.
+
+    ``days_produced`` is the NDIC days-on figure. It is used when it is a
+    finite count from 1 through the calendar length of the month. A missing
+    count, a zero, or a count longer than the month uses ``days_in_month``.
+    RRC rows have no days-on figure, so they take that calendar path.
+    """
+    calendar = float(days_in_month)
+    if not math.isfinite(calendar) or calendar <= 0:
+        raise ValueError("days_in_month must be positive")
+    if days_produced is None:
+        return calendar
+    produced = float(days_produced)
+    if not math.isfinite(produced) or produced <= 0 or produced > calendar:
+        return calendar
+    return produced
 
 
 def month_index_frame(group):
     """Continuous months starting at the first month with oil > 0.
 
-    ``days_midpoint`` is the middle of the month, counted from the first day
-    of that first producing month. ``rate_bblpd`` is monthly oil divided by
-    the number of calendar days, because the PDQ lease cycle has no
-    producing-day count.
+    ``days_midpoint`` is the middle of the calendar month, counted from the
+    first day of that first producing month. Shut-in months stay on that
+    calendar. ``rate_bblpd`` divides monthly oil by :func:`rate_day_count`,
+    so an NDIC month with a days-on figure uses producing days and an RRC
+    month uses the calendar length.
     """
     frame = group.sort_values("ym").copy()
     oil = frame["oil_bbl"].to_numpy(dtype=float)
@@ -57,13 +82,25 @@ def month_index_frame(group):
         raise ValueError("series has no oil")
     frame = frame.iloc[int(positive[0]) :].reset_index(drop=True)
     days = frame["days_in_month"].to_numpy(dtype=float)
-    if np.any(days <= 0):
+    if np.any(~np.isfinite(days) | (days <= 0)):
         raise ValueError("days_in_month must be positive")
+    if "days_produced" in frame.columns:
+        produced = pd.to_numeric(frame["days_produced"], errors="coerce")
+    else:
+        produced = pd.Series(np.nan, index=frame.index)
+    rate_days = np.array(
+        [
+            rate_day_count(None if pd.isna(value) else float(value), calendar)
+            for value, calendar in zip(produced.to_numpy(), days)
+        ],
+        dtype=float,
+    )
     end = np.cumsum(days)
     start = end - days
     frame["days_end"] = end
     frame["days_midpoint"] = start + days / 2.0
-    frame["rate_bblpd"] = frame["oil_bbl"].to_numpy(dtype=float) / days
+    frame["rate_days"] = rate_days
+    frame["rate_bblpd"] = frame["oil_bbl"].to_numpy(dtype=float) / rate_days
     frame["month_index"] = np.arange(1, len(frame) + 1)
     return frame
 
@@ -266,8 +303,10 @@ def scoreboard_table(errors):
     window_order = {name: i for i, name in enumerate(WINDOW_MONTHS)}
     target_order = {"12m": 0, "24m": 1, "36m": 2, "eur": 3}
     model_order = {name: i for i, name in enumerate(MODELS)}
+    play_order = {name: i for i, name in enumerate(PLAY_ORDER)}
+    table["_p"] = table["play"].map(play_order).fillna(len(play_order))
     table["_w"] = table["fit_window"].map(window_order)
     table["_t"] = table["target"].map(target_order)
     table["_m"] = table["model"].map(model_order)
-    table = table.sort_values(["play", "_w", "_t", "_m"]).drop(columns=["_w", "_t", "_m"])
+    table = table.sort_values(["_p", "_w", "_t", "_m"]).drop(columns=["_p", "_w", "_t", "_m"])
     return table.reset_index(drop=True)

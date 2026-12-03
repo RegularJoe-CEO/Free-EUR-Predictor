@@ -56,6 +56,10 @@ def _markdown_table(frame, columns):
     return "\n".join(lines)
 
 
+TEXAS_PLAYS = ("wolfcamp", "bone_spring")
+BAKKEN_PLAYS = ("middle_bakken", "three_forks")
+
+
 def load_inputs():
     wells_path = DATA_DIR / "wells.csv"
     prod_path = DATA_DIR / "production.csv"
@@ -66,6 +70,16 @@ def load_inputs():
         )
     wells = pd.read_csv(wells_path, dtype={"well_id": str, "lease_no": str, "first_ym": str})
     production = pd.read_csv(prod_path, dtype={"well_id": str, "ym": str})
+    nd_wells_path = DATA_DIR / "ndic_wells.csv"
+    nd_prod_path = DATA_DIR / "ndic_production.csv"
+    if nd_wells_path.exists() and nd_prod_path.exists():
+        nd_wells = pd.read_csv(
+            nd_wells_path,
+            dtype={"well_id": str, "api10": str, "api14": str, "file_no": str, "first_ym": str},
+        )
+        nd_production = pd.read_csv(nd_prod_path, dtype={"well_id": str, "ym": str})
+        wells = pd.concat([wells, nd_wells], ignore_index=True)
+        production = pd.concat([production, nd_production], ignore_index=True)
     source = json.loads(source_path.read_text()) if source_path.exists() else {}
     return wells, production, source
 
@@ -141,35 +155,29 @@ def _display_scoreboard(table):
     return show, columns
 
 
-def render_report(source, wells, table, diagnostics, references):
-    counts = wells.groupby("play").size().to_dict()
-    count_text = ", ".join(f"{play} {counts.get(play, 0)}" for play in ("wolfcamp", "bone_spring"))
-    rule = source.get("sample_rule") or {}
-    show, columns = _display_scoreboard(table)
-    headline = show[(show["Target"] == "36-month cum") & (show["Model"].isin(["current app", "modified Arps"]))]
-    sections = []
-    for play in ("wolfcamp", "bone_spring"):
-        part = show[show["Play"] == play]
-        sections.append(f"### {play.replace('_', ' ').title()}\n\n" + _markdown_table(part, columns))
+def _reference_sentence(references, group=""):
+    if references is None or len(references) == 0:
+        return "No late-life EUR reference could be computed."
+    frac = references["produced_fraction"]
+    floored = float(references["tail_was_floored"].mean())
+    at_limit = float((frac >= 0.999).mean())
+    who = f"{len(references)} {group} wells" if group else f"{len(references)} wells"
+    return (
+        f"Across {who} the median share of the late-life EUR reference "
+        f"already produced is {_fmt(float(frac.median()) * 100, 1)}% "
+        f"(P10 {_fmt(float(np.percentile(frac, 10)) * 100, 1)}%, "
+        f"P90 {_fmt(float(np.percentile(frac, 90)) * 100, 1)}%). "
+        f"{_fmt(at_limit * 100, 1)}% of the wells are already at or below "
+        f"{ECONOMIC_LIMIT_BBLPD:.0f} bbl/d, so for those wells the reference is the measured "
+        f"cumulative and the tail adds nothing. "
+        f"The 6% tail floor was applied on {_fmt(floored * 100, 1)}% of wells."
+    )
 
-    if len(references):
-        frac = references["produced_fraction"]
-        floored = float(references["tail_was_floored"].mean())
-        at_limit = float((frac >= 0.999).mean())
-        ref_line = (
-            f"Across {len(references)} wells the median share of the late-life EUR reference "
-            f"already produced is {_fmt(float(frac.median()) * 100, 1)}% "
-            f"(P10 {_fmt(float(np.percentile(frac, 10)) * 100, 1)}%, "
-            f"P90 {_fmt(float(np.percentile(frac, 90)) * 100, 1)}%). "
-            f"{_fmt(at_limit * 100, 1)}% of the wells are already at or below "
-            f"{ECONOMIC_LIMIT_BBLPD:.0f} bbl/d, so for those wells the reference is the measured "
-            f"cumulative and the tail adds nothing. "
-            f"The 6% tail floor was applied on {_fmt(floored * 100, 1)}% of wells."
-        )
-    else:
-        ref_line = "No late-life EUR reference could be computed."
 
+def _diag_table(diagnostics):
     diag_show = diagnostics.copy()
+    if "sample" in diag_show.columns:
+        diag_show = diag_show.drop(columns=["sample"])
     diag_show["fit_rate"] = diag_show["fit_rate"].map(lambda value: _fmt(100 * value, 1) if np.isfinite(value) else "n/a")
     diag_show = diag_show.rename(columns={
         "fit_window": "Fit window",
@@ -180,7 +188,159 @@ def render_report(source, wells, table, diagnostics, references):
         "n_underdetermined": "Underdetermined",
         "n_b_at_cap": "b at cap",
     })
-    diag_cols = list(diag_show.columns)
+    return _markdown_table(diag_show, list(diag_show.columns))
+
+
+def _county_label(name):
+    special = {"MCKENZIE": "McKenzie"}
+    text = str(name or "").upper()
+    if text in special:
+        return special[text]
+    return text.title()
+
+
+def _bakken_markdown(source, show, columns, bakken_diagnostics, bakken_references):
+    ndic = source.get("ndic") or {}
+    if not ndic:
+        return "Not scored. Next data source: North Dakota DMR monthly production reports, well-level oil from the free workbooks linked at https://www.dmr.nd.gov/oilgas/mprindex.asp ."
+    rule = ndic.get("sample_rule") or {}
+    filters = ndic.get("filters") or {}
+    days = ndic.get("days_on") or {}
+    counties = ", ".join(_county_label(name) for name in rule.get("counties") or [])
+    benches = rule.get("benches") or {}
+    operator_lines = []
+    for play in BAKKEN_PLAYS:
+        info = benches.get(play) or {}
+        names = ", ".join(item.get("name") or item.get("key") for item in info.get("operators") or [])
+        operator_lines.append(
+            f"* {play.replace('_', ' ').title()}: {info.get('eligible', 'n/a')} eligible, "
+            f"{info.get('sampled', 'n/a')} sampled. Operators: {names or 'n/a'}."
+        )
+    year_bits = []
+    county_bits = []
+    for play in BAKKEN_PLAYS:
+        years = rule.get("by_play_year", {}).get(play) or {}
+        year_bits.append(
+            play.replace("_", " ").title()
+            + " "
+            + ", ".join(f"{year}: {count}" for year, count in years.items())
+        )
+        counties_found = rule.get("by_play_county", {}).get(play) or {}
+        county_bits.append(
+            play.replace("_", " ").title()
+            + " "
+            + ", ".join(f"{_county_label(name)} {count}" for name, count in counties_found.items())
+        )
+    fraction = days.get("fraction_shorter")
+    fraction_text = "n/a" if fraction is None else _fmt(100 * float(fraction), 1)
+
+    def _plain(value):
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return "n/a" if value is None else str(value)
+
+    per_year = rule.get("per_year", "n/a")
+    slot = "well" if per_year == 1 else "wells"
+    from backtest.ndic import CORE_COUNTY_CODES, SAMPLE_LADDER, county_name
+
+    ladder_bits = []
+    grouped = []
+    for step in SAMPLE_LADDER:
+        step_counties = tuple(step["counties"])
+        if grouped and grouped[-1][0] == step_counties:
+            grouped[-1][1].append(step["n_operators"])
+        else:
+            grouped.append((step_counties, [step["n_operators"]]))
+    for step_counties, operator_counts in grouped:
+        extra = [code for code in step_counties if code not in CORE_COUNTY_CODES]
+        if extra:
+            where = "the four core counties plus " + " and ".join(_county_label(county_name(code)) for code in extra)
+        else:
+            where = "the four core counties"
+        ladder_bits.append(f"{', '.join(str(count) for count in operator_counts)} operators in {where}")
+    ladder_text = "; ".join(ladder_bits)
+    bakken_36 = show[(show["Play"].isin(list(BAKKEN_PLAYS))) & (show["Target"] == "36-month cum")]
+    diag = ""
+    if bakken_diagnostics is not None and len(bakken_diagnostics):
+        diag = "\n\n### Bakken fit coverage\n\n" + _diag_table(bakken_diagnostics)
+    return f"""Middle Bakken and Three Forks, from the free NDIC monthly production workbooks.
+
+Oil and days on production come from the Oil sheet of one workbook per month. The index that names the files is {ndic.get("index_url", "")}. Each file is `https://www.dmr.nd.gov/oilgas/mpr/YYYY_MM.xlsx`. This cache uses {ndic.get("n_workbooks", "n/a")} workbooks, {ndic.get("first_workbook", "n/a")} through {ndic.get("last_workbook", "n/a")}, {ndic.get("workbook_bytes", "n/a")} bytes in total. Per-file byte counts and SHA-256 are `ndic.workbooks` in `backtest/data/source.json`. The PDF on the same index is the typeset copy of the month. The xlsx is the public workbook. No subscription well-search is used.
+
+The Oil sheet is one row per NDIC file number, which is one well. `Oil` is barrels. `Days` is the number of days the well produced. There is no lease allocation.
+
+Rate. Monthly oil is divided by `Days` when that count is from 1 through the calendar length of the month, inclusive. A missing count, a zero, or a count longer than the month uses the calendar length. RRC rows have no `Days` column, so every RRC rate uses the calendar length. The fit point stays at the calendar midpoint either way. A shut-in month (oil = 0) keeps its place on that calendar and stays out of the rate fit. Cumulative oil, including the 12-, 24-, and 36-month targets, is the sum of monthly barrels. The forecast integral still runs over calendar days, so a partial month contributes a producing-day rate that the integral then carries across the whole month.
+
+On this sample the first producing month has a median of {_fmt(days.get("month1_median_days_produced"), 1)} days on production and a median calendar length of {_fmt(days.get("month1_median_calendar_days"), 1)} days ({days.get("month1_n", "n/a")} wells). Across {days.get("producing_months", "n/a")} producing months, {fraction_text}% have fewer days on than calendar days.
+
+Selection. The pool is BAKKEN, BAKKEN/THREE FORKS, or THREE FORKS. Sanish is a separate NDIC pool and is not included. The bench comes from the last token of the well name. Three Forks tokens are TFH, HTF, TF, and the Hess-style T or T2 (`43-35T`, `11T2`). Middle Bakken tokens are MBH, MB, the Hess-style B or B2, and a horizontal H, H2, or HS. One trailing `-R` or `R` is a re-entry marker and is ignored (`1H-R`, `7TFH-R`). A generic H in the THREE FORKS pool is labeled Three Forks. A name with no horizontal designator is dropped. A well whose months disagree on the bench is dropped.
+
+First oil in the first workbook month is dropped. That month is the start of the xlsx record ({ndic.get("first_workbook", "n/a")}), so a well already producing then may have started earlier. From the first oil month through the last oil month, every calendar month has to be present in the workbooks. A zero between two oil months is a shut-in and stays. Months after the last oil month are not history. The well needs at least {_plain(filters.get("min_months", rule.get("min_months")))} of those months, at least {_plain(filters.get("min_first_6_months_oil_bbl"))} bbl in the first six, and no month above {_plain(filters.get("max_single_month_oil_bbl"))} bbl. {ndic.get("qualified", "n/a")} wells pass those gates. Drop counts are `ndic.drop_reasons` in `source.json`.
+
+The sample keeps {counties}. Within each bench it keeps the {rule.get("n_operators", "n/a")} operators with the most eligible wells in those counties, and at most {per_year} {slot} per operator, per county, per first-production year, taking the lowest API10 in that cell. The operator count is the first step of a fixed ladder that reaches at least {rule.get("min_wells", 100)} wells: {ladder_text}. Cache built at {ndic.get("built_at", "n/a")}.
+
+{chr(10).join(operator_lines)}
+
+First-production years: {"; ".join(year_bits) if year_bits else "n/a"}.
+
+Counties: {"; ".join(county_bits) if county_bits else "n/a"}.
+
+{_reference_sentence(bakken_references, "Bakken")}
+
+### 36-month cumulative oil
+
+All four models. Median absolute percent error, signed P10 and P90, and signed-median bias.
+
+{_markdown_table(bakken_36, columns)}
+{diag}"""
+
+
+def render_report(source, wells, table, diagnostics, references, bakken_diagnostics=None):
+    counts = wells.groupby("play").size().to_dict()
+    count_text = ", ".join(f"{play} {counts.get(play, 0)}" for play in TEXAS_PLAYS)
+    rule = source.get("sample_rule") or {}
+    show, columns = _display_scoreboard(table)
+    headline = show[(show["Target"] == "36-month cum") & (show["Model"].isin(["current app", "modified Arps"]))]
+    sections = []
+    for play in TEXAS_PLAYS + BAKKEN_PLAYS:
+        part = show[show["Play"] == play]
+        if part.empty:
+            continue
+        sections.append(f"### {play.replace('_', ' ').title()}\n\n" + _markdown_table(part, columns))
+
+    if len(references):
+        texas_refs = references[references["play"].isin(list(TEXAS_PLAYS))]
+        bakken_refs = references[references["play"].isin(list(BAKKEN_PLAYS))]
+    else:
+        texas_refs = references
+        bakken_refs = references
+    ref_line = _reference_sentence(texas_refs, "Texas")
+    diag_md = _diag_table(diagnostics)
+    bakken_section = _bakken_markdown(source, show, columns, bakken_diagnostics, bakken_refs)
+    ndic = source.get("ndic") or {}
+    if ndic:
+        bakken_counts = "\n".join(
+            f"| {play.replace('_', ' ').title()} | {counts.get(play, 0)} |"
+            for play in BAKKEN_PLAYS
+        )
+        bakken_sample = (
+            "\n"
+            + ", ".join(f"{play.replace('_', ' ').title()} {counts.get(play, 0)}" for play in BAKKEN_PLAYS)
+            + " horizontal wells from NDIC file numbers. The Bakken section records the operator, county, and vintage cut.\n\n"
+            + "| Play | Wells |\n| --- | --- |\n"
+            + bakken_counts
+        )
+        bakken_pointer = (
+            "North Dakota Bakken wells are in this cache as Middle Bakken and Three Forks. "
+            "The workbook URLs, the days-on rate, and the sample rule are in the Bakken section."
+        )
+    else:
+        bakken_sample = ""
+        bakken_pointer = (
+            "North Dakota NDIC / DMR Bakken production is not in this cache. The free public series is one monthly "
+            "workbook at a time ([monthly production report index](https://www.dmr.nd.gov/oilgas/mprindex.asp)), "
+            "not a single well-history file."
+        )
 
     pdq_url = source.get("pdq_url", "")
     permit_url = source.get("horizontal_permits_url", "")
@@ -192,13 +352,13 @@ Regenerate this file and `backtest/results/scoreboard.csv` from the cached wells
 python -m backtest.run_scoreboard
 ```
 
-Rebuild the cache from the Texas Railroad Commission public files with:
+Rebuild the cache from the public RRC and NDIC files with:
 
 ```bash
 python -m backtest.fetch_public
 ```
 
-The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_RAW` (default `/tmp/rrc`). Those archives are not committed. The scoreboard command reads only `backtest/data/`.
+The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_RAW` (default `/tmp/rrc`), and the NDIC monthly workbooks into `$BACKTEST_RAW/ndic`. Those archives are not committed. The scoreboard command reads only `backtest/data/`. `python -m backtest.fetch_public --only ndic` rebuilds the Bakken files and leaves the Texas CSVs in place.
 
 ## Sample
 
@@ -208,6 +368,7 @@ The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_
 | --- | --- |
 | Wolfcamp | {counts.get("wolfcamp", 0)} |
 | Bone Spring | {counts.get("bone_spring", 0)} |
+{bakken_sample}
 
 ## Where the data comes from
 
@@ -231,7 +392,7 @@ The PDQ lease cycle does not report days on production. Average daily rate is mo
 
 Keeping only single-well leases drops the multi-well allocation leases that hold most modern pad wells. The sample is the population RRC lets you score without inventing an allocation, and it tilts toward leases that stayed one well.
 
-North Dakota NDIC / DMR Bakken production is not in this cache. The free public series is one monthly workbook at a time ([monthly production report index](https://www.dmr.nd.gov/oilgas/mprindex.asp)), not a single well-history file. A Bakken set is the next play to add, not part of this scoreboard.
+{bakken_pointer}
 
 ## Hindcast
 
@@ -244,7 +405,7 @@ Months are counted from the first month with oil greater than zero. Nominal day 
 | 90 days | 3 | three calendar months |
 | 180 days | 6 | six calendar months |
 
-Each producing month is placed at its calendar midpoint, in days since the start of the first producing month. Shut-in months (oil = 0) stay on that calendar so later midpoints keep the gap, and they are left out of the rate fit. Actual cumulative oil is the sum of reported monthly oil, including zeros.
+Each producing month is placed at its calendar midpoint, in days since the start of the first producing month. Shut-in months (oil = 0) stay on that calendar so later midpoints keep the gap, and they are left out of the rate fit. Actual cumulative oil is the sum of reported monthly oil, including zeros. When a month reports days on production between 1 and the calendar length, the rate is monthly oil divided by that count. A missing count, a zero, or a longer count uses the calendar length. NDIC supplies that count. RRC does not, so RRC rates use the calendar length.
 
 Targets are actual cumulative oil at 12, 24, and 36 months, and a late-life EUR reference. The reference is cumulative oil through the last reported month plus the remaining oil from an exponential decline fit to the last 24 months (at least 12 of them producing). The exponential stops at {ECONOMIC_LIMIT_BBLPD:.0f} bbl/d or 40 years. If the fitted tail is flatter than a {DMIN_EFFECTIVE_ANNUAL:.0%} effective annual decline, or is still rising, the tail is replaced by that 6% floor. {ref_line} This reference is not measured ultimate recovery. On a shale well that is still in transient flow, the floor cuts the tail and the exponential ignores a hyperbolic b, so the reference can sit below a real EUR.
 
@@ -271,11 +432,11 @@ Current app against modified Arps. Median absolute percent error, signed P10 and
 
 The app fits qi, di, and b when it has at least {EURPredictor.min_fit_points} positive rates. One positive rate is the type-curve prior described above. Those rows are scored, because that is what the app produces, and they are counted below as prior and as underdetermined (`n_fit_points` < 3). b is capped at {EURPredictor.b_max}, and short fits can pin on that cap. Duong and SEPD are not fit on fewer than three positive rates. Modified Arps is not fit on fewer than two and does not use the prior.
 
-{_markdown_table(diag_show, diag_cols)}
+{diag_md}
 
 ## Bakken
 
-Not scored. Next data source: North Dakota DMR monthly production reports, well-level oil from the free workbooks linked at https://www.dmr.nd.gov/oilgas/mprindex.asp .
+{bakken_section}
 """
 
 
@@ -283,7 +444,10 @@ def main():
     wells, production, source = load_inputs()
     errors, references = run_hindcast(wells, production)
     table = scoreboard_table(errors)
-    diagnostics = current_model_diagnostics(errors)
+    texas_errors = errors[errors["play"].isin(list(TEXAS_PLAYS))]
+    bakken_errors = errors[errors["play"].isin(list(BAKKEN_PLAYS))]
+    diagnostics = current_model_diagnostics(texas_errors)
+    bakken_diagnostics = current_model_diagnostics(bakken_errors) if len(bakken_errors) else pd.DataFrame()
     percent_cols = ["median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"]
     written = table.copy()
     for col in percent_cols:
@@ -294,8 +458,16 @@ def main():
     diag_path = RESULTS_DIR / "fit_diagnostics.csv"
     written.to_csv(scoreboard_path, index=False)
     errors.to_csv(errors_path, index=False)
-    diagnostics.to_csv(diag_path, index=False)
-    REPORT_PATH.write_text(render_report(source, wells, written, diagnostics, references))
+    diag_out = diagnostics.copy()
+    diag_out.insert(0, "sample", "texas")
+    if len(bakken_diagnostics):
+        bakken_out = bakken_diagnostics.copy()
+        bakken_out.insert(0, "sample", "bakken")
+        diag_out = pd.concat([diag_out, bakken_out], ignore_index=True)
+    diag_out.to_csv(diag_path, index=False)
+    REPORT_PATH.write_text(render_report(
+        source, wells, written, diagnostics, references, bakken_diagnostics
+    ))
     print(f"wrote {REPORT_PATH}")
     print(f"wrote {scoreboard_path}")
     headline = written[(written["target"] == "36m") & (written["model"].isin(["current_app", "modified_arps"]))]
