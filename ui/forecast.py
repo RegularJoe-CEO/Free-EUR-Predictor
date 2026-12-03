@@ -7,7 +7,9 @@ The decline math is not reimplemented. The app model is called through
 
 from __future__ import annotations
 
+import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -27,6 +29,8 @@ from ui.hindcast_band import (
     VolumeBand,
     display_band,
     fit_coverage,
+    format_edge,
+    format_number,
     format_pct,
     format_volume,
     play_label,
@@ -105,6 +109,7 @@ class ForecastCase:
     coverage: FitCoverage | None
     arps: ArpsResult
     export_csv: str
+    history_dates: np.ndarray | None = None
 
 
 def compute_case(
@@ -238,6 +243,7 @@ def compute_case(
         arps=arps,
         export_csv="",
     )
+    case.history_dates = _history_dates(frame, rate_col)
     case.export_csv = forecast_csv(case)
     return case
 
@@ -305,6 +311,19 @@ def _history(frame: pd.DataFrame, rate_col: str) -> tuple[np.ndarray, np.ndarray
     return days, rate, volumes
 
 
+def _history_dates(frame: pd.DataFrame, rate_col: str) -> np.ndarray | None:
+    """Calendar stamps aligned with ``_history``, when the file has a date column."""
+    if "date" not in frame.columns:
+        return None
+    days = pd.to_numeric(frame["days"], errors="coerce").to_numpy(dtype=float)
+    rate = pd.to_numeric(frame[rate_col], errors="coerce").to_numpy(dtype=float)
+    mask = np.isfinite(days) & np.isfinite(rate)
+    parsed = pd.to_datetime(frame["date"], errors="coerce")
+    if not parsed.notna().any():
+        return None
+    return parsed.to_numpy()[mask]
+
+
 def _month_length(value) -> float | None:
     if value is None:
         return None
@@ -356,30 +375,242 @@ def _arps_forecast(days: np.ndarray, rates: np.ndarray, economic_limit: float) -
     return ArpsResult(True, "", qi, di, b, float(volume), timeline, rate, False)
 
 
-def forecast_csv(case: ForecastCase) -> str:
+def displayed_eur(case: ForecastCase) -> dict[str, float | None]:
+    """Model, P90, P50, P10, and Arps EUR in the same units the page metrics use.
+
+    P90, P50, and P10 are ``case.band`` from ``display_band``. Arps is the
+    modified-hyperbolic integral. Nothing here refits the well or rereads the scoreboard.
+    """
+    arps = None
+    if case.arps.ok and case.arps.eur_volume is not None:
+        arps = case.arps.eur_volume / 1000.0
+    band = case.band
+    return {
+        "model": case.eur_thousands,
+        "p90": None if band is None else band.p90,
+        "p50": None if band is None else band.p50,
+        "p10": None if band is None else band.p10,
+        "arps": arps,
+    }
+
+
+def model_version() -> str:
+    """Short git SHA of this checkout, or ``unknown`` when git is not available."""
+    root = Path(__file__).resolve().parents[1]
+    try:
+        done = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    sha = done.stdout.strip()
+    if sha and all(ch in "0123456789abcdef" for ch in sha):
+        return sha
+    return "unknown"
+
+
+def forecast_csv(case: ForecastCase, well_name: str = "") -> str:
+    """Monthly forecast. Header EUR is ``displayed_eur``, the figures on the page."""
     if not case.ok or len(case.forecast_days) < 2:
         return ""
-    days = case.forecast_days
-    rate = case.forecast_rate
-    cumulative = _cumulative(days, rate)
-    columns = {
-        "days": days.astype(int),
-        "months": np.round(days / MONTH_DAYS, 3),
-        "rate_model": np.round(rate, 4),
-        "rate_p50": np.round(rate * (case.band.p50_scale if case.band is not None else 1.0), 4),
-        f"cumulative_{case.volume_name}_p50": np.round(
-            cumulative * (case.band.p50_scale if case.band is not None else 1.0), 2
-        ),
-    }
+    name = well_name.replace("\n", " ").replace("\r", " ")
+    unit_key = "mbo" if case.is_oil else "mmscf"
+    eur = displayed_eur(case)
+    lines = [
+        f"# well_name,{name}",
+        f"# play,{play_label(case.play)}",
+        f"# fit_window_days,{case.fit_window}",
+        f"# eur_model_{unit_key},{_header_number(eur['model'])}",
+    ]
     if case.band is not None:
-        columns["rate_p10"] = np.round(rate * case.band.p10_scale, 4)
-        columns["rate_p90"] = np.round(rate * case.band.p90_scale, 4)
-        columns[f"cumulative_{case.volume_name}_p10"] = np.round(cumulative * case.band.p10_scale, 2)
-        columns[f"cumulative_{case.volume_name}_p90"] = np.round(cumulative * case.band.p90_scale, 2)
+        lines.append(f"# eur_p90_{unit_key},{_header_number(eur['p90'])}")
+        lines.append(f"# eur_p50_{unit_key},{_header_number(eur['p50'])}")
+        lines.append(f"# eur_p10_{unit_key},{_header_number(eur['p10'])}")
+    lines.append(f"# arps_eur_{unit_key},{_header_number(eur['arps'])}")
+    lines.append(f"# model_version,{model_version()}")
+    body = _monthly_frame(case).to_csv(index=False, lineterminator="\n")
+    return "\n".join(lines) + "\n" + body
+
+
+def _header_number(value: float | None) -> str:
+    if value is None or not np.isfinite(value):
+        return ""
+    return f"{float(value):.6f}"
+
+
+def _monthly_frame(case: ForecastCase) -> pd.DataFrame:
+    last = float(case.forecast_days[-1])
     if case.arps.ok and len(case.arps.days):
-        arps_rate = np.interp(days, case.arps.days, case.arps.rate, left=np.nan, right=np.nan)
-        columns["rate_modified_arps"] = np.round(arps_rate, 4)
-    return pd.DataFrame(columns).to_csv(index=False)
+        last = max(last, float(case.arps.days[-1]))
+    starts, ends, labels, exclusive = _export_bins(case, last)
+    actual_rate, actual_cum = _monthly_actuals(case, starts, ends, exclusive=exclusive)
+    volume = "bbl" if case.is_oil else "mscf"
+    columns: dict[str, object] = {
+        "month": np.arange(1, len(ends) + 1),
+        "date": labels,
+    }
+    if case.is_oil:
+        columns["actual_oil_rate_bbl_d"] = np.round(actual_rate, 2)
+        columns["actual_oil_cum_bbl"] = np.round(actual_cum, 1)
+    else:
+        columns["actual_gas_rate_mscfd"] = np.round(actual_rate, 2)
+        columns["actual_gas_cum_mscf"] = np.round(actual_cum, 1)
+    tied = tied_band(case)
+    if tied is not None:
+        for name in ("p90", "p50", "p10"):
+            rate, cum = _sample_curve(tied[name].days, tied[name].cumulative, starts, ends)
+            columns[f"rate_{name}"] = np.round(rate, 2)
+            columns[f"cum_{name}_{volume}"] = np.round(cum, 1)
+    else:
+        rate, cum = _sample_curve(
+            case.forecast_days,
+            _cumulative(case.forecast_days, case.forecast_rate),
+            starts,
+            ends,
+        )
+        columns["rate_p50"] = np.round(rate, 2)
+        columns[f"cum_p50_{volume}"] = np.round(cum, 1)
+    if case.arps.ok and len(case.arps.days) >= 2:
+        rate, cum = _sample_curve(
+            case.arps.days,
+            _cumulative(case.arps.days, case.arps.rate),
+            starts,
+            ends,
+        )
+        columns["rate_modified_arps"] = np.round(rate, 2)
+        columns[f"cum_modified_arps_{volume}"] = np.round(cum, 1)
+    return pd.DataFrame(columns)
+
+
+def _export_bins(case: ForecastCase, last: float):
+    """Month bins for the CSV. Dated files use calendar months. Undated files use equal months."""
+    calendar = _calendar_bins(case, last)
+    if calendar is not None:
+        return calendar
+    count = max(1, int(np.ceil((last / MONTH_DAYS) - 1e-9)))
+    ends = np.arange(1, count + 1, dtype=float) * MONTH_DAYS
+    ends[-1] = min(float(ends[-1]), last)
+    starts = np.concatenate([[0.0], ends[:-1]])
+    return starts, ends, [""] * count, False
+
+
+def _calendar_bins(case: ForecastCase, last: float):
+    """Inclusive starts and exclusive ends, in the same day numbers as the forecast."""
+    if case.history_dates is None or len(case.history_dates) == 0:
+        return None
+    days = np.asarray(case.history_days, dtype=float)
+    stamps = pd.to_datetime(np.asarray(case.history_dates), errors="coerce")
+    if len(stamps) != len(days):
+        return None
+    valid = np.isfinite(days) & ~pd.isna(stamps)
+    if not valid.any():
+        return None
+    day_vals = days[valid]
+    stamp_vals = pd.DatetimeIndex(stamps[valid])
+    if len(day_vals) >= 2:
+        gaps = np.diff(np.sort(day_vals))
+        positive = gaps[gaps > 0]
+        typical = float(np.median(positive)) if len(positive) else 1.0
+    else:
+        typical = 1.0
+    daily = typical <= 1.5
+    if daily:
+        index = int(np.argmin(day_vals))
+        origin_day = float(day_vals[index])
+        origin = pd.Timestamp(stamp_vals[index]).normalize()
+
+        def day_of(stamp: pd.Timestamp) -> float:
+            return origin_day + float((stamp.normalize() - origin).days)
+
+        first_month = pd.Timestamp(origin.year, origin.month, 1)
+        last_date = origin + pd.Timedelta(days=float(last) - origin_day)
+    else:
+        earliest = pd.Timestamp(stamp_vals.min())
+        first_month = pd.Timestamp(earliest.year, earliest.month, 1)
+
+        def day_of(stamp: pd.Timestamp) -> float:
+            return float((stamp.normalize() - first_month).days)
+
+        last_date = first_month + pd.Timedelta(days=float(last))
+    last_month = pd.Timestamp(last_date.year, last_date.month, 1)
+    starts: list[float] = []
+    ends: list[float] = []
+    labels: list[str] = []
+    cursor = first_month
+    for _ in range(480):
+        if cursor > last_month:
+            break
+        nxt = pd.Timestamp(cursor + pd.DateOffset(months=1))
+        starts.append(day_of(cursor))
+        ends.append(day_of(nxt))
+        labels.append(f"{cursor.year:04d}-{cursor.month:02d}")
+        cursor = nxt
+    if not starts:
+        return None
+    return np.asarray(starts, dtype=float), np.asarray(ends, dtype=float), labels, True
+
+
+def _monthly_actuals(case: ForecastCase, starts: np.ndarray, ends: np.ndarray, *, exclusive: bool):
+    """Mean rate, and cumulative volume, using the same history volume as the chart."""
+    days = np.asarray(case.history_days, dtype=float)
+    rate = np.asarray(case.history_rate, dtype=float)
+    volume = np.asarray(case.history_volume, dtype=float)
+    rates = np.full(len(ends), np.nan)
+    cums = np.full(len(ends), np.nan)
+    if len(days) == 0:
+        return rates, cums
+    order = np.argsort(days, kind="mergesort")
+    days, rate, volume = days[order], rate[order], volume[order]
+    running = np.cumsum(volume)
+    last = float(days[-1])
+    for i, (start, end) in enumerate(zip(starts, ends)):
+        start = float(start)
+        end = float(end)
+        if start >= last:
+            break
+        if exclusive:
+            known = days < end - 1e-6
+            inside = known & (days >= start - 1e-6)
+        else:
+            known = days <= end + 1e-6
+            inside = known & (days > start)
+        if not known.any():
+            continue
+        if inside.any():
+            rates[i] = float(np.mean(rate[inside]))
+        cums[i] = float(running[known][-1])
+    return rates, cums
+
+
+def _sample_curve(days: np.ndarray, cumulative: np.ndarray, starts: np.ndarray, ends: np.ndarray):
+    """Monthly average rate and end-of-month cumulative on a curve the chart already drew."""
+    days = np.asarray(days, dtype=float)
+    cumulative = np.asarray(cumulative, dtype=float)
+    rates = np.full(len(ends), np.nan)
+    cums = np.full(len(ends), np.nan)
+    if len(days) < 2:
+        return rates, cums
+    first = float(days[0])
+    last = float(days[-1])
+    final = float(cumulative[-1])
+    for i, (start, end) in enumerate(zip(starts, ends)):
+        start = float(start)
+        end = float(end)
+        if end + 1e-9 < first:
+            continue
+        right = min(end, last)
+        left = min(max(start, first), right)
+        c_right = final if end >= last else float(np.interp(right, days, cumulative))
+        c_left = float(cumulative[0]) if left <= first else float(np.interp(left, days, cumulative))
+        if right > left and start < last:
+            rates[i] = (c_right - c_left) / (right - left)
+        cums[i] = c_right
+    return rates, cums
 
 
 def _cumulative(days: np.ndarray, rate: np.ndarray) -> np.ndarray:
@@ -903,78 +1134,106 @@ def _style_axis(ax, *, log_scale: bool, plotted_rates: list, y_floor: float, tic
     ax.tick_params(colors=INK, labelsize=tick_size, width=0.8, length=4)
 
 
-def make_pdf(case: ForecastCase, source_name: str) -> bytes:
-    """One-page summary. The chart is 36 months on a log rate scale."""
+def method_note(case: ForecastCase) -> str:
+    limit = f"{case.economic_limit:.0f} {_rate_unit(case)}"
+    if case.method == "modified_duong":
+        return f"Modified Duong with m from the play prior, then a 6% effective annual decline, stop at {limit}."
+    if case.method == "blended":
+        return (
+            "Bone Spring 90-day blend of modified Duong and modified hyperbolic, "
+            f"then the same terminal decline, stop at {limit}."
+        )
+    if case.method == "type_curve_prior":
+        return "One rate only, so this is a type-curve prior scaled through that rate, not a fitted decline."
+    return f"Modified hyperbolic, exponential at a 6% effective annual decline, stop at {limit}."
+
+
+def make_pdf(
+    case: ForecastCase,
+    source_name: str,
+    *,
+    log_scale: bool = True,
+    span: str = "36 months",
+) -> bytes:
+    """One page. The charts are the page charts. The EUR table is ``displayed_eur``."""
     import io
-    import textwrap
     from datetime import date
 
     fig = plt.figure(figsize=(8.5, 11), dpi=120)
     fig.patch.set_facecolor("white")
-    fig.text(0.07, 0.955, "Early-life oil EUR" if case.is_oil else "Early-life gas EUR", fontsize=16, color=INK, fontname="DejaVu Sans")
+    title = "Early-life oil EUR" if case.is_oil else "Early-life gas EUR"
+    fig.text(0.07, 0.965, title, fontsize=16, color=INK, fontname="DejaVu Sans")
     fig.text(
         0.07,
-        0.932,
-        f"{source_name}  |  {play_label(case.play)} analogue  |  {case.fit_window}-day fit  |  {date.today().isoformat()}",
+        0.942,
+        f"{source_name}    {play_label(case.play)}    {case.fit_window}-day fit window    {date.today().isoformat()}",
+        fontsize=9,
+        color=INK,
+        fontname="DejaVu Sans",
+    )
+    rate_ax = fig.add_axes((0.11, 0.64, 0.84, 0.28))
+    cum_ax = fig.add_axes((0.11, 0.45, 0.84, 0.17))
+    draw_forecast(rate_ax, case, log_scale=log_scale, span=span, compact=True, show_xlabel=False)
+    draw_cumulative(cum_ax, case, span=span, compact=True)
+    _draw_eur_table(fig, case)
+    fig.text(0.07, 0.132, scoreboard_line(case), fontsize=8, color=INK, fontname="DejaVu Sans")
+    fig.text(0.07, 0.102, method_note(case), fontsize=8, color=MUTED, fontname="DejaVu Sans")
+    fig.text(
+        0.07,
+        0.082,
+        "Decline-curve estimate from the rates in the file. No pressure, no well model, no reserves category.",
         fontsize=8,
         color=MUTED,
         fontname="DejaVu Sans",
     )
-    if case.ok and case.eur_thousands is not None:
-        if case.is_oil and case.band is not None:
-            trio = (
-                f"P90  {format_volume(case.band.p90, case.unit)}      "
-                f"P50  {format_volume(case.band.p50, case.unit)}      "
-                f"P10  {format_volume(case.band.p10, case.unit)}"
-            )
-        else:
-            trio = f"EUR  {format_volume(case.eur_thousands, case.unit)}"
-        fig.text(0.07, 0.90, trio, fontsize=11, color=INK, fontname="DejaVu Sans")
-    y_head = 0.878
-    for paragraph, color in ((parameter_text(case), INK), (arps_text(case), MUTED)):
-        for line in textwrap.wrap(paragraph, width=110)[:2]:
-            fig.text(0.07, y_head, line, fontsize=8, color=color, fontname="DejaVu Sans")
-            y_head -= 0.014
-
-    ax = fig.add_axes((0.10, 0.50, 0.84, 0.26))
-    draw_forecast(ax, case, log_scale=True, span="36 months", compact=True)
-
-    paragraphs = [band_summary(case)]
-    if case.method == "type_curve_prior":
-        paragraphs.append(case.reason)
-    if case.method == "blended":
-        paragraphs.append(
-            "90-day Bone Spring blend of modified Duong and modified hyperbolic, "
-            "then the same 6% terminal decline and economic limit. "
-            "qi, di, and b are the hyperbolic fit. q1, a, and m are the Duong fit. "
-            "Not a reserves category. Hindcast writeup: BACKTEST.md."
-        )
-    elif case.method == "modified_duong":
-        paragraphs.append(
-            "Modified Duong. m is the play prior, not a fit on this well. "
-            f"The curve switches to exponential at a {EURPredictor.dmin_effective_annual:.0%} "
-            "effective annual decline and stops at "
-            f"{case.economic_limit:.0f} or {EURPredictor.forecast_days / 365.25:.0f} years. "
-            "qi, di, and b in the model dict are q1, a, and m. "
-            "Not a reserves category. Hindcast writeup: BACKTEST.md."
-        )
-    else:
-        paragraphs.append(
-            "Modified hyperbolic: b between "
-            f"{EURPredictor.b_min:.2f} and {EURPredictor.b_max:.1f}, exponential once nominal decline "
-            f"reaches a {EURPredictor.dmin_effective_annual:.0%} effective annual minimum, "
-            f"stop at {case.economic_limit:.0f} or {EURPredictor.forecast_days / 365.25:.0f} years. "
-            "Not a reserves category. Hindcast writeup: BACKTEST.md."
-        )
-    y = 0.42
-    for paragraph in paragraphs:
-        for line in textwrap.wrap(paragraph, width=108):
-            if y < 0.06:
-                break
-            fig.text(0.07, y, line, fontsize=8, color=INK, fontname="DejaVu Sans")
-            y -= 0.016
-        y -= 0.008
     buffer = io.BytesIO()
     fig.savefig(buffer, format="pdf")
     plt.close(fig)
     return buffer.getvalue()
+
+
+def _draw_eur_table(fig: Figure, case: ForecastCase) -> None:
+    rows = _eur_table_values(case)
+    if not rows:
+        return
+    ax = fig.add_axes((0.07, 0.16, 0.86, 0.24))
+    ax.axis("off")
+    ax.text(
+        0.0,
+        0.92,
+        f"EUR summary ({case.unit})",
+        fontsize=11,
+        color=INK,
+        fontname="DejaVu Sans",
+        transform=ax.transAxes,
+    )
+    table = ax.table(
+        cellText=[[value for _, value in rows]],
+        colLabels=[label for label, _ in rows],
+        loc="upper left",
+        bbox=[0.0, 0.15, min(0.18 * len(rows), 0.96), 0.62],
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(9)
+    for (row, _col), cell in table.get_celld().items():
+        cell.set_edgecolor(SPINE)
+        cell.set_linewidth(0.6)
+        cell.set_facecolor("#f4f1ea" if row == 0 else "white")
+        cell.set_text_props(color=INK, fontname="DejaVu Sans")
+
+
+def _eur_table_values(case: ForecastCase) -> list[tuple[str, str]]:
+    """Same numbers as the page metrics, formatted with the same helpers."""
+    eur = displayed_eur(case)
+    rows: list[tuple[str, str]] = []
+    if eur["model"] is not None:
+        rows.append(("Model", format_number(eur["model"])))
+    if case.band is not None:
+        rows.append(("P90", format_edge(case.band.p90, capped_low=case.band.p90_capped)))
+        rows.append(("P50", format_number(eur["p50"])))
+        rows.append(("P10", format_edge(case.band.p10, capped_high=case.band.p10_capped)))
+    elif eur["p50"] is not None:
+        rows.append(("EUR", format_number(eur["p50"])))
+    if eur["arps"] is not None:
+        rows.append(("Arps", format_number(eur["arps"])))
+    return rows

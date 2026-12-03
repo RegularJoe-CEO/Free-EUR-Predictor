@@ -270,6 +270,111 @@ def test_scoreboard_line_names_the_band_row():
     assert case.band.target_label in text
 
 
+def test_csv_and_pdf_use_the_eur_shown_on_the_page():
+    import io
+
+    from ui.forecast import displayed_eur, forecast_csv, model_version, scoreboard_line
+    from ui.hindcast_band import format_number, format_pct
+
+    case = _sample_case()
+    eur = displayed_eur(case)
+    assert format_number(eur["model"]) == "672.4"
+    assert format_number(eur["p90"]) == "496.3"
+    assert format_number(eur["p50"]) == "870.0"
+    assert format_number(eur["p10"]) == "2,453.1"
+    assert format_number(eur["arps"]) == "1,307.8"
+    assert format_pct(case.band.row.median_abs_pct) == "33.4%"
+    assert "33.4%" in scoreboard_line(case)
+    text = forecast_csv(case, "sample_well.csv")
+    header = {}
+    for line in text.splitlines():
+        if not line.startswith("# "):
+            break
+        key, value = line[2:].split(",", 1)
+        header[key] = value
+    assert header["well_name"] == "sample_well.csv"
+    assert header["play"] == "Wolfcamp"
+    assert header["fit_window_days"] == "90"
+    assert float(header["eur_model_mbo"]) == pytest.approx(eur["model"])
+    assert float(header["eur_p90_mbo"]) == pytest.approx(eur["p90"])
+    assert float(header["eur_p50_mbo"]) == pytest.approx(eur["p50"])
+    assert float(header["eur_p10_mbo"]) == pytest.approx(eur["p10"])
+    assert float(header["arps_eur_mbo"]) == pytest.approx(eur["arps"])
+    assert format_number(float(header["eur_p50_mbo"])) == format_number(eur["p50"])
+    assert header["model_version"] == model_version()
+    table = pd.read_csv(io.StringIO(text), comment="#")
+    assert list(table.columns) == [
+        "month",
+        "date",
+        "actual_oil_rate_bbl_d",
+        "actual_oil_cum_bbl",
+        "rate_p90",
+        "cum_p90_bbl",
+        "rate_p50",
+        "cum_p50_bbl",
+        "rate_p10",
+        "cum_p10_bbl",
+        "rate_modified_arps",
+        "cum_modified_arps_bbl",
+    ]
+    assert table.loc[0, "actual_oil_cum_bbl"] == pytest.approx(52112.0, abs=0.2)
+    assert table.loc[table["month"] == 4, "actual_oil_cum_bbl"].isna().all()
+    assert table["cum_p90_bbl"].iloc[-1] / 1000.0 == pytest.approx(eur["p90"], rel=0.01)
+    assert table["cum_p50_bbl"].iloc[-1] / 1000.0 == pytest.approx(eur["p50"], rel=0.01)
+    assert table["cum_p10_bbl"].iloc[-1] / 1000.0 == pytest.approx(eur["p10"], rel=0.01)
+    pdf = make_pdf(case, "sample_well.csv")
+    assert len(pdf) > 1000
+    assert pdf.startswith(b"%PDF")
+    assert len(re.findall(rb"/Type\s*/Page(?!s)", pdf)) == 1
+
+
+def test_monthly_csv_keeps_reported_oil_volumes():
+    import io
+
+    from ui.forecast import forecast_csv
+
+    parsed = load_production("Date,Oil (BBL)\nJan 2015,3100\nFeb 2015,2800\nMar 2015,2500\n")
+    case = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    table = pd.read_csv(io.StringIO(forecast_csv(case, "lease.csv")), comment="#")
+    assert list(table["date"].head(3)) == ["2015-01", "2015-02", "2015-03"]
+    assert table.loc[0, "actual_oil_cum_bbl"] == pytest.approx(3100)
+    assert table.loc[1, "actual_oil_cum_bbl"] == pytest.approx(5900)
+    assert table.loc[2, "actual_oil_cum_bbl"] == pytest.approx(8400)
+    assert pd.isna(table.loc[3, "actual_oil_cum_bbl"])
+
+
+def test_dated_months_follow_the_calendar():
+    import io
+
+    from ui.forecast import forecast_csv
+
+    rates = load_production("Date,Oil (bbl/d)\nJan 2015,100\nFeb 2015,100\nMar 2015,100\n")
+    case = compute_case(rates, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    table = pd.read_csv(io.StringIO(forecast_csv(case, "rates.csv")), comment="#")
+    assert list(table["date"].head(3)) == ["2015-01", "2015-02", "2015-03"]
+    assert table.loc[0, "actual_oil_cum_bbl"] == pytest.approx(3100)
+    assert table.loc[1, "actual_oil_cum_bbl"] == pytest.approx(5900)
+    assert table.loc[2, "actual_oil_cum_bbl"] == pytest.approx(9000)
+
+    daily_rows = "\n".join(
+        f"{stamp.strftime('%Y-%m-%d')},100" for stamp in pd.date_range("2015-01-15", periods=40, freq="D")
+    )
+    daily = load_production("Date,Oil (bbl/d)\n" + daily_rows)
+    exported = pd.read_csv(
+        io.StringIO(
+            forecast_csv(
+                compute_case(daily, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50),
+                "daily.csv",
+            )
+        ),
+        comment="#",
+    )
+    assert exported.loc[0, "date"] == "2015-01"
+    assert exported.loc[0, "actual_oil_cum_bbl"] == pytest.approx(1700)
+    assert exported.loc[1, "date"] == "2015-02"
+    assert exported.loc[1, "actual_oil_cum_bbl"] == pytest.approx(4000)
+
+
 def test_displayed_p50_is_not_the_raw_model_eur():
     case = _sample_case()
     assert format_volume(case.eur_thousands) != format_volume(case.band.p50)
