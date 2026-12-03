@@ -23,11 +23,18 @@ def main(argv=None):
         print(result["reason"])
         return 1
     print(f"EUR: {result['eur_volume']:.0f} bbl ({result['eur_thousands']:.1f} MBO)")
-    print(
-        f"{result['method']}: qi={result['qi']:.1f} bbl/d, "
-        f"di={result['di']:.6f} /day, b={result['b']:.3f}, "
-        f"economic limit {result['economic_limit']:.0f} bbl/d"
-    )
+    if result["method"] == "modified_duong":
+        print(
+            f"{result['method']}: q1={result['q1']:.1f} bbl/d, "
+            f"a={result['a']:.3f}, m={result['m']:.3f}, "
+            f"economic limit {result['economic_limit']:.0f} bbl/d"
+        )
+    else:
+        print(
+            f"{result['method']}: qi={result['qi']:.1f} bbl/d, "
+            f"di={result['di']:.6f} /day, b={result['b']:.3f}, "
+            f"economic limit {result['economic_limit']:.0f} bbl/d"
+        )
     return 0
 
 

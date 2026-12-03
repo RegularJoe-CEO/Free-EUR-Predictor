@@ -1,0 +1,34 @@
+{
+  "bone_spring": {
+    "a_prior": 4.0,
+    "b_one": 1.2,
+    "de_one": 0.7,
+    "k": 8.0,
+    "m": 1.35,
+    "multi": "legacy"
+  },
+  "middle_bakken": {
+    "a_prior": 4.0,
+    "b_one": 0.8,
+    "de_one": 0.9,
+    "k": 8.0,
+    "m": 1.35,
+    "multi": "duong"
+  },
+  "three_forks": {
+    "a_prior": 2.0,
+    "b_one": 0.8,
+    "de_one": 0.9,
+    "k": 8.0,
+    "m": 1.25,
+    "multi": "duong"
+  },
+  "wolfcamp": {
+    "a_prior": 4.0,
+    "b_one": 1.2,
+    "de_one": 0.7,
+    "k": 8.0,
+    "m": 1.35,
+    "multi": "duong"
+  }
+}

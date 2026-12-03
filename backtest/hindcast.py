@@ -18,6 +18,7 @@ from backtest.models import (
     EUR_LIMIT,
     FITTERS,
     dmin_per_day,
+    fit_current_app,
     rate_function,
     integrate_daily,
 )
@@ -103,6 +104,23 @@ def month_index_frame(group):
     frame["rate_bblpd"] = frame["oil_bbl"].to_numpy(dtype=float) / rate_days
     frame["month_index"] = np.arange(1, len(frame) + 1)
     return frame
+
+
+def first_month_uptime(frame):
+    """Days-on / calendar length for the first producing month, and that month's last day.
+
+    A ratio of 1 leaves the forecast unchanged. RRC rows have no days-on
+    count, so ``rate_days`` is the calendar length and the ratio is 1.
+    """
+    row = frame.iloc[0]
+    calendar = float(row["days_in_month"])
+    rate_days = float(row["rate_days"])
+    if calendar <= 0:
+        return 1.0, 0.0
+    uptime = rate_days / calendar
+    if not np.isfinite(uptime) or uptime <= 0 or uptime > 1:
+        uptime = 1.0
+    return float(uptime), float(row["days_end"])
 
 
 def fit_rates(frame, n_months):
@@ -214,14 +232,16 @@ def _forecast_volumes(model, params, frame):
     return out
 
 
-def hindcast_well(frame):
+def hindcast_well(frame, app_prior=None):
     """Fit every model at every window. Yields row dicts for one well.
 
     ``frame`` is the output of ``month_index_frame`` and must already carry
-    ``well_id`` and ``play`` columns (constant).
+    ``well_id`` and ``play`` columns (constant). ``app_prior`` is the
+    modified-Duong prior for this well. Baselines ignore it.
     """
     well_id = str(frame["well_id"].iloc[0])
     play = str(frame["play"].iloc[0])
+    early_uptime, early_until = first_month_uptime(frame)
     reference = late_life_eur(frame)
     rows = []
     for window, n_months in WINDOW_MONTHS.items():
@@ -237,7 +257,17 @@ def hindcast_well(frame):
                 "fit_ok": False,
             }
             try:
-                params = FITTERS[model](days, rates)
+                if model == "current_app":
+                    params = fit_current_app(
+                        days,
+                        rates,
+                        prior=app_prior,
+                        play=play,
+                        early_uptime=early_uptime,
+                        early_until=early_until,
+                    )
+                else:
+                    params = FITTERS[model](days, rates)
                 volumes = _forecast_volumes(model, params, frame)
             except Exception:
                 params = None
@@ -248,7 +278,7 @@ def hindcast_well(frame):
                 continue
             base["fit_ok"] = True
             if model == "current_app":
-                base["qi"], base["di"], base["b"] = [float(x) for x in params]
+                base["qi"], base["di"], base["b"] = (float(params[0]), float(params[1]), float(params[2]))
             for target in ("12m", "24m", "36m"):
                 forecast, actual = volumes[target]
                 error = np.nan

@@ -3,19 +3,15 @@
 import math
 import subprocess
 import sys
-import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.optimize import OptimizeWarning, curve_fit
 
 from backtest.models import (
-    APP_FORECAST_DAYS,
     ECONOMIC_LIMIT_BBLPD,
     fit_modified_arps,
-    integrate_daily,
     modified_arps_rate,
 )
 from src.eur_predictor import EURPredictor
@@ -30,9 +26,9 @@ def test_sample_well_loads_and_predicts():
 
     result = EURPredictor().predict(df, early_days=45)
     assert result["ok"] is True
-    assert result["method"] == "modified_hyperbolic"
+    assert result["method"] == "modified_duong"
     assert result["n_points"] == 45
-    assert EURPredictor.b_min <= result["b"] <= EURPredictor.b_max
+    assert result["m"] == pytest.approx(result["b"])
     assert result["eur_volume"] > 0
     assert result["eur_thousands"] == pytest.approx(result["eur_volume"] / 1000.0)
     assert result["rate"].min() >= ECONOMIC_LIMIT_BBLPD - 1e-6
@@ -45,12 +41,7 @@ def test_eur_is_barrels_and_mbo_is_barrels_over_1000():
     rate = EURPredictor().arps_hyperbolic(days, qi, di, b)
     df = pd.DataFrame({"days": days, "rate_bblpd": rate})
     result = EURPredictor().predict(df, early_days=180)
-    barrels = integrate_daily(
-        lambda t: modified_arps_rate(t, result["qi"], result["di"], result["b"]),
-        APP_FORECAST_DAYS,
-        q_limit=ECONOMIC_LIMIT_BBLPD,
-        max_day=APP_FORECAST_DAYS,
-    )
+    barrels = float(np.trapezoid(result["rate"], result["days"]))
     assert result["eur_volume"] == pytest.approx(barrels)
     assert result["eur_thousands"] == pytest.approx(barrels / 1000.0)
     # The previous print divided the 30-year integral by 365 and called it MBO.
@@ -95,26 +86,18 @@ def test_fit_matches_the_modified_arps_baseline():
     assert got[2] <= EURPredictor.b_max + 1e-9
 
 
-def test_b_above_the_cap_is_not_returned():
-    # Three early rates of a b=1.8 hyperbola. The old b<=2 bound recovers that
-    # b. The app cap holds the fit at 1.2.
+def test_short_window_uses_the_prior_m_and_stays_finite():
+    # Three early rates of a b=1.8 hyperbola. A free b would follow that
+    # curve. The app keeps the play prior's m and still stops at the limit.
     days = np.array([15.0, 45.0, 75.0])
     predictor = EURPredictor()
     rate = predictor.arps_hyperbolic(days, 2000.0, 0.003, 1.8)
     result = predictor.predict(pd.DataFrame({"days": days, "rate_bblpd": rate}), early_days=75)
     assert result["ok"] is True
-    assert result["b"] == pytest.approx(EURPredictor.b_max, abs=1e-3)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", OptimizeWarning)
-        free, _ = curve_fit(
-            predictor.arps_hyperbolic,
-            days,
-            rate,
-            p0=[2000.0, 0.001, 1.0],
-            bounds=(0, [10000.0, 1.0, 2.0]),
-            maxfev=8000,
-        )
-    assert free[2] > 1.5
+    assert result["method"] == "modified_duong"
+    assert result["m"] == pytest.approx(1.35)
+    assert result["eur_volume"] > 0
+    assert result["rate"].min() >= predictor.economic_limit - 1e-6
 
 
 def test_streamlit_sample_well_shows_the_forecast():
@@ -144,4 +127,4 @@ def test_run_eur_prints_barrels_and_mbo():
     )
     assert "bbl" in completed.stdout
     assert "MBO" in completed.stdout
-    assert "modified_hyperbolic" in completed.stdout
+    assert "modified_duong" in completed.stdout

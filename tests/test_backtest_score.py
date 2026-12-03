@@ -118,7 +118,8 @@ def test_scoreboard_counts_failed_fits_as_unscored():
     app = errors[(errors["fit_window"] == "30d") & (errors["model"] == "current_app") & (errors["target"] == "36m")]
     assert bool(app["fit_ok"].iloc[0]) is True
     assert np.isfinite(app["pct_error"].iloc[0])
-    assert app["b"].iloc[0] == pytest.approx(1.2)
+    assert app["n_fit_points"].iloc[0] == 1
+    assert np.isfinite(app["b"].iloc[0])
 
 
 def test_classify_play_keeps_the_two_plays_apart():

@@ -1,18 +1,32 @@
-"""Modified-hyperbolic EUR.
+"""Modified-Duong EUR.
 
-Arps hyperbolic with b limited to [0.01, 1.2], switching to exponential once
-the nominal decline reaches a 6% effective annual minimum, and stopping at an
-economic limit (default 50 bbl/d) or 30 years. This is the modified hyperbolic
-PHDwin and ARIES expose.
+Early-life rate is the Duong transient
 
-EUR is the integral of that rate. For an oil rate in bbl/d the integral is
-barrels, and MBO is barrels / 1,000. One positive rate cannot identify qi, di,
-and b. That case scales a fixed type curve through the observed rate and is
-labeled as a prior, not a fit. The prior was not adjusted to the scoreboard:
-b is the same 1.2 cap, and the first-year effective decline is a fixed 70%.
+    q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )
+
+with m taken from a play prior rather than fit well by well. a is fit from the
+rates in the window and shrunk toward that same prior, so two noisy months
+cannot pin a flat tail. Once the nominal decline flattens through a 6%
+effective annual minimum, the rate switches to exponential at that minimum
+and stops at an economic limit (default 50 bbl/d) or 30 years.
+
+One positive rate cannot identify q1, a, and m. That case scales a one-point
+prior through the observed rate. When the first calendar month has a days-on
+count shorter than the month, the forecast rate during that month is multiplied
+by days-on / calendar days. Later months stay at full uptime. The fit itself
+still uses the producing-day rate.
+
+EUR is the integral of the forecast rate. For oil that integral is barrels,
+and MBO is barrels / 1,000.
+
+``predict`` keeps the same arguments and the same result keys. ``qi``, ``di``,
+and ``b`` are the Duong parameters q1, a, and m. ``q1``, ``a``, and ``m`` are
+the same numbers under those names.
 """
 
+import json
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -24,15 +38,40 @@ def dmin_per_day(effective_annual=0.06):
     return -float(np.log(1.0 - effective_annual)) / 365.0
 
 
+# Coarse grids. Held-out scoring picks one cell per play from these; it does
+# not fit a continuous parameter on the well being forecast.
+M_GRID = (1.15, 1.25, 1.35, 1.45)
+A_GRID = (1.0, 2.0, 4.0, 8.0)
+K_GRID = (2.0, 8.0)
+B_ONE_GRID = (0.8, 1.0, 1.2, 1.5)
+DE_ONE_GRID = (0.55, 0.70, 0.80, 0.90)
+A_MIN = 0.15
+A_MAX = 12.0
+
+# Used when the caller does not pass a play or a prior. The scoreboard does
+# not use this for its published rows; those rows use a prior fit on the
+# other wells. ``multi`` is "duong" or "legacy". One positive rate uses the
+# modified hyperbolic with ``b_one`` and first-year effective decline ``de_one``.
+DEFAULT_PRIOR = {
+    "m": 1.35,
+    "a_prior": 4.0,
+    "k": 8.0,
+    "b_one": 1.2,
+    "de_one": 0.70,
+    "multi": "duong",
+}
+
+
 class EURPredictor:
     b_min = 0.01
     b_max = 1.20
+    # Default one-point type curve. A play prior can replace these.
+    prior_b = 1.20
+    prior_effective_annual = 0.70
     dmin_effective_annual = 0.06
     economic_limit_default = 50.0
     forecast_days = 365 * 30 - 1
     min_fit_points = 2
-    prior_b = 1.20
-    prior_effective_annual = 0.70
 
     def __init__(self, economic_limit=None):
         if economic_limit is None:
@@ -46,7 +85,10 @@ class EURPredictor:
             return qi / np.power(1.0 + b * di * t, 1.0 / b)
 
     def rate(self, t, qi, di, b, dmin=None):
-        """Hyperbolic until instantaneous decline hits ``dmin``, then exponential."""
+        """Modified hyperbolic. Kept so a caller can still draw that curve.
+
+        The forecast ``predict`` returns is ``forecast_rate``, not this curve.
+        """
         if dmin is None:
             dmin = dmin_per_day(self.dmin_effective_annual)
         t = np.asarray(t, dtype=float)
@@ -60,8 +102,59 @@ class EURPredictor:
         q[~hyperbolic] = q_switch * np.exp(-dmin * (t[~hyperbolic] - t_switch))
         return q
 
-    def fit(self, days, rates):
-        """Fit hyperbolic qi, di, b. Terminal decline is applied at forecast time."""
+    def duong_rate(self, t, q1, a, m):
+        """Duong 2011 rate. ``q1`` is the rate at day 1."""
+        t = np.maximum(np.asarray(t, dtype=float), 1e-6)
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            return q1 * np.power(t, -m) * np.exp((a / (1.0 - m)) * (np.power(t, 1.0 - m) - 1.0))
+
+    def switch_time(self, a, m, dmin=None):
+        """Day the Duong decline should hand off to the terminal exponential.
+
+        Nominal decline is ``D(t) = m/t - a*t^(-m)``. While the well is still
+        rising, D is negative and the transient is kept. After decline has
+        been steeper than the 6% minimum, the handoff is the last day D is
+        still above that minimum. A curve that never gets that steep hands
+        off at the start of its (flat) decline so the tail cannot stay flat.
+        """
+        if dmin is None:
+            dmin = dmin_per_day(self.dmin_effective_annual)
+        if a <= 0 or m <= 1.0:
+            return 1.0
+        ts = np.geomspace(1.0, float(self.forecast_days), 96)
+        decline = m / ts - a * np.power(ts, -m)
+        above = decline > dmin
+        if np.any(above):
+            last_above = int(np.flatnonzero(above)[-1])
+            if last_above >= len(ts) - 1:
+                return None
+            return float(ts[last_above])
+        flat = np.flatnonzero(decline >= 0.0)
+        if len(flat) == 0:
+            return None
+        return float(ts[flat[0]])
+
+    def forecast_rate(self, t, q1, a, m, early_uptime=1.0, early_until=0.0, dmin=None):
+        """Duong, then exponential at the terminal decline, then first-month uptime."""
+        if dmin is None:
+            dmin = dmin_per_day(self.dmin_effective_annual)
+        t = np.asarray(t, dtype=float)
+        q = np.asarray(self.duong_rate(t, q1, a, m), dtype=float)
+        t_switch = self.switch_time(a, m, dmin)
+        if t_switch is not None:
+            late = t > t_switch
+            if np.any(late):
+                q_switch = float(self.duong_rate(np.array([t_switch]), q1, a, m)[0])
+                q = q.copy()
+                q[late] = q_switch * np.exp(-dmin * (t[late] - t_switch))
+        uptime = float(early_uptime)
+        until = float(early_until)
+        if until > 0.0 and uptime < 0.999:
+            q = np.where(t <= until, q * uptime, q)
+        return q
+
+    def fit_modified_hyperbolic(self, days, rates):
+        """Hyperbolic qi, di, b with b in [0.01, 1.2]. The legacy multi-point fit."""
         t = np.asarray(days, dtype=float)
         q = np.asarray(rates, dtype=float)
         if len(t) < self.min_fit_points:
@@ -88,15 +181,48 @@ class EURPredictor:
             )
         return np.asarray(popt, dtype=float)
 
-    def prior(self, day, rate):
-        """Scale the fixed type curve so it passes through one observed rate."""
-        b = float(self.prior_b)
-        di = dmin_per_day(self.prior_effective_annual)
-        qi = float(rate) * (1.0 + b * di * float(day)) ** (1.0 / b)
-        return np.array([qi, di, b], dtype=float)
+    def fit(self, days, rates):
+        """Modified-hyperbolic qi, di, b. Used when a play prior selects the legacy curve."""
+        return self.fit_modified_hyperbolic(days, rates)
 
-    def cumulative(self, qi, di, b, t_end=None, q_limit=None):
-        """Barrels (rate times days) from day 1 through ``t_end``.
+    def forecast_parameters(self, days, rates, prior, early_uptime=1.0, early_until=0.0):
+        """Return ``(p0, p1, p2, uptime, until, kind)`` and the method name.
+
+        ``kind`` 0 is modified Duong, so ``(p0, p1, p2)`` is ``(q1, a, m)``.
+        ``kind`` 1 is modified hyperbolic ``(qi, di, b)``. The first-month
+        uptime scale is applied only to the one-point curve.
+        """
+        t = np.asarray(days, dtype=float)
+        q = np.asarray(rates, dtype=float)
+        if len(t) < 1:
+            raise ValueError("need at least one positive rate")
+        if len(t) < self.min_fit_points:
+            b = float(prior["b_one"])
+            di = dmin_per_day(float(prior["de_one"]))
+            qi = float(q[0]) * (1.0 + b * di * float(t[0])) ** (1.0 / b)
+            return (qi, di, b, float(early_uptime), float(early_until), 1.0), "type_curve_prior"
+        if prior.get("multi") == "legacy":
+            qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
+            return (qi, di, b, 1.0, 0.0, 1.0), "modified_hyperbolic"
+        q1, a = _fit_a(t, q, prior["m"], prior["a_prior"], prior["k"])
+        return (q1, a, float(prior["m"]), 1.0, 0.0, 0.0), "modified_duong"
+
+    def curve(self, t, p0, p1, p2, early_uptime=1.0, early_until=0.0, kind=0.0):
+        """Forecast rate for one packed parameter row."""
+        if float(kind) >= 0.5:
+            q = np.asarray(self.rate(t, p0, p1, p2), dtype=float)
+            until = float(early_until)
+            uptime = float(early_uptime)
+            if until > 0.0 and uptime < 0.999:
+                t = np.asarray(t, dtype=float)
+                q = np.where(t <= until, q * uptime, q)
+            return q
+        return self.forecast_rate(
+            t, p0, p1, p2, early_uptime=early_uptime, early_until=early_until
+        )
+
+    def cumulative(self, p0, p1, p2, t_end=None, q_limit=None, early_uptime=1.0, early_until=0.0, kind=0.0):
+        """Barrels from day 1 through ``t_end``.
 
         ``q_limit`` keeps every day the rate is still at the limit. The day
         the rate is below the limit is excluded. Returns (volume, days, rate).
@@ -107,7 +233,10 @@ class EURPredictor:
         if last < 1:
             return 0.0, np.array([]), np.array([])
         t = np.arange(1, last + 1, dtype=float)
-        q = np.asarray(self.rate(t, qi, di, b), dtype=float)
+        q = np.asarray(
+            self.curve(t, p0, p1, p2, early_uptime=early_uptime, early_until=early_until, kind=kind),
+            dtype=float,
+        )
         if not np.all(np.isfinite(q)):
             raise ValueError("rate forecast is not finite")
         if q_limit is not None:
@@ -123,14 +252,29 @@ class EURPredictor:
             raise ValueError("cumulative is not finite")
         return total, t, q
 
-    def predict(self, df, early_days=45, rate_col="rate_bblpd"):
+    def predict(
+        self,
+        df,
+        early_days=45,
+        rate_col="rate_bblpd",
+        priors=None,
+        play=None,
+        early_uptime=1.0,
+        early_until=0.0,
+    ):
         """Forecast from ``days`` and ``rate_col`` inside ``early_days``.
 
+        ``priors`` is a dict with the play's m, a_prior, k, b_one, de_one, and
+        multi. ``play`` selects a shipped prior when ``priors`` is omitted.
+        The extra arguments are optional; existing callers can ignore them.
+
         Returns a dict. ``ok`` is false when there is no positive rate or the
-        fit fails. ``eur_volume`` is the integral of the rate (barrels when the
-        rate is bbl/d). ``eur_thousands`` is that integral divided by 1,000
-        (MBO for oil).
+        fit fails. ``eur_volume`` is the integral of the rate. ``eur_thousands``
+        is that integral divided by 1,000.
         """
+        prior = resolve_prior(priors, play)
+        uptime = float(early_uptime)
+        until = float(early_until)
         empty = {
             "ok": False,
             "method": "not_enough_data",
@@ -138,10 +282,15 @@ class EURPredictor:
             "qi": None,
             "di": None,
             "b": None,
+            "q1": None,
+            "a": None,
+            "m": None,
             "eur_volume": None,
             "eur_thousands": None,
             "n_points": 0,
             "economic_limit": self.economic_limit,
+            "early_uptime": uptime,
+            "early_until": until,
             "days": np.array([]),
             "rate": np.array([]),
         }
@@ -157,41 +306,130 @@ class EURPredictor:
         if len(t) == 0:
             empty["reason"] = "No positive rates in the fit window."
             return empty
-        if len(t) < self.min_fit_points:
-            qi, di, b = self.prior(t[0], q[0])
-            method = "type_curve_prior"
+        try:
+            packed, method = self.forecast_parameters(
+                t, q, prior, early_uptime=uptime, early_until=until
+            )
+            p0, p1, p2, uptime, until, kind = packed
+            volume, days, rate = self.cumulative(
+                p0, p1, p2,
+                q_limit=self.economic_limit,
+                early_uptime=uptime,
+                early_until=until,
+                kind=kind,
+            )
+        except Exception as exc:
+            empty["n_points"] = int(len(t))
+            empty["reason"] = f"Decline fit failed: {exc}"
+            return empty
+        if method == "type_curve_prior":
             reason = (
                 "One positive rate cannot identify qi, di, and b. "
-                f"This is a type curve, not a fit: b={self.prior_b:.1f} and a "
-                f"{self.prior_effective_annual:.0%} effective first-year decline, "
+                f"This is a type curve, not a fit: b={p2:.2f} and a "
+                f"{prior['de_one']:.0%} effective first-year decline, "
                 "scaled through the observed rate, then a "
                 f"{self.dmin_effective_annual:.0%} effective annual terminal decline."
             )
-        else:
-            try:
-                qi, di, b = self.fit(t, q)
-            except Exception as exc:
-                empty["n_points"] = int(len(t))
-                empty["reason"] = f"Decline fit failed: {exc}"
-                return empty
-            method = "modified_hyperbolic"
+            if until > 0.0 and uptime < 0.999:
+                reason += (
+                    f" The first {until:.0f} days are scaled by {uptime:.0%} "
+                    "because that month was not on production the whole time."
+                )
+            q1 = a = m = None
+        elif method == "modified_duong":
             reason = (
-                f"Modified hyperbolic fit. b is limited to {self.b_max:.1f}. "
-                f"The curve switches to exponential at a {self.dmin_effective_annual:.0%} "
-                "effective annual decline and stops at the economic limit."
+                "Modified Duong fit. m comes from the play prior. a is fit on this "
+                f"window and shrunk toward {prior['a_prior']:.2f}. The curve switches "
+                f"to exponential at a {self.dmin_effective_annual:.0%} effective annual "
+                "decline and stops at the economic limit. qi, di, and b here are "
+                "Duong q1, a, and m."
             )
-        volume, days, rate = self.cumulative(qi, di, b, q_limit=self.economic_limit)
+            q1, a, m = p0, p1, p2
+        else:
+            reason = (
+                "Modified hyperbolic fit. b is limited to "
+                f"{self.b_max:.1f}. The curve switches to exponential at a "
+                f"{self.dmin_effective_annual:.0%} effective annual decline "
+                "and stops at the economic limit."
+            )
+            q1 = a = m = None
         return {
             "ok": True,
             "method": method,
             "reason": reason,
-            "qi": float(qi),
-            "di": float(di),
-            "b": float(b),
+            "qi": float(p0),
+            "di": float(p1),
+            "b": float(p2),
+            "q1": None if q1 is None else float(q1),
+            "a": None if a is None else float(a),
+            "m": None if m is None else float(m),
+            "kind": float(kind),
             "eur_volume": float(volume),
             "eur_thousands": float(volume) / 1000.0,
             "n_points": int(len(t)),
             "economic_limit": self.economic_limit,
+            "early_uptime": uptime,
+            "early_until": until,
             "days": days,
             "rate": rate,
         }
+
+
+def resolve_prior(priors, play):
+    """Explicit prior, otherwise the shipped prior for ``play``, otherwise the default."""
+    if priors is not None:
+        return _complete_prior(priors)
+    if play:
+        table = _shipped_priors()
+        if play in table:
+            return _complete_prior(table[play])
+    return dict(DEFAULT_PRIOR)
+
+
+def _complete_prior(prior):
+    merged = dict(DEFAULT_PRIOR)
+    merged.update(prior)
+    return merged
+
+
+def _shipped_priors():
+    """Full-sample priors written next to this module. Missing file means the default.
+
+    The scoreboard does not read this file. It passes a prior fit on the other wells.
+    """
+    path = Path(__file__).resolve().parent / "play_priors.json"
+    if not path.exists():
+        return {}
+    try:
+        loaded = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _scale_q1(day, rate, a, m):
+    factor = float(
+        np.power(day, -m) * np.exp((a / (1.0 - m)) * (np.power(day, 1.0 - m) - 1.0))
+    )
+    if not np.isfinite(factor) or factor <= 0:
+        raise ValueError("Duong scale factor is not usable")
+    return float(rate) / factor
+
+
+def _fit_a(t, q, m, a_prior, k):
+    """Least-squares a and q1 at fixed m, then shrink a toward ``a_prior``."""
+    x = (np.power(t, 1.0 - m) - 1.0) / (1.0 - m)
+    y = np.log(q) + m * np.log(t)
+    design = np.column_stack([np.ones(len(t)), x])
+    coef, _, _, _ = np.linalg.lstsq(design, y, rcond=None)
+    a_ols = float(coef[1])
+    if not np.isfinite(a_ols):
+        a_ols = float(a_prior)
+    n = float(len(t))
+    a = (n * a_ols + float(k) * float(a_prior)) / (n + float(k))
+    a = float(np.clip(a, A_MIN, A_MAX))
+    log_q1 = float(np.mean(y - a * x))
+    q1 = float(np.exp(log_q1))
+    if not np.isfinite(q1) or q1 <= 0:
+        raise ValueError("Duong q1 is not usable")
+    return q1, a
