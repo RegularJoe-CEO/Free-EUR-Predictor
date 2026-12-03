@@ -1,9 +1,9 @@
-"""Modified-Duong EUR, with one Bone Spring exception.
+"""Modified-Duong EUR, with two Bone Spring exceptions.
 
 A 90-day Bone Spring fit blends the modified hyperbolic with a modified Duong
 curve. The Duong share, m, and the shrinkage target are a play prior chosen
-on other wells. Every other play, and the other Bone Spring windows, are
-unchanged.
+on other wells. A 180-day Bone Spring fit can be modified Duong on its own
+prior, chosen on that window alone. The 60-day window stays hyperbolic.
 
 Early-life rate is the Duong transient
 
@@ -216,6 +216,12 @@ class EURPredictor:
             return (
                 qi, di, b, 1.0, 0.0, 2.0, q1, a, float(blend["m"]), weight
             ), "blended"
+        window_duong = _window_duong(prior, t, early_days)
+        if window_duong is not None:
+            q1, a = _fit_a(
+                t, q, window_duong["m"], window_duong["a_prior"], window_duong["k"]
+            )
+            return (q1, a, float(window_duong["m"]), 1.0, 0.0, 0.0), "modified_duong"
         if prior.get("multi") == "legacy":
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
             return (qi, di, b, 1.0, 0.0, 1.0), "modified_hyperbolic"
@@ -409,9 +415,13 @@ class EURPredictor:
                 )
             q1 = a = m = None
         elif method == "modified_duong":
+            shrink_target = float(prior["a_prior"])
+            window_duong = _window_duong(prior, t, early_days)
+            if window_duong is not None:
+                shrink_target = float(window_duong["a_prior"])
             reason = (
                 "Modified Duong fit. m comes from the play prior. a is fit on this "
-                f"window and shrunk toward {prior['a_prior']:.2f}. The curve switches "
+                f"window and shrunk toward {shrink_target:.2f}. The curve switches "
                 f"to exponential at a {self.dmin_effective_annual:.0%} effective annual "
                 "decline and stops at the economic limit. qi, di, and b here are "
                 "Duong q1, a, and m."
@@ -505,6 +515,20 @@ def fit_window_name(days, early_days=None):
     if span <= 120.0:
         return "90d"
     return "180d"
+
+
+def _window_duong(prior, days, early_days):
+    """Modified Duong for a 180-day fit, or None when this window uses the play curve."""
+    spec = prior.get("duong_180")
+    if not isinstance(spec, dict):
+        return None
+    if fit_window_name(days, early_days) != "180d":
+        return None
+    return {
+        "m": float(spec["m"]),
+        "a_prior": float(spec["a_prior"]),
+        "k": float(spec["k"]),
+    }
 
 
 def _window_blend(prior, days, early_days):

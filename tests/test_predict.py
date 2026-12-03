@@ -117,7 +117,7 @@ def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
     pure_h = predictor.rate(np.array([30.0, 400.0]), result["qi"], result["di"], result["b"])
     pure_d = predictor.forecast_rate(np.array([30.0, 400.0]), result["q1"], result["a"], result["m"])
     np.testing.assert_allclose(blended, 0.25 * pure_h + 0.75 * pure_d)
-    # 60-day and 180-day Bone Spring windows stay on the hyperbolic.
+    # 60 days stays on the hyperbolic. 180 days uses that window's Duong prior.
     short = predictor.predict(
         pd.DataFrame({"days": days[:2], "rate_bblpd": rate[:2]}),
         early_days=60,
@@ -125,13 +125,48 @@ def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
     )
     assert short["method"] == "modified_hyperbolic"
     assert short["blend_weight"] is None
+    long_days = np.array([15.0, 45.0, 75.0, 165.0])
+    long_rate = np.array([1200.0, 800.0, 500.0, 300.0])
     long = predictor.predict(
-        pd.DataFrame({"days": np.array([15.0, 45.0, 75.0, 165.0]), "rate_bblpd": [1200, 800, 500, 300]}),
+        pd.DataFrame({"days": long_days, "rate_bblpd": long_rate}),
         early_days=180,
         play="bone_spring",
     )
-    assert long["method"] == "modified_hyperbolic"
+    assert long["method"] == "modified_duong"
     assert long["blend_weight"] is None
+    assert long["qi"] == pytest.approx(long["q1"])
+    assert long["b"] == pytest.approx(long["m"])
+    # An explicit 180-day prior does not leak into the 60-day or 90-day fit.
+    switched = {
+        "multi": "legacy",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "duong_180": {"m": 1.25, "a_prior": 4.0, "k": 8.0},
+        "blend_90": {"weight": 0.75, "m": 1.45, "a_prior": 8.0, "k": 8.0},
+    }
+    held = predictor.predict(
+        pd.DataFrame({"days": long_days, "rate_bblpd": long_rate}),
+        early_days=180,
+        priors=switched,
+    )
+    assert held["method"] == "modified_duong"
+    assert held["m"] == pytest.approx(1.25)
+    still_hyperbolic = predictor.predict(
+        pd.DataFrame({"days": days[:2], "rate_bblpd": rate[:2]}),
+        early_days=60,
+        priors=switched,
+    )
+    assert still_hyperbolic["method"] == "modified_hyperbolic"
+    still_blend = predictor.predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate}),
+        early_days=90,
+        priors=switched,
+    )
+    assert still_blend["method"] == "blended"
+    assert still_blend["m"] == pytest.approx(1.45)
 
 
 def test_short_window_uses_the_prior_m_and_stays_finite():

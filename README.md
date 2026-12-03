@@ -2,7 +2,7 @@
 
 EUR from the first 30 to 180 days of production. The web app and `run_eur.py` call the same model, `EURPredictor` in `src/eur_predictor.py`.
 
-With two or more rates the decline is modified Duong. m comes from a play prior, and a is fit on the window and shrunk toward that prior. The curve switches to exponential at a 6% effective annual terminal decline and stops at 50 bbl/d or 30 years. EUR is the integral of that rate. For oil, that integral is barrels, and MBO is barrels / 1,000. Bone Spring stays on the modified hyperbolic at 60 and 180 days. At 90 days it is a fixed blend: 0.75 modified Duong (m = 1.45, a shrunk toward 8) and 0.25 modified hyperbolic. A full Duong switch on that play, and a blend at 60 or 180 days, raised another held-out horizon by more than 2 points.
+With two or more rates the decline is modified Duong. m comes from a play prior, and a is fit on the window and shrunk toward that prior. The curve switches to exponential at a 6% effective annual terminal decline and stops at 50 bbl/d or 30 years. EUR is the integral of that rate. For oil, that integral is barrels, and MBO is barrels / 1,000. Bone Spring stays on the modified hyperbolic at 60 days. At 90 days it is a fixed blend: 0.75 modified Duong (m = 1.45, a shrunk toward 8) and 0.25 modified hyperbolic. At 180 days it is modified Duong. The prior is chosen on that window alone, on the other wells of each fold. The prior shipped for the app, fit on every Bone Spring well, is m = 1.25 with a shrunk toward 4 at strength 8. One of the five scoreboard folds keeps the hyperbolic.
 
 One rate cannot identify the decline. The app then scales a type curve through that rate and says it is a prior, not a fit. On a partial first month, that month of the forecast is scaled by days on production. In the model result, `qi`, `di`, and `b` are Duong `q1`, `a`, and `m` when the fit is Duong. On the 90-day Bone Spring blend they stay the hyperbolic qi, di, and b, and `q1`, `a`, `m`, and `blend_weight` carry the Duong side. The app labels them that way.
 
@@ -13,11 +13,11 @@ Held-out median absolute percent error on 36-month cumulative oil is in [BACKTES
 | Play | 30-day fit | 60-day fit | 90-day fit | 180-day fit |
 | --- | --- | --- | --- | --- |
 | Wolfcamp | 58.4% | 31.8% | 25.2% | 14.8% |
-| Bone Spring | 55.8% | 63.6% | 35.4% | 29.1% |
+| Bone Spring | 55.8% | 63.6% | 35.4% | 18.7% |
 | Middle Bakken | 53.2% | 34.4% | 24.6% | 20.4% |
 | Three Forks | 47.7% | 33.1% | 38.1% | 17.2% |
 
-At 180 days the app is ahead of Duong on Wolfcamp (14.8% vs 25.6%), Middle Bakken (20.4% vs 34.8%), and Three Forks (17.2% vs 31.9%). Bone Spring stays at 29.1%, and Duong is 25.1% there. At 90 days the app is ahead of Duong on Wolfcamp (25.2% vs 51.6%), Bone Spring (35.4% vs 51.9%), and Middle Bakken (24.6% vs 47.8%). Three Forks is 38.1% vs Duong 38.8%. Duong is not scored at 30 or 60 days.
+At 180 days the app is ahead of Duong on Wolfcamp (14.8% vs 25.6%), Bone Spring (18.7% vs 25.1%), Middle Bakken (20.4% vs 34.8%), and Three Forks (17.2% vs 31.9%). At 90 days the app is ahead of Duong on Wolfcamp (25.2% vs 51.6%), Bone Spring (35.4% vs 51.9%), and Middle Bakken (24.6% vs 47.8%). Three Forks is 38.1% vs Duong 38.8%. Duong is not scored at 30 or 60 days.
 
 ## Error band
 
