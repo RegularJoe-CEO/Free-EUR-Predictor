@@ -298,6 +298,91 @@ def test_requested_window_picks_the_scale_when_a_month_is_shut_in():
     assert asked["method"] == "modified_duong"
 
 
+def test_thirty_day_anchor_moves_the_rate_toward_the_play_median():
+    from src.eur_predictor import ANCHOR_CAP, anchor_scale
+
+    anchor = {"q_med": 400.0, "s": 1.5, "w": 0.5}
+    frame = pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0]})
+    bare = {"b_one": 1.2, "de_one": 0.70, "multi": "legacy", "m": 1.35, "a_prior": 4.0, "k": 8.0}
+    anchored_prior = dict(bare)
+    anchored_prior["one_anchor"] = anchor
+    predictor = EURPredictor()
+    plain = predictor.predict(frame, early_days=30, priors=bare)
+    anchored = predictor.predict(frame, early_days=30, priors=anchored_prior)
+    assert plain["method"] == "type_curve_prior"
+    assert anchored["rate_scale"] == pytest.approx(1.5)
+    assert anchored["eur_volume"] > plain["eur_volume"]
+    # At the median rate the weight drops out and the level s remains.
+    q_at_point = float(predictor.arps_hyperbolic(15.0, anchored["qi"], anchored["di"], anchored["b"]))
+    assert q_at_point == pytest.approx(400.0 * 1.5)
+    low = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [100.0]}),
+        early_days=30,
+        priors=anchored_prior,
+    )
+    assert low["rate_scale"] == pytest.approx(1.5 * (400.0 / 100.0) ** 0.5)
+    high = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [1600.0]}),
+        early_days=30,
+        priors=anchored_prior,
+    )
+    assert high["rate_scale"] == pytest.approx(1.5 * (400.0 / 1600.0) ** 0.5)
+    assert high["rate_scale"] < 1.5 < low["rate_scale"]
+    # A 60-day one-rate Duong profile does not take the 30-day anchor.
+    long_prior = dict(anchored_prior)
+    long_prior["one_duong"] = {"a": 1.6, "m": 1.12}
+    long = predictor.predict(frame, early_days=60, priors=long_prior)
+    assert long["m"] == pytest.approx(1.12)
+    assert long["rate_scale"] == pytest.approx(1.0)
+    q_long = float(predictor.duong_rate(15.0, long["q1"], long["a"], long["m"]))
+    assert q_long == pytest.approx(400.0)
+    # Two rates stay on the multi-point fit. The anchor is one month only.
+    two = predictor.predict(
+        pd.DataFrame({"days": [15.0, 45.0], "rate_bblpd": [400.0, 280.0]}),
+        early_days=90,
+        priors=anchored_prior,
+    )
+    assert two["method"] == "modified_hyperbolic"
+    assert two["rate_scale"] == pytest.approx(1.0)
+    assert anchor_scale(1.0, {"q_med": 800.0, "s": 2.4, "w": 0.8}) == pytest.approx(ANCHOR_CAP)
+
+
+def test_one_anchor_search_stays_at_one_when_the_type_curve_matches():
+    from backtest.priors import choose_one_anchor
+    from src.eur_predictor import dmin_per_day
+
+    prior = {"b_one": 1.2, "de_one": 0.70, "multi": "legacy", "m": 1.35, "a_prior": 4.0, "k": 8.0}
+    predictor = EURPredictor()
+    cases = []
+    for rate in (100.0, 200.0, 400.0, 800.0, 1600.0):
+        b = 1.2
+        di = dmin_per_day(0.70)
+        qi = rate * (1.0 + b * di * 15.0) ** (1.0 / b)
+        grid = np.arange(1, predictor.forecast_days + 1, dtype=float)
+        daily = np.asarray(predictor.rate(grid, qi, di, b), dtype=float)
+        horizons = {"12m": 365.0, "24m": 730.0, "36m": 1095.0}
+        actual = {
+            name: float(np.trapezoid(daily[: int(day)], grid[: int(day)]))
+            for name, day in horizons.items()
+        }
+        above = np.flatnonzero(daily >= 50.0)
+        last = int(above[-1]) + 1
+        actual["eur"] = float(np.trapezoid(daily[:last], grid[:last]))
+        cases.append({
+            "window": "30d",
+            "t": np.array([15.0]),
+            "q": np.array([rate]),
+            "early_uptime": 1.0,
+            "early_until": 0.0,
+            "hday": horizons,
+            "actual": actual,
+        })
+    spec = choose_one_anchor(cases, prior, s_grid=(1.0, 1.5), w_grid=(0.0, 0.5))
+    assert spec["s"] == pytest.approx(1.0)
+    assert spec["w"] == pytest.approx(0.0)
+    assert spec["q_med"] == pytest.approx(400.0)
+
+
 def test_one_positive_rate_stays_unscaled_while_the_tail_is_chosen():
     from backtest.priors import _candidate_scale
 

@@ -19,10 +19,14 @@ play-and-window scale from the prior. One rate is not scaled.
 
 One positive rate cannot identify q1, a, and m. On a window of 60 days or
 longer, that case scales the play's modified Duong profile through the
-observed rate. A shorter window scales the hyperbolic one-point prior. When the first calendar month has a days-on
-count shorter than the month, the forecast rate during that month is multiplied
-by days-on / calendar days. Later months stay at full uptime. The fit itself
-still uses the producing-day rate.
+observed rate. A shorter window scales the hyperbolic one-point prior. On that
+shorter window the observed rate is first multiplied by a play scale
+``s * (q_median / q) ** w``, so a partial or cleanup month is not taken as the
+well's rate and a flush month is not taken as one either. ``s``, ``w``, and
+the median come from other wells. The factor is capped. When the first
+calendar month has a days-on count shorter than the month, the forecast rate
+during that month is multiplied by days-on / calendar days. Later months stay
+at full uptime. The fit itself still uses the producing-day rate.
 
 EUR is the integral of the forecast rate. For oil that integral is barrels,
 and MBO is barrels / 1,000.
@@ -55,6 +59,12 @@ B_ONE_GRID = (0.8, 1.0, 1.2, 1.5)
 DE_ONE_GRID = (0.55, 0.70, 0.80, 0.90)
 A_MIN = 0.15
 A_MAX = 12.0
+# 30-day one-rate anchor. Held-out scoring picks one (s, w) per play from
+# these grids. The factor s * (q_median / q) ** w is clipped to this cap so a
+# few barrels in the first month cannot be multiplied without limit.
+ANCHOR_S_GRID = (0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.60, 1.80, 2.00, 2.40)
+ANCHOR_W_GRID = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8)
+ANCHOR_CAP = 20.0
 
 # Used when the caller does not pass a play or a prior. The scoreboard does
 # not use this for its published rows; those rows use a prior fit on the
@@ -219,6 +229,11 @@ class EURPredictor:
             b = float(prior["b_one"])
             di = dmin_per_day(float(prior["de_one"]))
             qi = float(q[0]) * (1.0 + b * di * float(t[0])) ** (1.0 / b)
+            # 60 days and longer has already taken the Duong branch above.
+            # A shorter one-rate window is the 30-day type curve. Move the
+            # rate toward the play median before anchoring the hyperbola.
+            if early_days is not None and float(early_days) < 60.0:
+                qi *= anchor_scale(float(q[0]), prior.get("one_anchor"))
             return _pack(qi, di, b, early_uptime, early_until, 1.0), "type_curve_prior"
         scale, after = _tail_for(prior, t, early_days)
         blend = _window_blend(prior, t, early_days)
@@ -424,6 +439,7 @@ class EURPredictor:
             empty["n_points"] = int(len(t))
             empty["reason"] = f"Decline fit failed: {exc}"
             return empty
+        rate_scale = 1.0
         if method == "type_curve_prior":
             if kind < 0.5:
                 reason = (
@@ -443,6 +459,13 @@ class EURPredictor:
                     f"{self.dmin_effective_annual:.0%} effective annual terminal decline."
                 )
                 q1 = a = m = None
+            if early_days is not None and float(early_days) < 60.0 and len(q) < self.min_fit_points:
+                rate_scale = anchor_scale(float(q[0]), prior.get("one_anchor"))
+            if abs(rate_scale - 1.0) > 1e-6:
+                reason += (
+                    f" The observed rate is multiplied by {rate_scale:.2f} before that scaling, "
+                    "which moves it toward the median first-month rate of the other wells in the play."
+                )
             if until > 0.0 and uptime < 0.999:
                 reason += (
                     f" The first {until:.0f} days are scaled by {uptime:.0%} "
@@ -498,6 +521,7 @@ class EURPredictor:
             "kind": float(kind),
             "blend_weight": None if kind < 1.5 else float(blend_weight),
             "tail_scale": float(tail_scale),
+            "rate_scale": float(rate_scale),
             "eur_volume": float(volume),
             "eur_thousands": float(volume) / 1000.0,
             "n_points": int(len(t)),
@@ -640,6 +664,39 @@ def _window_blend(prior, days, early_days):
         "k": float(spec["k"]),
         "weight": float(min(weight, 1.0)),
     }
+
+
+def anchor_scale(rate, spec, cap=ANCHOR_CAP):
+    """Factor applied to a 30-day one-rate observation.
+
+    ``s * (q_median / rate) ** w``. At the play median rate the factor is ``s``.
+    A lower rate is pulled up and a higher rate is pulled down when ``w`` is
+    positive. Missing spec, or a spec that does not move the rate, returns 1.
+    """
+    if not isinstance(spec, dict):
+        return 1.0
+    try:
+        q_med = float(spec["q_med"])
+        level = float(spec["s"])
+        weight = float(spec["w"])
+        rate = float(rate)
+    except (KeyError, TypeError, ValueError):
+        return 1.0
+    if (
+        rate <= 0.0
+        or q_med <= 0.0
+        or not np.isfinite(level)
+        or level <= 0.0
+        or not np.isfinite(weight)
+    ):
+        return 1.0
+    scale = level * (q_med / rate) ** weight
+    if not np.isfinite(scale) or scale <= 0.0:
+        return 1.0
+    limit = float(cap)
+    if limit <= 0.0:
+        return float(scale)
+    return float(min(max(scale, 1.0 / limit), limit))
 
 
 def _scale_q1(day, rate, a, m):

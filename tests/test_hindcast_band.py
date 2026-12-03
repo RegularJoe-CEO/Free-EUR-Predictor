@@ -43,9 +43,17 @@ def test_p50_is_the_bias_corrected_median():
 
 
 def test_wide_tail_is_capped_at_five_times_p50():
+    from dataclasses import replace
+
     row = error_row("wolfcamp", 30, "eur")
-    assert row.p10_pct <= -100
-    band = volume_band(800, row)
+    # The 30-day anchor lifted this row off the -100% P10 it had before.
+    # The cap is still what the page uses when a signed error is unbounded.
+    assert row.p10_pct > -100
+    live = volume_band(800, row)
+    assert live.p10_capped is False
+    assert live.p90 <= live.p50 <= live.p10
+    unbounded = replace(row, p10_pct=-100.0)
+    band = volume_band(800, unbounded)
     assert band.p10_capped
     assert band.p10 == pytest.approx(5 * band.p50)
     assert band.p90 <= band.p50 <= band.p10
