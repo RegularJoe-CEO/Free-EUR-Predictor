@@ -312,7 +312,8 @@ def test_thirty_day_request_keeps_its_curve_when_the_sixty_day_blend_is_set():
     assert two["method"] == "modified_duong"
 
 
-def test_one_rate_sixty_day_blend_reports_the_anchor_share():
+@pytest.mark.parametrize("one_duong", [{"a": 1.6, "m": 1.12}, None, "absent"])
+def test_one_rate_sixty_day_blend_reports_the_anchor_share(one_duong):
     prior = {
         "multi": "legacy",
         "m": 1.35,
@@ -323,8 +324,9 @@ def test_one_rate_sixty_day_blend_reports_the_anchor_share():
         "hyperbolic_60": True,
         "blend_60": {"weight": 0.35},
         "one_anchor": {"q_med": 200.0, "s": 1.2, "w": 0.0},
-        "one_duong": {"a": 1.6, "m": 1.12},
     }
+    if one_duong != "absent":
+        prior["one_duong"] = one_duong
     predictor = EURPredictor()
     bare = dict(prior)
     bare["blend_60"] = {"weight": 0.0}
@@ -341,11 +343,16 @@ def test_one_rate_sixty_day_blend_reports_the_anchor_share():
         [15.0], [80.0], bare, early_uptime=0.4, early_until=30.0, early_days=30.0
     )
     expected = 0.35 * predictor.curve(grid, *anchor) + 0.65 * predictor.curve(grid, *profile)
-    got = predictor.curve(
-        grid, *predictor.forecast_parameters(
-            [15.0], [80.0], prior, early_uptime=0.4, early_until=30.0, early_days=60.0
-        )[0]
+    packed, _method = predictor.forecast_parameters(
+        [15.0], [80.0], prior, early_uptime=0.4, early_until=30.0, early_days=60.0
     )
+    # Kind 6 is the Duong profile. Kind 5 is the unanchored hyperbola.
+    # Both store the anchor in the first three numbers and the anchor share as the weight.
+    assert packed[5] == pytest.approx(6.0 if isinstance(one_duong, dict) else 5.0)
+    np.testing.assert_allclose(packed[:3], anchor[:3])
+    np.testing.assert_allclose(packed[6:9], profile[:3])
+    assert packed[9] == pytest.approx(0.35)
+    got = predictor.curve(grid, *packed)
     np.testing.assert_allclose(got, expected)
     unscaled_anchor, _method = predictor.forecast_parameters(
         [15.0], [80.0], bare, early_days=30.0
