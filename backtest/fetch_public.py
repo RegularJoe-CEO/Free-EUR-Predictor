@@ -1,4 +1,4 @@
-"""Rebuild the cached well list from Texas RRC public files.
+"""Rebuild the cached well list from public RRC and NDIC files.
 
 Downloads, both free and unauthenticated:
 
@@ -16,6 +16,12 @@ Nothing is allocated across wells.
 The zip and the permit file are cached under $BACKTEST_RAW (default
 /tmp/rrc) and are not committed. The filtered CSVs are written to
 backtest/data/.
+
+North Dakota is the free NDIC monthly workbook (one xlsx per month).
+``python -m backtest.fetch_public`` rebuilds both caches.
+``python -m backtest.fetch_public --only ndic`` rebuilds the Bakken
+files and leaves the Texas CSVs in place. Workbooks land in
+``$BACKTEST_RAW/ndic``.
 """
 
 import calendar
@@ -560,7 +566,7 @@ def write_cache(wells, source):
     print(f"wrote {wells_path} ({len(well_rows)} wells) and {prod_path} ({len(prod_rows)} rows)", flush=True)
 
 
-def main():
+def rebuild_rrc():
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     pdq_path = RAW_DIR / "PDQ_DSV.zip"
     permits_path = RAW_DIR / "daf318"
@@ -615,6 +621,29 @@ def main():
         },
     }
     write_cache(sample, source)
+
+
+def rebuild_ndic():
+    from backtest.ndic import rebuild_ndic_cache
+
+    rebuild_ndic_cache(RAW_DIR / "ndic", DATA_DIR)
+
+
+def main(argv=None):
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Rebuild the backtest cache from public RRC and NDIC files.")
+    parser.add_argument(
+        "--only",
+        choices=("all", "rrc", "ndic"),
+        default="all",
+        help="all rebuilds Texas and Bakken; ndic leaves the Texas CSVs in place",
+    )
+    args = parser.parse_args(argv)
+    if args.only in ("all", "rrc"):
+        rebuild_rrc()
+    if args.only in ("all", "ndic"):
+        rebuild_ndic()
 
 
 if __name__ == "__main__":

@@ -39,5 +39,1155 @@
   "wells_csv": "backtest/data/wells.csv",
   "production_csv": "backtest/data/production.csv",
   "n_wells": 112,
-  "n_production_rows": 15373
+  "n_production_rows": 15373,
+  "ndic": {
+    "built_at": "2026-12-03T15:54:34Z",
+    "index_url": "https://www.dmr.nd.gov/oilgas/mprindex.asp",
+    "workbook_url_template": "https://www.dmr.nd.gov/oilgas/mpr/{name}",
+    "first_workbook": "2015_05.xlsx",
+    "last_workbook": "2026_09.xlsx",
+    "n_workbooks": 137,
+    "workbook_bytes": 375872729,
+    "workbooks": [
+      {
+        "file": "2015_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2015_05.xlsx",
+        "ym": "201505",
+        "bytes": 2103249,
+        "sha256": "035c8fe78c8cc838f3d28cbc689b2e64dbab8541ad4d61af9234931c9350e206"
+      },
+      {
+        "file": "2015_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2015_06.xlsx",
+        "ym": "201506",
+        "bytes": 2126557,
+        "sha256": "98cc07f6c293e9f3cf7e7e42918a7a42be6f97da6bc867ead0f3b94bd53c9c96"
+      },
+      {
+        "file": "2015_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2015_07.xlsx",
+        "ym": "201507",
+        "bytes": 2144872,
+        "sha256": "bbdc942512ef5fd409524164da082824b5a9d73d02d2defbe8e3a52669eb52f6"
+      },
+      {
+        "file": "2015_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2015_08.xlsx",
+        "ym": "201508",
+        "bytes": 2161881,
+        "sha256": "d21a855ae9c99e0ac9563c9b801f26d9075ebeb3b0cbfaf550ea2ae44056b2fa"
+      },
+      {
+        "file": "2015_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2015_09.xlsx",
+        "ym": "201509",
+        "bytes": 2175747,
+        "sha256": "a8affa1dd9522ab4db9d8b4a5c70fcf4a8f4df39f9c6403566d7c1958c3f14fc"
+      },
+      {
+        "file": "2015_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2015_10.xlsx",
+        "ym": "201510",
+        "bytes": 2186060,
+        "sha256": "1e5fea94f486841ad9acd3d7268b26ca994a2454a3f73b4e6682c7de0b149dbe"
+      },
+      {
+        "file": "2015_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2015_11.xlsx",
+        "ym": "201511",
+        "bytes": 2187586,
+        "sha256": "40724bfe23f806b6ff6eb4e39e54e1b2a7c0fc64574eb9a30eb2b3cbe58a67ea"
+      },
+      {
+        "file": "2015_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2015_12.xlsx",
+        "ym": "201512",
+        "bytes": 2195513,
+        "sha256": "156b86244fe016ec22ee25848e3b653d38239400f22f0d2c76c0813c4f430a57"
+      },
+      {
+        "file": "2016_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_01.xlsx",
+        "ym": "201601",
+        "bytes": 2202180,
+        "sha256": "3007295933e1f3de04e4407690eb26bf7a4feaa8541283aa3415873eb629d3dc"
+      },
+      {
+        "file": "2016_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_02.xlsx",
+        "ym": "201602",
+        "bytes": 2208009,
+        "sha256": "11831724060053e6559e8a0586d1fdd8ce7301223c74d5a5f95aa2d9fd1d199c"
+      },
+      {
+        "file": "2016_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_03.xlsx",
+        "ym": "201603",
+        "bytes": 2213594,
+        "sha256": "f4442b515463ab280140c23f59135da1e146567c50590c7ed67e8d0642460442"
+      },
+      {
+        "file": "2016_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_04.xlsx",
+        "ym": "201604",
+        "bytes": 2215590,
+        "sha256": "919722efc55bc610d2e90f94d1abd2841a26c148c9ee38c8cb95f9c61eaf7839"
+      },
+      {
+        "file": "2016_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_05.xlsx",
+        "ym": "201605",
+        "bytes": 2225887,
+        "sha256": "1bcd37d70d4e96895867391ceb30cf27b995349818b540a3dbbe22b6a13e7d9d"
+      },
+      {
+        "file": "2016_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_06.xlsx",
+        "ym": "201606",
+        "bytes": 2227089,
+        "sha256": "50d1086364b4d0e4ebbd876dfb73f19260658d6376c4e6fdfb1210c781cbb33c"
+      },
+      {
+        "file": "2016_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_07.xlsx",
+        "ym": "201607",
+        "bytes": 2234286,
+        "sha256": "6d8387f3caa672a2edd2e6d9285e5804d4444306bb99e658367464ef35536dc6"
+      },
+      {
+        "file": "2016_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_08.xlsx",
+        "ym": "201608",
+        "bytes": 2242272,
+        "sha256": "878d06ddba9874b5fa99f1793cf25e588e8ebd03c85325c7671f0fd2900ae304"
+      },
+      {
+        "file": "2016_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_09.xlsx",
+        "ym": "201609",
+        "bytes": 2251256,
+        "sha256": "991c7b5a3816dc4bae0da7ea357c6ab1bd0da8d5e97e774c8eb34a628f54fdb2"
+      },
+      {
+        "file": "2016_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_10.xlsx",
+        "ym": "201610",
+        "bytes": 2260785,
+        "sha256": "962fb7f276de296eac3d0f65b6a75c302c934334b5e834b235b32f3135d7f96e"
+      },
+      {
+        "file": "2016_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_11.xlsx",
+        "ym": "201611",
+        "bytes": 2262475,
+        "sha256": "0c3c0612d0920f67be68ebf2c1a069ae784bc8db91e152352550f3edb3077060"
+      },
+      {
+        "file": "2016_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2016_12.xlsx",
+        "ym": "201612",
+        "bytes": 2278474,
+        "sha256": "8f30c390f8475e18b454e266dc86b17148f64aee3ff907849a681a49e00924ab"
+      },
+      {
+        "file": "2017_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_01.xlsx",
+        "ym": "201701",
+        "bytes": 2280110,
+        "sha256": "f9836020edb60c01b7927c3a95be5db09101a0e1a458428b88e3bb0201a99dcf"
+      },
+      {
+        "file": "2017_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_02.xlsx",
+        "ym": "201702",
+        "bytes": 2289680,
+        "sha256": "bae3fc25987881d79833ca6c78aea59da05722ac46a02106500ca9b772e8eea4"
+      },
+      {
+        "file": "2017_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_03.xlsx",
+        "ym": "201703",
+        "bytes": 2303061,
+        "sha256": "68602eab483794d51671cc9bac6e34d686e27e8ee7a6f831347b2616acf15993"
+      },
+      {
+        "file": "2017_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_04.xlsx",
+        "ym": "201704",
+        "bytes": 2309037,
+        "sha256": "372ed34e27d6cee45b646687e848f7c3e6cacd81a9b367feea3aa1379aa19f44"
+      },
+      {
+        "file": "2017_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_05.xlsx",
+        "ym": "201705",
+        "bytes": 2324975,
+        "sha256": "50325a0a6aac86452600c5bd36bd20cd835c7af60eb2bf89cc06e79594c2105a"
+      },
+      {
+        "file": "2017_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_06.xlsx",
+        "ym": "201706",
+        "bytes": 2333165,
+        "sha256": "1ec0a7cb80f43894c025601da6e730f108b55920211a52fa882ca39b6cdc1fb8"
+      },
+      {
+        "file": "2017_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_07.xlsx",
+        "ym": "201707",
+        "bytes": 2348788,
+        "sha256": "6f221e998eddfe4de858297930772ecd82a28927ecd5e8a1b3694d2936f8de00"
+      },
+      {
+        "file": "2017_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_08.xlsx",
+        "ym": "201708",
+        "bytes": 2444182,
+        "sha256": "eb18439b8091b45b5c35ccd55ce988ca66ee3f11d38c268792c80652dca16676"
+      },
+      {
+        "file": "2017_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_09.xlsx",
+        "ym": "201709",
+        "bytes": 2457522,
+        "sha256": "26137389c0cb9304cd0d13f0862d4a35a0c46d4d4e628b893c2af86f1f4ed3b4"
+      },
+      {
+        "file": "2017_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_10.xlsx",
+        "ym": "201710",
+        "bytes": 2480529,
+        "sha256": "22652927bdb90e06fb5f3d3615e751c2a34f7f367e950364fd102149ef6a3a73"
+      },
+      {
+        "file": "2017_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_11.xlsx",
+        "ym": "201711",
+        "bytes": 2486307,
+        "sha256": "b8e5814bbab85e60fe03b8003b249ec6721735b1d1426f66ad3d4de3550ad525"
+      },
+      {
+        "file": "2017_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2017_12.xlsx",
+        "ym": "201712",
+        "bytes": 2502632,
+        "sha256": "4d9d2b593ac5a5b8e00777fa3849ecee6a81d373e8867e9301ac00bec953bf30"
+      },
+      {
+        "file": "2018_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_01.xlsx",
+        "ym": "201801",
+        "bytes": 2508242,
+        "sha256": "676d48498fc5c0c94760005befa84948e70df9e9313ad15c48849d4462521eed"
+      },
+      {
+        "file": "2018_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_02.xlsx",
+        "ym": "201802",
+        "bytes": 2513506,
+        "sha256": "de226794f01ef8fe72fac2364d007f5cb7513dbb6bdc2db8731a0e4d1f53da1b"
+      },
+      {
+        "file": "2018_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_03.xlsx",
+        "ym": "201803",
+        "bytes": 2526350,
+        "sha256": "ffce139431be7423e94cc98a35441b2e8b92815c385ffddc93d560d64ead1a8a"
+      },
+      {
+        "file": "2018_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_04.xlsx",
+        "ym": "201804",
+        "bytes": 2540200,
+        "sha256": "58a30c537ffad22e8c5e97eafcc9039976b81ec869b3eb0d79afc7a2c87b2444"
+      },
+      {
+        "file": "2018_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_05.xlsx",
+        "ym": "201805",
+        "bytes": 2554858,
+        "sha256": "143af463ba930261c79c19db72c8aedcae145b6ca992010038190386aba36c61"
+      },
+      {
+        "file": "2018_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_06.xlsx",
+        "ym": "201806",
+        "bytes": 2484728,
+        "sha256": "b1a470ea0a15d8bbd57dc260de4413b5597a273c41c64cf09cb0dd0b0dc23f81"
+      },
+      {
+        "file": "2018_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_07.xlsx",
+        "ym": "201807",
+        "bytes": 2504503,
+        "sha256": "8a02dd6be498df1b16aeb3fa35cb28e28800199f58f35799c04b1fce07cfcb97"
+      },
+      {
+        "file": "2018_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_08.xlsx",
+        "ym": "201808",
+        "bytes": 2525409,
+        "sha256": "9173b021d64b1be792c2c129b6dc3c3f91629b64dd1f431dca5ba7fa759a404f"
+      },
+      {
+        "file": "2018_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_09.xlsx",
+        "ym": "201809",
+        "bytes": 2544129,
+        "sha256": "ecbe0ae7713a9c53511d476e1959142f3ba78d111665b7a53f1ac15bb08822e0"
+      },
+      {
+        "file": "2018_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_10.xlsx",
+        "ym": "201810",
+        "bytes": 2563478,
+        "sha256": "5c67f73ecf845caa1252df08ea2dda5a878ace187e298ccae123e073b1ba1296"
+      },
+      {
+        "file": "2018_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_11.xlsx",
+        "ym": "201811",
+        "bytes": 2572196,
+        "sha256": "cff9321512da45f064c9fd3ef4ad43b643ed0a9b5765763e2b0596b3ac835a60"
+      },
+      {
+        "file": "2018_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2018_12.xlsx",
+        "ym": "201812",
+        "bytes": 2587296,
+        "sha256": "367d3ff6753bc8b575a3fd0049f184768f055cf0b5f5d5a8ebf2ecc226de21c1"
+      },
+      {
+        "file": "2019_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_01.xlsx",
+        "ym": "201901",
+        "bytes": 2598997,
+        "sha256": "d620fb5ba72fae59325ae6e0193cd7d0027697cd8ad84d06ff81ec2f46676d04"
+      },
+      {
+        "file": "2019_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_02.xlsx",
+        "ym": "201902",
+        "bytes": 2600984,
+        "sha256": "e0d9a60f08fc6b0d5f89a67ded3dd4f24c2619ed70108c5ef1759750304462cd"
+      },
+      {
+        "file": "2019_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_03.xlsx",
+        "ym": "201903",
+        "bytes": 2617711,
+        "sha256": "304e7e0fab10dd51ee9c3c865b425de64675411cab3a9c8966bea357b2bbdd51"
+      },
+      {
+        "file": "2019_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_04.xlsx",
+        "ym": "201904",
+        "bytes": 2632716,
+        "sha256": "5f26ee57cd5fe68da64d68595b86c669281dd17b466c6b795cd074dfb4fd9e42"
+      },
+      {
+        "file": "2019_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_05.xlsx",
+        "ym": "201905",
+        "bytes": 2507792,
+        "sha256": "81ed4d40b0040e7c5cd951938ca2c665cdba40ed0117d9803cac6bbe88526740"
+      },
+      {
+        "file": "2019_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_06.xlsx",
+        "ym": "201906",
+        "bytes": 2524791,
+        "sha256": "3f324da2b98453494cdec37f7f62c98b68ede2a54676b15f79bd7ec6d68e86c1"
+      },
+      {
+        "file": "2019_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_07.xlsx",
+        "ym": "201907",
+        "bytes": 2542871,
+        "sha256": "f2a8ff9dc38a4c11a83b2d485a1d16af4672233262a1d391b9ac2fdfd736b487"
+      },
+      {
+        "file": "2019_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_08.xlsx",
+        "ym": "201908",
+        "bytes": 2551824,
+        "sha256": "9ef3c1ae4e90b3481a86c2af889f75489d4df67c1ac9493749fb56429f058c6f"
+      },
+      {
+        "file": "2019_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_09.xlsx",
+        "ym": "201909",
+        "bytes": 2569430,
+        "sha256": "be5de70cc03a2766a78c33cb9c5caaa69b92c8b384529982361685e71d4b2534"
+      },
+      {
+        "file": "2019_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_10.xlsx",
+        "ym": "201910",
+        "bytes": 2530130,
+        "sha256": "8d39abcc1c574501b9d0910e3f75f6175600d51cc435fee8533824ec14873a01"
+      },
+      {
+        "file": "2019_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_11.xlsx",
+        "ym": "201911",
+        "bytes": 2615521,
+        "sha256": "925b38dabb705ab2b7d931efda0abf2fb70de9a3342328c91a5cb81c887f08e0"
+      },
+      {
+        "file": "2019_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2019_12.xlsx",
+        "ym": "201912",
+        "bytes": 2627810,
+        "sha256": "a93b592fb944d4bcda914258a5aa22c38982a253cc2c3b2a4ffbfba9a0eea4d3"
+      },
+      {
+        "file": "2020_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_01.xlsx",
+        "ym": "202001",
+        "bytes": 2640512,
+        "sha256": "4a418ac81e62daca342b39aec4d25c536036c4c6273a121e7716f938583f0f55"
+      },
+      {
+        "file": "2020_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_02.xlsx",
+        "ym": "202002",
+        "bytes": 2646650,
+        "sha256": "4d82ab60ca60388c5d790f8566a843dcb775150a9344fd5a45a1510da13cd097"
+      },
+      {
+        "file": "2020_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_03.xlsx",
+        "ym": "202003",
+        "bytes": 2667558,
+        "sha256": "afa45ed3c802dbb416652797fffb443dfd30cfd4ecffe6ddb42aec9daf294499"
+      },
+      {
+        "file": "2020_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_04.xlsx",
+        "ym": "202004",
+        "bytes": 2659607,
+        "sha256": "b3c8731e7548d4ee7ecd4d0df4d703a94639fc2174aa1869b1281b3c0da8f238"
+      },
+      {
+        "file": "2020_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_05.xlsx",
+        "ym": "202005",
+        "bytes": 2610858,
+        "sha256": "72195b4179494eb91b22e9639a2d4db22044bb64ebdf81ee40b85665debfa395"
+      },
+      {
+        "file": "2020_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_06.xlsx",
+        "ym": "202006",
+        "bytes": 2628323,
+        "sha256": "e24dc4022c4e19ad3ab3f5ccc0dfbec2701114331f67767c4552714899934db4"
+      },
+      {
+        "file": "2020_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_07.xlsx",
+        "ym": "202007",
+        "bytes": 2651330,
+        "sha256": "9bef8a65e4319421e143259d6df4cb7a3675260767e04b928a3863b828eafc1c"
+      },
+      {
+        "file": "2020_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_08.xlsx",
+        "ym": "202008",
+        "bytes": 2668942,
+        "sha256": "036984f55c7bfbcd4edd2924f3833fe7af8454a110f5456dc7229792fe9688ff"
+      },
+      {
+        "file": "2020_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_09.xlsx",
+        "ym": "202009",
+        "bytes": 2668540,
+        "sha256": "f04f09c8814a21836947135e6538757b007a63d150696dd0e7ec8510c3130c99"
+      },
+      {
+        "file": "2020_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_10.xlsx",
+        "ym": "202010",
+        "bytes": 2671130,
+        "sha256": "8e123c6a10b537c0b023a87f6cfb514ffa6750f7a524fa695490181cc7db3bf7"
+      },
+      {
+        "file": "2020_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_11.xlsx",
+        "ym": "202011",
+        "bytes": 2677909,
+        "sha256": "e90b94a5d56b3f6edc7d3d7fd57c1f9143498a6f0701786700899dcbdd1b02d1"
+      },
+      {
+        "file": "2020_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2020_12.xlsx",
+        "ym": "202012",
+        "bytes": 2683162,
+        "sha256": "8dbf19b3aefd94410748ad0b94be14465fe1fc7cca5360cce745227a4dce71b2"
+      },
+      {
+        "file": "2021_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_01.xlsx",
+        "ym": "202101",
+        "bytes": 2675616,
+        "sha256": "b7d17f646a93032772ae7efe8593eaa4b72100970f23ec9f8651ddddbe51af32"
+      },
+      {
+        "file": "2021_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_02.xlsx",
+        "ym": "202102",
+        "bytes": 2846330,
+        "sha256": "afa7c3f55446ddd9fbc9ef2edd0245e268646fb158cb50209a1339490665e450"
+      },
+      {
+        "file": "2021_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_03.xlsx",
+        "ym": "202103",
+        "bytes": 2803118,
+        "sha256": "e6f7e3a2fc62abacadd112f7ccaab4d99284d6957d4b105b0766d519b8687f64"
+      },
+      {
+        "file": "2021_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_04.xlsx",
+        "ym": "202104",
+        "bytes": 2807636,
+        "sha256": "a638a7489b05c20a31e09857bdc7e8767d288323734f9c626b3718e805aa1614"
+      },
+      {
+        "file": "2021_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_05.xlsx",
+        "ym": "202105",
+        "bytes": 2818101,
+        "sha256": "2cb7093ab4a5a1d10b4080805a8bf7d736a5a9a3eb02c3954c0e5ce1a590a4f5"
+      },
+      {
+        "file": "2021_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_06.xlsx",
+        "ym": "202106",
+        "bytes": 2825777,
+        "sha256": "970c5e3afef223e6ac29257d078ad0f34022b152131e15e75ceadce195eda3ca"
+      },
+      {
+        "file": "2021_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_07.xlsx",
+        "ym": "202107",
+        "bytes": 2837310,
+        "sha256": "0c1fcca170c38f9ff7a4dafbc8bce0f3fec521fe6f37126643aa598872f5bb86"
+      },
+      {
+        "file": "2021_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_08.xlsx",
+        "ym": "202108",
+        "bytes": 2847600,
+        "sha256": "ea7d55d1a35e2c31e9b79dfb89ffd3d3ab525c6e472cb464b0718201e590ce64"
+      },
+      {
+        "file": "2021_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_09.xlsx",
+        "ym": "202109",
+        "bytes": 2849677,
+        "sha256": "3d01d4b484ce0c3d61dbfed1e013c139d7b2e79ecd9f396b63f4b2fc31256a0e"
+      },
+      {
+        "file": "2021_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_10.xlsx",
+        "ym": "202110",
+        "bytes": 2861702,
+        "sha256": "389706071ffa6e44f95fba52852986f38722bfb03c3dfb1e7bfc8082d3054941"
+      },
+      {
+        "file": "2021_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_11.xlsx",
+        "ym": "202111",
+        "bytes": 2841796,
+        "sha256": "6800d9770c56c86b023fe9383acaeb3a864d74a0b82f0d247bdb029aa2514b0d"
+      },
+      {
+        "file": "2021_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2021_12.xlsx",
+        "ym": "202112",
+        "bytes": 2846325,
+        "sha256": "abd667c21498f591da2add96c14337431e4c47d1ab911175e78078ee673ef09b"
+      },
+      {
+        "file": "2022_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_01.xlsx",
+        "ym": "202201",
+        "bytes": 2850989,
+        "sha256": "0f9a0330ab55fbccd8a030857598119aafee6fc260c15d5abf296baf3fdc4121"
+      },
+      {
+        "file": "2022_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_02.xlsx",
+        "ym": "202202",
+        "bytes": 2849664,
+        "sha256": "c0bad52a5a30e2996e7255ecc98377e2c400e87d4ba4a1a1d9b0baaf8a2ad010"
+      },
+      {
+        "file": "2022_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_03.xlsx",
+        "ym": "202203",
+        "bytes": 2863891,
+        "sha256": "beec54935dde88e3c0fec42258dac387cedb21f26382ab3e75957a42ba36e653"
+      },
+      {
+        "file": "2022_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_04.xlsx",
+        "ym": "202204",
+        "bytes": 2866131,
+        "sha256": "c20706e90e0051dadb73ba1e60da2ff92e7167a06bd1c0dc4e7afbbdbebf5c8d"
+      },
+      {
+        "file": "2022_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_05.xlsx",
+        "ym": "202205",
+        "bytes": 2872363,
+        "sha256": "3d09c6d88d8dfba08626e1c3c0c25645daf75a25a10e451cf65fa7c7537303d9"
+      },
+      {
+        "file": "2022_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_06.xlsx",
+        "ym": "202206",
+        "bytes": 2877513,
+        "sha256": "565f432ffa3552ffac26f048ee11b1593c04b723f3bb24cc19e62b8c57095541"
+      },
+      {
+        "file": "2022_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_07.xlsx",
+        "ym": "202207",
+        "bytes": 2877546,
+        "sha256": "d0c5b7d38ffd788260ef9e6d393c7184f5282a4c5ddf8ba5cac34b17f5a1a3fa"
+      },
+      {
+        "file": "2022_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_08.xlsx",
+        "ym": "202208",
+        "bytes": 2893246,
+        "sha256": "1928f4d57e61ec55130ec5e2b5643124e25b1a7b2308d45339f6ac6bab6977db"
+      },
+      {
+        "file": "2022_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_09.xlsx",
+        "ym": "202209",
+        "bytes": 2900003,
+        "sha256": "1a9038986b4bb2656972030c26b18964c3b9c9c093e489c9dbf101288e3d4218"
+      },
+      {
+        "file": "2022_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_10.xlsx",
+        "ym": "202210",
+        "bytes": 2919082,
+        "sha256": "1764aec5ea0433f515cab2cb030f69bd89f427ace35bf96237a1ac3e457a45ad"
+      },
+      {
+        "file": "2022_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_11.xlsx",
+        "ym": "202211",
+        "bytes": 2912026,
+        "sha256": "32aed368ce083a971cd74eb0dc6f95a5d7f9346272d31eb52f9fdb350a3d76c3"
+      },
+      {
+        "file": "2022_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2022_12.xlsx",
+        "ym": "202212",
+        "bytes": 2916233,
+        "sha256": "e184de9744eafd8071c087cfb7834845c2bca39d4af15c56088fa269e14c5d24"
+      },
+      {
+        "file": "2023_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_01.xlsx",
+        "ym": "202301",
+        "bytes": 2922735,
+        "sha256": "c4b93413d88a75c4a7502b04c34fb32179d5b97ead8040f9e8f46e259e466e86"
+      },
+      {
+        "file": "2023_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_02.xlsx",
+        "ym": "202302",
+        "bytes": 2937168,
+        "sha256": "f1329b1c5d59d95ec840f5b8b8558155619bd7e429aaaa240e2a9d0826bd0d7c"
+      },
+      {
+        "file": "2023_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_03.xlsx",
+        "ym": "202303",
+        "bytes": 2955743,
+        "sha256": "b76076afd99d3784570efc1cd8171469f03e0860e25c0406ff500cf306b67f50"
+      },
+      {
+        "file": "2023_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_04.xlsx",
+        "ym": "202304",
+        "bytes": 2964790,
+        "sha256": "711869f82ccb0bc4c0a388a7cf2a4bf902e960f4e0677a78af0d298f032e213c"
+      },
+      {
+        "file": "2023_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_05.xlsx",
+        "ym": "202305",
+        "bytes": 2979265,
+        "sha256": "76bc54992f7caa57027e4803373b40c3915871565b42812b894b9eaeeff0559c"
+      },
+      {
+        "file": "2023_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_06.xlsx",
+        "ym": "202306",
+        "bytes": 2993651,
+        "sha256": "b2d3e23200d2973b5783484762efaee0f4e521d9c1a70d8acf0ca120e1689e5f"
+      },
+      {
+        "file": "2023_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_07.xlsx",
+        "ym": "202307",
+        "bytes": 3008133,
+        "sha256": "92468faab0ac0c0a48c485cf3ac791c5837445685cce2c8ba221f25f21652934"
+      },
+      {
+        "file": "2023_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_08.xlsx",
+        "ym": "202308",
+        "bytes": 3026663,
+        "sha256": "27f630b794cf6f0d66611713aa0780a6959afb4463f0f687fa3da4c6ad452b88"
+      },
+      {
+        "file": "2023_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_09.xlsx",
+        "ym": "202309",
+        "bytes": 3029235,
+        "sha256": "83ba5c3b4247b931448f5b2f8ec2345270d628f2bbf364a60021d9e07137ebf3"
+      },
+      {
+        "file": "2023_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_10.xlsx",
+        "ym": "202310",
+        "bytes": 3044911,
+        "sha256": "d5d6cf276323ee70e6060d1482b8e2a10bf9ba6d0853a5e384bb6f91960e29a8"
+      },
+      {
+        "file": "2023_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_11.xlsx",
+        "ym": "202311",
+        "bytes": 3054319,
+        "sha256": "37a688d00fe27c9567db1fffb9f332c3153e40fc6b5fc034a852b1447f6f2982"
+      },
+      {
+        "file": "2023_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2023_12.xlsx",
+        "ym": "202312",
+        "bytes": 3062963,
+        "sha256": "8f6e23fdb07beb680748e89c6015fde723b4a81dd3a72b9c6964b4d2f26aa30e"
+      },
+      {
+        "file": "2024_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_01.xlsx",
+        "ym": "202401",
+        "bytes": 3076688,
+        "sha256": "2fca46d61c0c78c6779f81e605395de58ee6e7aa41a529c51cabca6b4f4e07f6"
+      },
+      {
+        "file": "2024_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_02.xlsx",
+        "ym": "202402",
+        "bytes": 3077777,
+        "sha256": "f52372ebe0f72d4d7ea96e816fbd656e8e5cc4cc8934984e940d4742d95e4f68"
+      },
+      {
+        "file": "2024_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_03.xlsx",
+        "ym": "202403",
+        "bytes": 3093451,
+        "sha256": "bac4de4b9d67e096850e9f782c8c5279af3f2e380ae177842fdcb6071b3dc0f8"
+      },
+      {
+        "file": "2024_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_04.xlsx",
+        "ym": "202404",
+        "bytes": 3099594,
+        "sha256": "4a218f08513ed72e603e7ec8f924cc8322e05e6cd6a3cb286ac649451348cd69"
+      },
+      {
+        "file": "2024_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_05.xlsx",
+        "ym": "202405",
+        "bytes": 3109785,
+        "sha256": "e5a0e45ba2c96429d600e6e46736191d4455fc9b1a7b314a89a1be638713d0ae"
+      },
+      {
+        "file": "2024_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_06.xlsx",
+        "ym": "202406",
+        "bytes": 3113005,
+        "sha256": "efcae30acec643f691a503ab0b54951bc29021de3f773f7476c0330c1ff1313a"
+      },
+      {
+        "file": "2024_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_07.xlsx",
+        "ym": "202407",
+        "bytes": 3126785,
+        "sha256": "5be9642c5e98953c0e8f9cfc9aca82b323e198bd70efffd24c3389802ffe4e8f"
+      },
+      {
+        "file": "2024_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_08.xlsx",
+        "ym": "202408",
+        "bytes": 3135641,
+        "sha256": "6a0a6593929c7160e7bcbe2bb38429bdd4876384bdcae121c069b08b38e84c82"
+      },
+      {
+        "file": "2024_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_09.xlsx",
+        "ym": "202409",
+        "bytes": 3150989,
+        "sha256": "189231fc613bde45476258892ba33250b9a32edcd6377acf783a86a399ac4d7c"
+      },
+      {
+        "file": "2024_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_10.xlsx",
+        "ym": "202410",
+        "bytes": 3159444,
+        "sha256": "f8fcf189cdffe610e70e816d2f0b74be61e077e105a1316c8465694480ce7934"
+      },
+      {
+        "file": "2024_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_11.xlsx",
+        "ym": "202411",
+        "bytes": 3161563,
+        "sha256": "304544bfc5d39500999c26b7452fda160212b16d1bcc66b358472cb2d2a7330b"
+      },
+      {
+        "file": "2024_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2024_12.xlsx",
+        "ym": "202412",
+        "bytes": 3166027,
+        "sha256": "75c6e58f5077b26df46cbc595bcbea1edd08f8d4e8c38ac073a145f1c1c8cc54"
+      },
+      {
+        "file": "2025_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_01.xlsx",
+        "ym": "202501",
+        "bytes": 3168328,
+        "sha256": "030784deab59952dda2aeaf89e47c2be3ff8898e8a0c95a49cc61722ee9483bd"
+      },
+      {
+        "file": "2025_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_02.xlsx",
+        "ym": "202502",
+        "bytes": 3166640,
+        "sha256": "4529b4b395598bf8206d7c5b7b658ad95203c11737bffadcb6411b797fda9774"
+      },
+      {
+        "file": "2025_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_03.xlsx",
+        "ym": "202503",
+        "bytes": 3175900,
+        "sha256": "055c034ac739e3e0c397b716a351c8f3503dc69a54680caca777dcd3324c76fd"
+      },
+      {
+        "file": "2025_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_04.xlsx",
+        "ym": "202504",
+        "bytes": 3181359,
+        "sha256": "5f533166265eba1a59e7b579243dd17f483187cdebb9f46e859cb57a22b80838"
+      },
+      {
+        "file": "2025_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_05.xlsx",
+        "ym": "202505",
+        "bytes": 3197295,
+        "sha256": "8cab7def2cfcfbc4880e6337f60ec0352d8a13d53cee5f3416b5d9c7dfa95deb"
+      },
+      {
+        "file": "2025_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_06.xlsx",
+        "ym": "202506",
+        "bytes": 3209622,
+        "sha256": "dc162da8dad6ecf96f2b3441391ff3878a0899615df125b4ed3473f7f3be59eb"
+      },
+      {
+        "file": "2025_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_07.xlsx",
+        "ym": "202507",
+        "bytes": 3215300,
+        "sha256": "5f69bcf9f2e43663808681c45801136d4f61ee85af20f855a054585693a69093"
+      },
+      {
+        "file": "2025_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_08.xlsx",
+        "ym": "202508",
+        "bytes": 3227611,
+        "sha256": "b516e07f00f47d2c840a8c555305558b359adb1d2ba54461af2c5c834d40668e"
+      },
+      {
+        "file": "2025_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_09.xlsx",
+        "ym": "202509",
+        "bytes": 3231966,
+        "sha256": "dc0447602fe57f3ddf36d4c97c6eefa7bf85aa619d9c61ff9045127839381e24"
+      },
+      {
+        "file": "2025_10.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_10.xlsx",
+        "ym": "202510",
+        "bytes": 3247051,
+        "sha256": "a5cbbe40fe0e49b116e279079996c4ecfda6757450c6f43b14fff66bc160b7b5"
+      },
+      {
+        "file": "2025_11.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_11.xlsx",
+        "ym": "202511",
+        "bytes": 3241999,
+        "sha256": "e7e216bd6e1bf853ff2da111ca2def7977cbd91bee9ca05bee9d8f36a1aadc2b"
+      },
+      {
+        "file": "2025_12.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2025_12.xlsx",
+        "ym": "202512",
+        "bytes": 3247498,
+        "sha256": "af976b7de40b3f841be34546938e4b956dc8aadd1ac71d9516742d61c0066906"
+      },
+      {
+        "file": "2026_01.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2026_01.xlsx",
+        "ym": "202601",
+        "bytes": 3248163,
+        "sha256": "de97abf0e45bb6325e7d687ae8d4bc1e82d0a22c2a5647c00e53ba623c6af973"
+      },
+      {
+        "file": "2026_02.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2026_02.xlsx",
+        "ym": "202602",
+        "bytes": 3254589,
+        "sha256": "0df7c55a85b4eaf67501bc027e7b88149e357013428f5427c47b7666c694d8f4"
+      },
+      {
+        "file": "2026_03.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2026_03.xlsx",
+        "ym": "202603",
+        "bytes": 3266540,
+        "sha256": "6a630718800ce674f98551d540487eb5a6bc1b842315401a4f8b87b9681dcfd9"
+      },
+      {
+        "file": "2026_04.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2026_04.xlsx",
+        "ym": "202604",
+        "bytes": 3271477,
+        "sha256": "09bca7d6cf02b8d39db01438d3060e4b55009e455877c3a8f62b05a8561d7a85"
+      },
+      {
+        "file": "2026_05.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2026_05.xlsx",
+        "ym": "202605",
+        "bytes": 3290653,
+        "sha256": "91a5c07902855b21d33653a615026bcec240d53f2e1ce1a84c55b2cdb37e60c9"
+      },
+      {
+        "file": "2026_06.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2026_06.xlsx",
+        "ym": "202606",
+        "bytes": 3296675,
+        "sha256": "256f63ecdff8d0b7bad5a256a2a2ec4281d629eb6adec33e19ed66a6ad7db6eb"
+      },
+      {
+        "file": "2026_07.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2026_07.xlsx",
+        "ym": "202607",
+        "bytes": 3306982,
+        "sha256": "dd55c53342e1079deb48985587c8064abd69400fa5d7fdb25b47e652ad85ec92"
+      },
+      {
+        "file": "2026_08.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2026_08.xlsx",
+        "ym": "202608",
+        "bytes": 3312509,
+        "sha256": "87aa9a9f210b466e60302b43abe18bc690752ce3da14d1b52688adb960e7a2fe"
+      },
+      {
+        "file": "2026_09.xlsx",
+        "url": "https://www.dmr.nd.gov/oilgas/mpr/2026_09.xlsx",
+        "ym": "202609",
+        "bytes": 3321229,
+        "sha256": "d1f8b231ab3e24006aa1e29048f5750bdbe203dd2c65c0c9d538522a1b5a9cb7"
+      }
+    ],
+    "allocation": "No allocation. Each NDIC file number is one well, and the Oil sheet reports that well's oil and days produced.",
+    "pools": [
+      "BAKKEN",
+      "BAKKEN/THREE FORKS",
+      "THREE FORKS"
+    ],
+    "excluded_pools": "SANISH and every pool that is not BAKKEN, BAKKEN/THREE FORKS, or THREE FORKS",
+    "rates": "Monthly oil divided by Days when Days is between 1 and the calendar length, inclusive. Otherwise the calendar length.",
+    "sample_rule": {
+      "n_operators": 8,
+      "per_year": 1,
+      "counties": [
+        "DUNN",
+        "MCKENZIE",
+        "MOUNTRAIL",
+        "WILLIAMS"
+      ],
+      "county_codes": [
+        "DUN",
+        "MCK",
+        "MTL",
+        "WIL"
+      ],
+      "min_months": 108,
+      "min_wells": 100,
+      "benches": {
+        "middle_bakken": {
+          "eligible": 1327,
+          "sampled": 68,
+          "operators": [
+            {
+              "key": "HESSBAKKENINVESTMENTSII",
+              "name": "HESS BAKKEN INVESTMENTS II, LLC",
+              "eligible": 229
+            },
+            {
+              "key": "CONTINENTALRESOURCES",
+              "name": "CONTINENTAL RESOURCES, INC.",
+              "eligible": 154
+            },
+            {
+              "key": "WHITINGOILANDGAS",
+              "name": "WHITING OIL AND GAS CORPORATION",
+              "eligible": 140
+            },
+            {
+              "key": "EOGRESOURCES",
+              "name": "EOG RESOURCES, INC.",
+              "eligible": 122
+            },
+            {
+              "key": "HRCOPERATING",
+              "name": "HRC OPERATING, LLC",
+              "eligible": 83
+            },
+            {
+              "key": "BURLINGTONRESOURCESOILGAS",
+              "name": "BURLINGTON RESOURCES OIL & GAS COMPANY LP",
+              "eligible": 78
+            },
+            {
+              "key": "STATOILOILGAS",
+              "name": "STATOIL OIL & GAS LP",
+              "eligible": 61
+            },
+            {
+              "key": "OASISPETROLEUMNORTHAMERICA",
+              "name": "OASIS PETROLEUM NORTH AMERICA LLC",
+              "eligible": 57
+            }
+          ]
+        },
+        "three_forks": {
+          "eligible": 286,
+          "sampled": 47,
+          "operators": [
+            {
+              "key": "OASISPETROLEUMNORTHAMERICA",
+              "name": "OASIS PETROLEUM NORTH AMERICA LLC",
+              "eligible": 58
+            },
+            {
+              "key": "BURLINGTONRESOURCESOILGAS",
+              "name": "BURLINGTON RESOURCES OIL & GAS COMPANY LP",
+              "eligible": 54
+            },
+            {
+              "key": "STATOILOILGAS",
+              "name": "STATOIL OIL & GAS LP",
+              "eligible": 50
+            },
+            {
+              "key": "WHITINGOILANDGAS",
+              "name": "WHITING OIL AND GAS CORPORATION",
+              "eligible": 39
+            },
+            {
+              "key": "MARATHONOIL",
+              "name": "MARATHON OIL COMPANY",
+              "eligible": 24
+            },
+            {
+              "key": "SLAWSONEXPLORATION",
+              "name": "SLAWSON EXPLORATION COMPANY, INC.",
+              "eligible": 18
+            },
+            {
+              "key": "ZAVANNA",
+              "name": "ZAVANNA, LLC",
+              "eligible": 17
+            },
+            {
+              "key": "LIBERTYRESOURCESMANAGEMENT",
+              "name": "LIBERTY RESOURCES MANAGEMENT COMPANY, LLC",
+              "eligible": 11
+            }
+          ]
+        }
+      },
+      "n_sampled": 115,
+      "by_play_year": {
+        "middle_bakken": {
+          "2015": 25,
+          "2016": 22,
+          "2017": 21
+        },
+        "three_forks": {
+          "2015": 17,
+          "2016": 16,
+          "2017": 14
+        }
+      },
+      "by_play_county": {
+        "middle_bakken": {
+          "DUNN": 13,
+          "MCKENZIE": 24,
+          "MOUNTRAIL": 16,
+          "WILLIAMS": 15
+        },
+        "three_forks": {
+          "DUNN": 7,
+          "MCKENZIE": 14,
+          "MOUNTRAIL": 12,
+          "WILLIAMS": 14
+        }
+      }
+    },
+    "drop_reasons": {
+      "left_censored": 8361,
+      "weak_start": 92,
+      "no_oil": 84,
+      "shorter_than_min": 5933,
+      "no_eur_reference": 54,
+      "bench_conflict": 2,
+      "negative_oil": 11,
+      "gap": 317
+    },
+    "qualified": 1682,
+    "days_on": {
+      "producing_months": 13223,
+      "days_on_shorter_than_calendar": 4437,
+      "fraction_shorter": 0.3355516902367088,
+      "month1_median_days_produced": 22.0,
+      "month1_median_calendar_days": 30.0,
+      "month1_n": 115
+    },
+    "counts_by_play": {
+      "middle_bakken": 68,
+      "three_forks": 47
+    },
+    "filters": {
+      "min_months": 108,
+      "min_first_6_months_oil_bbl": 8000.0,
+      "max_single_month_oil_bbl": 450000.0,
+      "left_censor": "first oil in 201505 is dropped because that is the first published xlsx"
+    },
+    "wells_csv": "backtest/data/ndic_wells.csv",
+    "production_csv": "backtest/data/ndic_production.csv",
+    "n_wells": 115,
+    "n_production_rows": 14322
+  }
 }

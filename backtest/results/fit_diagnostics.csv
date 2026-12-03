@@ -1,5 +1,9 @@
-fit_window,n_wells,n_fit,fit_rate,n_prior,n_underdetermined,n_b_at_cap
-30d,112,112,1.0,112,112,0
-60d,112,112,1.0,11,112,25
-90d,112,112,1.0,6,13,60
-180d,112,112,1.0,0,1,43
+sample,fit_window,n_wells,n_fit,fit_rate,n_prior,n_underdetermined,n_b_at_cap
+texas,30d,112,112,1.0,112,112,0
+texas,60d,112,112,1.0,11,112,25
+texas,90d,112,112,1.0,6,13,60
+texas,180d,112,112,1.0,0,1,43
+bakken,30d,115,115,1.0,115,115,0
+bakken,60d,115,115,1.0,13,115,15
+bakken,90d,115,115,1.0,2,14,54
+bakken,180d,115,115,1.0,0,0,55
