@@ -1,16 +1,14 @@
 """Decline-curve fitters used by the scoreboard.
 
-The current-app fitter calls ``EURPredictor.predict`` so the parameters are
-whatever the app fits today. The baselines are the modified-hyperbolic,
-Duong, and stretched-exponential (SEPD) curves PHDwin and ARIES users run.
+The current-app fitter calls ``EURPredictor.forecast_parameters`` so the
+parameters are whatever the app fits today. The baselines are the
+modified-hyperbolic, Duong, and stretched-exponential (SEPD) curves PHDwin
+and ARIES users run.
 """
 
-import io
-import contextlib
 import warnings
 
 import numpy as np
-import pandas as pd
 from scipy.optimize import OptimizeWarning, curve_fit
 
 from src.eur_predictor import EURPredictor
@@ -79,28 +77,33 @@ def _curve_fit(func, t, q, **kwargs):
     return np.asarray(popt, dtype=float)
 
 
-def fit_current_app(days, rates):
+def fit_current_app(days, rates, prior=None, play=None, early_uptime=1.0, early_until=0.0):
     """Parameters ``EURPredictor.predict`` uses for this window.
 
     ``early_days`` is the last day in the series the caller already limited to
     the monthly window, so the ``days <= early_days`` slice inside ``predict``
-    keeps those points. One positive rate returns the app's type-curve prior
-    instead of a three-parameter fit. Returns (qi, di, b).
+    keeps those points. Returns
+    ``(p0, p1, p2, early_uptime, early_until, kind)``. Kind 0 is modified
+    Duong and kind 1 is modified hyperbolic. The first three numbers are what
+    ``predict`` stores on ``qi``, ``di``, and ``b``.
     """
+    from src.eur_predictor import resolve_prior
+
     t, q = _as_arrays(days, rates)
     if len(t) < 1:
         raise ValueError("no positive rates")
-    frame = pd.DataFrame({"days": t, "rate_bblpd": q})
-    with contextlib.redirect_stdout(io.StringIO()):
-        result = EURPredictor().predict(frame, early_days=float(np.max(t)))
-    if not result["ok"]:
-        raise RuntimeError(result.get("reason") or "EURPredictor.predict did not fit")
-    return np.array([result["qi"], result["di"], result["b"]], dtype=float)
+    resolved = resolve_prior(prior, play)
+    packed, _method = EURPredictor().forecast_parameters(
+        t, q, resolved, early_uptime=early_uptime, early_until=early_until
+    )
+    return np.asarray(packed, dtype=float)
 
 
-def current_app_rate(t, qi, di, b):
-    """Modified-hyperbolic rate ``EURPredictor.rate`` forecasts with."""
-    return EURPredictor().rate(t, qi, di, b)
+def current_app_rate(t, p0, p1, p2, early_uptime=1.0, early_until=0.0, kind=0.0):
+    """Rate the app forecasts with for one packed parameter row."""
+    return EURPredictor().curve(
+        t, p0, p1, p2, early_uptime=early_uptime, early_until=early_until, kind=kind
+    )
 
 
 def fit_modified_arps(days, rates):
@@ -198,8 +201,8 @@ def integrate_daily(rate_fn, t_end, q_limit=None, max_day=None):
 
 def rate_function(model, params):
     if model == "current_app":
-        qi, di, b = params
-        return lambda t: current_app_rate(t, qi, di, b)
+        values = tuple(float(x) for x in params)
+        return lambda t, values=values: current_app_rate(t, *values)
     if model == "modified_arps":
         qi, di, b = params
         return lambda t: modified_arps_rate(t, qi, di, b)

@@ -82,25 +82,52 @@ def test_sepd_fit_recovers_cumulative():
     assert forecast == pytest.approx(actual, rel=0.05)
 
 
-def test_current_app_fit_matches_modified_arps_and_stops_at_the_limit():
+def test_current_app_fit_is_the_forecast_and_stops_at_the_limit():
     qi, di, b = 900.0, 0.002, 1.1
     t = _monthly_grid(8)
     q = arps_hyperbolic_rate(t, qi, di, b)
     got = fit_current_app(t, q)
-    np.testing.assert_allclose(got, fit_modified_arps(t, q), rtol=1e-8, atol=1e-8)
-    assert got[2] <= EURPredictor.b_max + 1e-9
+    assert len(got) == 6
+    assert got[5] == pytest.approx(0.0)
     barrels = integrate_daily(
         lambda time: current_app_rate(time, *got),
         APP_FORECAST_DAYS,
         q_limit=ECONOMIC_LIMIT_BBLPD,
         max_day=APP_FORECAST_DAYS,
     )
-    manual = EURPredictor().cumulative(*got, q_limit=ECONOMIC_LIMIT_BBLPD)[0]
+    manual = EURPredictor().cumulative(
+        *got[:3],
+        q_limit=ECONOMIC_LIMIT_BBLPD,
+        early_uptime=got[3],
+        early_until=got[4],
+        kind=got[5],
+    )[0]
     assert barrels == pytest.approx(manual)
-    np.testing.assert_allclose(
-        current_app_rate(np.linspace(1, 8000, 40), *got),
-        modified_arps_rate(np.linspace(1, 8000, 40), *got),
-    )
+    assert barrels > 0
+    rates = current_app_rate(np.linspace(1, 8000, 40), *got)
+    assert np.all(np.isfinite(rates))
+    assert np.all(rates > 0)
+
+
+def test_first_month_uptime_scales_only_that_month():
+    base = fit_current_app([15.0], [800.0])
+    scaled = fit_current_app([15.0], [800.0], early_uptime=0.5, early_until=30.0)
+    np.testing.assert_allclose(base[:3], scaled[:3])
+    raw = current_app_rate(np.array([15.0, 60.0]), *base)
+    adjusted = current_app_rate(np.array([15.0, 60.0]), *scaled)
+    assert adjusted[0] == pytest.approx(raw[0] * 0.5)
+    assert adjusted[1] == pytest.approx(raw[1])
+
+
+def test_folds_leave_each_well_out_of_its_own_training_set():
+    from backtest.priors import assign_folds
+
+    folds = assign_folds([str(i) for i in range(12)])
+    assert set(folds) == {str(i) for i in range(12)}
+    for well_id, fold in folds.items():
+        train = [other for other, assigned in folds.items() if assigned != fold]
+        assert well_id not in train
+        assert train
 
 
 def test_current_app_rejects_a_window_with_no_positive_rate():
@@ -112,11 +139,12 @@ def test_one_monthly_point_uses_the_type_curve_prior():
     # One RRC month cannot identify qi, di, and b. The app scales a fixed
     # type curve through that rate and the scoreboard records that forecast.
     params = fit_current_app([15.0], [800.0])
-    assert len(params) == 3
+    assert len(params) == 6
+    assert params[5] == pytest.approx(1.0)
     assert params[2] == pytest.approx(EURPredictor.prior_b)
     effective = 1.0 - math.exp(-params[1] * 365.0)
     assert effective == pytest.approx(EURPredictor.prior_effective_annual)
-    q_at_point = float(arps_hyperbolic_rate(15.0, *params))
+    q_at_point = float(arps_hyperbolic_rate(15.0, *params[:3]))
     assert q_at_point == pytest.approx(800.0)
 
 

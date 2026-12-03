@@ -84,7 +84,8 @@ def load_inputs():
     return wells, production, source
 
 
-def run_hindcast(wells, production):
+def run_hindcast(wells, production, app_priors=None):
+    app_priors = app_priors or {}
     meta = wells.set_index("well_id")
     rows = []
     references = []
@@ -92,7 +93,7 @@ def run_hindcast(wells, production):
         frame = month_index_frame(group)
         frame["well_id"] = well_id
         frame["play"] = meta.loc[well_id, "play"]
-        well_rows, reference = hindcast_well(frame)
+        well_rows, reference = hindcast_well(frame, app_prior=app_priors.get(str(well_id)))
         rows.extend(well_rows)
         if reference is not None:
             references.append({
@@ -105,9 +106,8 @@ def run_hindcast(wells, production):
 
 
 def current_model_diagnostics(errors):
-    """Prior use and b-cap hits. One row per well and window (the 36-month target)."""
+    """Prior use and the median exponent. One row per well and window (the 36-month target)."""
     current = errors[(errors["model"] == "current_app") & (errors["target"] == "36m")].copy()
-    cap = EURPredictor.b_max
     notes = []
     for window in WINDOW_ORDER:
         part = current[current["fit_window"] == window]
@@ -117,9 +117,7 @@ def current_model_diagnostics(errors):
         under = int((ok["n_fit_points"] < 3).sum()) if n_ok and "n_fit_points" in ok.columns else 0
         prior_rows = ok[ok["n_fit_points"] < EURPredictor.min_fit_points] if n_ok and "n_fit_points" in ok.columns else ok.iloc[0:0]
         prior = int(len(prior_rows))
-        # The prior's b is the cap by construction. Count pins on real fits only.
-        fitted = ok.drop(index=prior_rows.index) if n_ok and "b" in ok.columns else ok.iloc[0:0]
-        hit_b = int((fitted["b"] >= cap - 0.01).sum()) if len(fitted) else 0
+        median_m = float(ok["b"].median()) if n_ok and "b" in ok.columns else np.nan
         notes.append({
             "fit_window": window,
             "n_wells": n,
@@ -127,7 +125,7 @@ def current_model_diagnostics(errors):
             "fit_rate": (n_ok / n) if n else np.nan,
             "n_prior": prior,
             "n_underdetermined": under,
-            "n_b_at_cap": hit_b,
+            "median_m": median_m,
         })
     return pd.DataFrame(notes)
 
@@ -179,6 +177,8 @@ def _diag_table(diagnostics):
     if "sample" in diag_show.columns:
         diag_show = diag_show.drop(columns=["sample"])
     diag_show["fit_rate"] = diag_show["fit_rate"].map(lambda value: _fmt(100 * value, 1) if np.isfinite(value) else "n/a")
+    if "median_m" in diag_show.columns:
+        diag_show["median_m"] = diag_show["median_m"].map(lambda value: _fmt(value, 2))
     diag_show = diag_show.rename(columns={
         "fit_window": "Fit window",
         "n_wells": "Wells",
@@ -186,7 +186,7 @@ def _diag_table(diagnostics):
         "fit_rate": "Fit rate %",
         "n_prior": "Prior",
         "n_underdetermined": "Underdetermined",
-        "n_b_at_cap": "b at cap",
+        "median_m": "Median m or b",
     })
     return _markdown_table(diag_show, list(diag_show.columns))
 
@@ -269,7 +269,7 @@ Oil and days on production come from the Oil sheet of one workbook per month. Th
 
 The Oil sheet is one row per NDIC file number, which is one well. `Oil` is barrels. `Days` is the number of days the well produced. There is no lease allocation.
 
-Rate. Monthly oil is divided by `Days` when that count is from 1 through the calendar length of the month, inclusive. A missing count, a zero, or a count longer than the month uses the calendar length. RRC rows have no `Days` column, so every RRC rate uses the calendar length. The fit point stays at the calendar midpoint either way. A shut-in month (oil = 0) keeps its place on that calendar and stays out of the rate fit. Cumulative oil, including the 12-, 24-, and 36-month targets, is the sum of monthly barrels. The forecast integral still runs over calendar days, so a partial month contributes a producing-day rate that the integral then carries across the whole month.
+Rate. Monthly oil is divided by `Days` when that count is from 1 through the calendar length of the month, inclusive. A missing count, a zero, or a count longer than the month uses the calendar length. RRC rows have no `Days` column, so every RRC rate uses the calendar length. The fit point stays at the calendar midpoint either way. A shut-in month (oil = 0) keeps its place on that calendar and stays out of the rate fit. Cumulative oil, including the 12-, 24-, and 36-month targets, is the sum of monthly barrels. Modified Arps, Duong, and SEPD integrate that producing-day rate across every calendar day, including a partial first month. The app's one-point forecast multiplies the first month by days on production over the calendar length when that ratio is below one, and leaves later months at full uptime.
 
 On this sample the first producing month has a median of {_fmt(days.get("month1_median_days_produced"), 1)} days on production and a median calendar length of {_fmt(days.get("month1_median_calendar_days"), 1)} days ({days.get("month1_n", "n/a")} wells). Across {days.get("producing_months", "n/a")} producing months, {fraction_text}% have fewer days on than calendar days.
 
@@ -295,12 +295,33 @@ All four models. Median absolute percent error, signed P10 and P90, and signed-m
 {diag}"""
 
 
-def render_report(source, wells, table, diagnostics, references, bakken_diagnostics=None):
+def _fold_markdown(fold_rows):
+    if not fold_rows:
+        return "No held-out priors were recorded."
+    frame = pd.DataFrame(fold_rows)
+    show = pd.DataFrame({
+        "Play": frame["play"],
+        "Fold": frame["fold"].astype(int),
+        "Test wells": frame["n_test"].astype(int),
+        "Multi": frame["multi"],
+        "m": frame["m"].map(lambda value: _fmt(float(value), 2)),
+        "a prior": frame["a_prior"].map(lambda value: _fmt(float(value), 1)),
+        "k": frame["k"].map(lambda value: _fmt(float(value), 0)),
+        "b one": frame["b_one"].map(lambda value: _fmt(float(value), 1)),
+        "De one": frame["de_one"].map(lambda value: _fmt(float(value), 2)),
+    })
+    return _markdown_table(show, list(show.columns))
+
+
+def render_report(source, wells, table, diagnostics, references, bakken_diagnostics=None, fold_rows=None):
     counts = wells.groupby("play").size().to_dict()
     count_text = ", ".join(f"{play} {counts.get(play, 0)}" for play in TEXAS_PLAYS)
     rule = source.get("sample_rule") or {}
     show, columns = _display_scoreboard(table)
-    headline = show[(show["Target"] == "36-month cum") & (show["Model"].isin(["current app", "modified Arps"]))]
+    headline = show[
+        (show["Target"] == "36-month cum")
+        & (show["Model"].isin(["current app", "modified Arps", "Duong"]))
+    ]
     sections = []
     for play in TEXAS_PLAYS + BAKKEN_PLAYS:
         part = show[show["Play"] == play]
@@ -411,7 +432,7 @@ Targets are actual cumulative oil at 12, 24, and 36 months, and a late-life EUR 
 
 ## Models
 
-* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. Modified hyperbolic fit of qi, di, and b, with b in [{EURPredictor.b_min}, {EURPredictor.b_max}]. The rate switches to exponential once instantaneous nominal decline reaches a {EURPredictor.dmin_effective_annual:.0%} effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Fewer than {EURPredictor.min_fit_points} positive rates do not identify that curve. The app then scales a fixed type curve through the observed rate and labels it as a prior: b = {EURPredictor.prior_b}, first-year effective decline = {EURPredictor.prior_effective_annual:.0%}, then the same terminal decline. The prior was not adjusted to this sample. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is that integral out to {EURPredictor.forecast_days} days or until the rate falls below {EURPredictor.economic_limit_default:.0f} bbl/d, whichever comes first. MBO is the barrel total divided by 1,000.
+* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. The rate switches to exponential once its nominal decline flattens through a {EURPredictor.dmin_effective_annual:.0%} effective annual minimum. One positive rate is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior), scaled through the observed rate. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is that integral out to {EURPredictor.forecast_days} days or until the rate falls below {EURPredictor.economic_limit_default:.0f} bbl/d, whichever comes first. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A well's prior is chosen on the other folds only, on a fixed grid, preferring a lower 36-month median absolute error without raising any training-window median absolute error by more than 2 points against the previous modified-hyperbolic app. A candidate replaces that previous curve only when the training 36-month error falls by more than 2 points. Baselines are not held out. `src/play_priors.json` is the same search fit on every well of a play, for the interactive app when a play is passed. This table does not use that file.
 * **modified Arps** — hyperbolic with b limited to [{B_MIN}, {B_MAX}], then exponential once instantaneous nominal decline reaches a {DMIN_EFFECTIVE_ANNUAL:.0%} effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Integral stops at {ECONOMIC_LIMIT_BBLPD:.0f} bbl/d or {APP_FORECAST_DAYS} days. This is the modified hyperbolic PHDwin and ARIES expose. It does not use the app's one-point prior, so a window with one positive rate is unscored.
 * **Duong** — `q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )`, with m in (1.001, 1.70] and a in (0, 10]. Needs at least three positive rates.
 * **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.
@@ -420,7 +441,7 @@ Percent error is `(forecast - actual) / actual * 100`. Positive means the foreca
 
 ## Headline: 36-month cumulative oil
 
-Current app against modified Arps. Median absolute percent error, signed P10 and P90, and signed-median bias.
+Current app (held out) against modified Arps and Duong. Median absolute percent error, signed P10 and P90, and signed-median bias.
 
 {_markdown_table(headline, columns)}
 
@@ -430,9 +451,15 @@ Current app against modified Arps. Median absolute percent error, signed P10 and
 
 ## Current app fit coverage
 
-The app fits qi, di, and b when it has at least {EURPredictor.min_fit_points} positive rates. One positive rate is the type-curve prior described above. Those rows are scored, because that is what the app produces, and they are counted below as prior and as underdetermined (`n_fit_points` < 3). b is capped at {EURPredictor.b_max}, and short fits can pin on that cap. Duong and SEPD are not fit on fewer than three positive rates. Modified Arps is not fit on fewer than two and does not use the prior.
+The app returns a forecast for every well with a positive rate. One positive rate is the type-curve prior and is counted below as prior and as underdetermined (`n_fit_points` < 3). `Median m or b` is the median of the value stored as `b`: Duong m on a multi-point fit, or the hyperbolic b on a one-point prior. Duong and SEPD are not fit on fewer than three positive rates. Modified Arps is not fit on fewer than two and does not use the prior.
 
 {diag_md}
+
+## Held-out priors
+
+Each row is the prior fit on the other folds and then applied to the test wells. `Multi` is `duong` or `legacy`. `De one` is the one-point first-year effective decline.
+
+{_fold_markdown(fold_rows or [])}
 
 ## Bakken
 
@@ -441,8 +468,18 @@ The app fits qi, di, and b when it has at least {EURPredictor.min_fit_points} po
 
 
 def main():
+    from backtest.priors import (
+        build_cases,
+        full_sample_priors,
+        held_out_priors,
+        write_shipped_priors,
+    )
+
     wells, production, source = load_inputs()
-    errors, references = run_hindcast(wells, production)
+    cases = build_cases(wells, production)
+    app_priors, fold_rows = held_out_priors(cases)
+    write_shipped_priors(full_sample_priors(cases))
+    errors, references = run_hindcast(wells, production, app_priors=app_priors)
     table = scoreboard_table(errors)
     texas_errors = errors[errors["play"].isin(list(TEXAS_PLAYS))]
     bakken_errors = errors[errors["play"].isin(list(BAKKEN_PLAYS))]
@@ -466,11 +503,14 @@ def main():
         diag_out = pd.concat([diag_out, bakken_out], ignore_index=True)
     diag_out.to_csv(diag_path, index=False)
     REPORT_PATH.write_text(render_report(
-        source, wells, written, diagnostics, references, bakken_diagnostics
+        source, wells, written, diagnostics, references, bakken_diagnostics, fold_rows
     ))
     print(f"wrote {REPORT_PATH}")
     print(f"wrote {scoreboard_path}")
-    headline = written[(written["target"] == "36m") & (written["model"].isin(["current_app", "modified_arps"]))]
+    headline = written[
+        (written["target"] == "36m")
+        & (written["model"].isin(["current_app", "modified_arps", "duong"]))
+    ]
     print(headline.to_string(index=False))
 
 

@@ -1,0 +1,426 @@
+"""Choose modified-Duong priors on training wells and score the rest.
+
+Folds are assigned inside each play. A well's prior is fit on the other
+folds only. The search is a fixed grid in ``src.eur_predictor``. Nothing
+in the fit looks at production after the well's own window.
+
+The published scoreboard passes these held-out priors into the app. The
+priors written to ``src/play_priors.json`` are the same search on every
+well of the play, for the interactive app when a play is known. The
+scoreboard does not read that file.
+"""
+
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from backtest.hindcast import (
+    HORIZON_MONTHS,
+    WINDOW_MONTHS,
+    actual_cumulative,
+    first_month_uptime,
+    horizon_day,
+    late_life_eur,
+    month_index_frame,
+)
+from backtest.legacy import legacy_params, legacy_rate
+from backtest.models import APP_FORECAST_DAYS, ECONOMIC_LIMIT_BBLPD, integrate_daily
+from src.eur_predictor import (
+    A_GRID,
+    B_ONE_GRID,
+    DE_ONE_GRID,
+    DEFAULT_PRIOR,
+    K_GRID,
+    M_GRID,
+    EURPredictor,
+)
+
+SEED = 4860
+N_FOLDS = 5
+# Stay inside the merge bar on the training wells. A new prior also has to
+# lower the training 36-month median absolute error by more than MIN_GAIN
+# before it replaces the legacy curve. Smaller moves are noise on a fold.
+SLACK = (1.0, 2.0)
+MIN_GAIN = 2.0
+PLAYS = ("wolfcamp", "bone_spring", "middle_bakken", "three_forks")
+MULTI_WINDOWS = ("60d", "90d", "180d")
+ONE_WINDOWS = ("30d",)
+TARGETS = ("12m", "24m", "36m", "eur")
+PRIORS_PATH = Path(__file__).resolve().parents[1] / "src" / "play_priors.json"
+
+
+def assign_folds(well_ids, n_folds=N_FOLDS, seed=SEED):
+    """Balanced folds. The order is a hash, so it does not depend on NumPy's RNG."""
+
+    def key(well_id):
+        return hashlib.sha256(f"{seed}:{well_id}".encode()).hexdigest()
+
+    ordered = sorted(set(well_ids), key=key)
+    return {well_id: i % n_folds for i, well_id in enumerate(ordered)}
+
+
+def build_cases(wells, production):
+    """One record per well and fit window. Actuals are for scoring priors, not for fitting a well."""
+    meta = wells.set_index("well_id")["play"].to_dict()
+    cases = []
+    for well_id, group in production.groupby("well_id", sort=True):
+        frame = month_index_frame(group)
+        play = str(meta[well_id])
+        reference = late_life_eur(frame)
+        actual = {name: actual_cumulative(frame, n) for name, n in HORIZON_MONTHS.items()}
+        actual["eur"] = None if reference is None else reference["eur_bbl"]
+        hday = {name: horizon_day(frame, n) for name, n in HORIZON_MONTHS.items()}
+        uptime, until = first_month_uptime(frame)
+        for window, n_months in WINDOW_MONTHS.items():
+            producing = frame[(frame["month_index"] <= n_months) & (frame["oil_bbl"] > 0)]
+            if producing.empty:
+                continue
+            cases.append({
+                "well_id": str(well_id),
+                "play": play,
+                "window": window,
+                "t": producing["days_midpoint"].to_numpy(dtype=float),
+                "q": producing["rate_bblpd"].to_numpy(dtype=float),
+                "actual": actual,
+                "hday": hday,
+                "early_uptime": uptime,
+                "early_until": until,
+            })
+    return cases
+
+
+def _percent(forecast, actual):
+    if forecast is None or actual is None or actual <= 0 or not np.isfinite(forecast):
+        return np.nan
+    return (forecast - actual) / actual * 100.0
+
+
+def _volumes(packed, case):
+    predictor = EURPredictor()
+
+    def fn(time, packed=tuple(packed)):
+        return predictor.curve(time, *packed)
+
+    out = {}
+    for target in ("12m", "24m", "36m"):
+        day = case["hday"][target]
+        actual = case["actual"][target]
+        if day is None or actual is None:
+            out[target] = np.nan
+            continue
+        try:
+            forecast = integrate_daily(fn, day)
+        except (ValueError, FloatingPointError, OverflowError):
+            forecast = None
+        out[target] = _percent(forecast, actual)
+    actual_eur = case["actual"]["eur"]
+    try:
+        forecast_eur = integrate_daily(
+            fn,
+            APP_FORECAST_DAYS,
+            q_limit=ECONOMIC_LIMIT_BBLPD,
+            max_day=APP_FORECAST_DAYS,
+        )
+    except (ValueError, FloatingPointError, OverflowError):
+        forecast_eur = None
+    out["eur"] = _percent(forecast_eur, actual_eur)
+    return out
+
+
+def _legacy_volumes(case):
+    params = legacy_params(case["t"], case["q"])
+
+    def fn(time, params=params):
+        return legacy_rate(time, *params)
+
+    out = {}
+    for target in ("12m", "24m", "36m"):
+        day = case["hday"][target]
+        actual = case["actual"][target]
+        if day is None or actual is None:
+            out[target] = np.nan
+            continue
+        try:
+            forecast = integrate_daily(fn, day)
+        except (ValueError, FloatingPointError, OverflowError):
+            forecast = None
+        out[target] = _percent(forecast, actual)
+    try:
+        forecast_eur = integrate_daily(
+            fn,
+            APP_FORECAST_DAYS,
+            q_limit=ECONOMIC_LIMIT_BBLPD,
+            max_day=APP_FORECAST_DAYS,
+        )
+    except (ValueError, FloatingPointError, OverflowError):
+        forecast_eur = None
+    out["eur"] = _percent(forecast_eur, case["actual"]["eur"])
+    return out
+
+
+def attach_legacy(cases):
+    """Cache the previous app's percent errors on each case. Fit once."""
+    for case in cases:
+        if "legacy" not in case:
+            case["legacy"] = _legacy_volumes(case)
+    return cases
+
+
+def _fit_params(case, prior):
+    predictor = EURPredictor()
+    packed, _method = predictor.forecast_parameters(
+        case["t"],
+        case["q"],
+        prior,
+        early_uptime=case["early_uptime"],
+        early_until=case["early_until"],
+    )
+    return packed
+
+
+def _cell_stats(errors):
+    values = np.asarray(list(errors), dtype=float)
+    values = values[np.isfinite(values)]
+    if len(values) == 0:
+        return None
+    return {
+        "med": float(np.median(np.abs(values))),
+        "bias": float(np.median(values)),
+        "p90": float(np.percentile(values, 90)),
+        "n": int(len(values)),
+    }
+
+
+def _score_prior(cases, prior, legacy_by_key):
+    """Median absolute error by window and target, plus the legacy gap."""
+    buckets = {}
+    for case in cases:
+        packed = _fit_params(case, prior)
+        volumes = _volumes(packed, case)
+        for target, error in volumes.items():
+            buckets.setdefault((case["window"], target), []).append(error)
+    cells = {}
+    gap = 0.0
+    primary = []
+    bias_penalty = 0.0
+    p90_penalty = 0.0
+    for key, errors in buckets.items():
+        stats = _cell_stats(errors)
+        if stats is None:
+            continue
+        cells[key] = stats
+        window, target = key
+        legacy_errors = [
+            legacy_by_key[id(case)][target]
+            for case in cases
+            if case["window"] == window
+        ]
+        legacy_stats = _cell_stats(legacy_errors)
+        if legacy_stats is not None:
+            gap += max(0.0, stats["med"] - legacy_stats["med"] - 0.0)
+            # Kept separately so the slack test can ignore the raw gap.
+            stats["legacy_med"] = legacy_stats["med"]
+            stats["excess"] = stats["med"] - legacy_stats["med"]
+        if target == "36m":
+            primary.append(stats["med"])
+        bias_penalty += abs(stats["bias"])
+        p90_penalty += max(0.0, stats["p90"])
+    if not primary:
+        return None
+    return {
+        "primary": float(np.mean(primary)),
+        "bias_penalty": bias_penalty,
+        "p90_penalty": p90_penalty,
+        "cells": cells,
+    }
+
+
+def _legacy_map(cases):
+    return {id(case): case["legacy"] for case in cases}
+
+
+def _excess(scored):
+    total = 0.0
+    worst = 0.0
+    for stats in scored["cells"].values():
+        excess = stats.get("excess", 0.0)
+        if excess > 0:
+            total += excess
+            worst = max(worst, excess)
+    return total, worst
+
+
+def _acceptable(scored, slack):
+    _total, worst = _excess(scored)
+    return worst <= slack
+
+
+def choose_prior(cases, grids=None):
+    """Grid-search one prior for ``cases``. Every case is a training well.
+
+    ``grids`` overrides the module grids in tests. Returns the prior dict.
+    """
+    if not cases:
+        return dict(DEFAULT_PRIOR)
+    attach_legacy(cases)
+    legacy_by_key = _legacy_map(cases)
+    grids = grids or {}
+    b_one_grid = grids.get("b_one", B_ONE_GRID)
+    de_one_grid = grids.get("de_one", DE_ONE_GRID)
+    m_grid = grids.get("m", M_GRID)
+    a_grid = grids.get("a", A_GRID)
+    k_grid = grids.get("k", K_GRID)
+
+    one_cases = [case for case in cases if case["window"] in ONE_WINDOWS]
+    one = _best_one_point(one_cases, legacy_by_key, b_one_grid, de_one_grid)
+    multi_cases = [case for case in cases if case["window"] in MULTI_WINDOWS]
+    multi = _best_multi(multi_cases, legacy_by_key, one, m_grid, a_grid, k_grid)
+    prior = dict(DEFAULT_PRIOR)
+    prior.update(one)
+    prior.update(multi)
+    return prior
+
+
+def _best_one_point(cases, legacy_by_key, b_grid, de_grid):
+    if not cases:
+        return {"b_one": DEFAULT_PRIOR["b_one"], "de_one": DEFAULT_PRIOR["de_one"]}
+    base = dict(DEFAULT_PRIOR)
+    candidates = []
+    for b_one in b_grid:
+        for de_one in de_grid:
+            prior = dict(base)
+            prior["b_one"] = float(b_one)
+            prior["de_one"] = float(de_one)
+            scored = _score_prior(cases, prior, legacy_by_key)
+            if scored is not None:
+                candidates.append((prior, scored))
+    picked = _pick(
+        candidates,
+        is_anchor=lambda prior: math.isclose(prior["b_one"], 1.2) and math.isclose(prior["de_one"], 0.70),
+    )
+    return {"b_one": picked["b_one"], "de_one": picked["de_one"]}
+
+
+def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid):
+    if not cases:
+        return {
+            "m": DEFAULT_PRIOR["m"],
+            "a_prior": DEFAULT_PRIOR["a_prior"],
+            "k": DEFAULT_PRIOR["k"],
+            "multi": DEFAULT_PRIOR["multi"],
+        }
+    candidates = []
+    legacy = dict(DEFAULT_PRIOR)
+    legacy.update(one)
+    legacy["multi"] = "legacy"
+    scored = _score_prior(cases, legacy, legacy_by_key)
+    if scored is not None:
+        candidates.append((legacy, scored))
+    for m in m_grid:
+        for a_prior in a_grid:
+            for k in k_grid:
+                prior = dict(DEFAULT_PRIOR)
+                prior.update(one)
+                prior["multi"] = "duong"
+                prior["m"] = float(m)
+                prior["a_prior"] = float(a_prior)
+                prior["k"] = float(k)
+                scored = _score_prior(cases, prior, legacy_by_key)
+                if scored is not None:
+                    candidates.append((prior, scored))
+    picked = _pick(candidates, is_anchor=lambda prior: prior.get("multi") == "legacy")
+    return {
+        "m": picked["m"],
+        "a_prior": picked["a_prior"],
+        "k": picked["k"],
+        "multi": picked.get("multi", "duong"),
+    }
+
+
+def _pick(candidates, is_anchor=None):
+    """Smallest training-set regression, then lowest 36-month error, then tighter tails.
+
+    ``is_anchor`` marks the legacy candidate. It is kept when the best
+    alternative does not beat its 36-month error by ``MIN_GAIN`` and the
+    anchor itself is inside the slack.
+    """
+    if not candidates:
+        return dict(DEFAULT_PRIOR)
+
+    def rank(item):
+        prior, scored = item
+        total, worst = _excess(scored)
+        # Prefer a prior that stays inside the slack. Past that, minimize the violation.
+        for slack in SLACK:
+            if worst <= slack:
+                band = slack
+                break
+        else:
+            band = 100.0 + worst
+        return (band, total, scored["primary"], scored["bias_penalty"], scored["p90_penalty"])
+
+    prior, scored = min(candidates, key=rank)
+    if is_anchor is None or is_anchor(prior):
+        return prior
+    anchors = [item for item in candidates if is_anchor(item[0])]
+    if not anchors:
+        return prior
+    anchor_prior, anchor_scored = anchors[0]
+    _total, worst = _excess(anchor_scored)
+    if worst <= SLACK[-1] and scored["primary"] > anchor_scored["primary"] - MIN_GAIN:
+        return anchor_prior
+    return prior
+
+
+def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
+    """Map well id to the prior fit without that well.
+
+    Folds are assigned per play. Wells whose play is outside the four
+    scoreboard plays share one extra group so a caller can still ask.
+    """
+    attach_legacy(cases)
+    by_play = {}
+    for case in cases:
+        by_play.setdefault(case["play"], []).append(case)
+    chosen = {}
+    report = []
+    for play, play_cases in by_play.items():
+        # One row per well, so folds split wells rather than well-windows.
+        well_ids = [case["well_id"] for case in play_cases]
+        folds = assign_folds(well_ids, n_folds=n_folds, seed=seed)
+        for fold in range(n_folds):
+            train = [case for case in play_cases if folds[case["well_id"]] != fold]
+            test_ids = [well_id for well_id, assigned in folds.items() if assigned == fold]
+            if not test_ids:
+                continue
+            prior = choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR)
+            for well_id in test_ids:
+                chosen[well_id] = prior
+            report.append({"play": play, "fold": fold, "n_test": len(test_ids), **prior})
+    return chosen, report
+
+
+def full_sample_priors(cases, grids=None):
+    """The same search on every well of a play. Not used for the published scores."""
+    by_play = {}
+    for case in cases:
+        by_play.setdefault(case["play"], []).append(case)
+    table = {}
+    for play, play_cases in by_play.items():
+        table[play] = choose_prior(play_cases, grids=grids)
+    return table
+
+
+def write_shipped_priors(table, path=PRIORS_PATH):
+    path.write_text(json.dumps(table, indent=2, sort_keys=True) + "\n")
+    return path
+
+
+def load_shipped_priors(path=PRIORS_PATH):
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text())
