@@ -34,6 +34,9 @@ from backtest.legacy import legacy_params, legacy_rate
 from backtest.models import APP_FORECAST_DAYS, ECONOMIC_LIMIT_BBLPD, integrate_daily
 from src.eur_predictor import (
     A_GRID,
+    ANCHOR_CAP,
+    ANCHOR_S_GRID,
+    ANCHOR_W_GRID,
     B_ONE_GRID,
     DE_ONE_GRID,
     DEFAULT_PRIOR,
@@ -41,6 +44,8 @@ from src.eur_predictor import (
     M_GRID,
     EURPredictor,
     _scale_q1,
+    anchor_scale,
+    dmin_per_day,
 )
 
 # Months used to draw one play-level rate profile. The one-rate Duong shape
@@ -76,6 +81,11 @@ MULTI_WINDOWS = ("60d", "90d", "180d")
 TAIL_SCALE_GRID = tuple(round(0.90 + 0.02 * i, 2) for i in range(16))
 TAIL_SLACK = 1.0
 TAIL_STRENGTH = 8.0
+# 30-day one-rate anchor. A uniform scale does not pass this slack: low
+# first-month rates are too low and high ones are too high, so one factor
+# widens the median. s * (q_median / q) ** w can move both tails. The cap
+# matches EURPredictor.anchor_scale.
+ANCHOR_SLACK = 1.0
 ONE_WINDOWS = ("30d",)
 TARGETS = ("12m", "24m", "36m", "eur")
 PRIORS_PATH = Path(__file__).resolve().parents[1] / "src" / "play_priors.json"
@@ -666,6 +676,132 @@ def _with_one_rate_profile(prior, cases):
     return out
 
 
+def _anchor_curve(case, prior):
+    """Unscaled 30-day type curve for one well, and its horizon integrals.
+
+    Returns (rate, day grid, daily rate, horizon volumes), or None when this
+    case is not a one-rate 30-day fit. Horizon volumes have no economic limit.
+    EUR is computed later, after the anchor scale, because the limit is not linear.
+    """
+    if case.get("window") != "30d":
+        return None
+    t = np.asarray(case["t"], dtype=float)
+    q = np.asarray(case["q"], dtype=float)
+    if len(t) < 1 or len(t) >= EURPredictor.min_fit_points:
+        return None
+    if not np.isfinite(q[0]) or q[0] <= 0:
+        return None
+    b = float(prior["b_one"])
+    de = float(prior["de_one"])
+    di = float(dmin_per_day(de))
+    qi = float(q[0]) * (1.0 + b * di * float(t[0])) ** (1.0 / b)
+    predictor = EURPredictor()
+    grid = np.arange(1, predictor.forecast_days + 1, dtype=float)
+    daily = np.asarray(predictor.rate(grid, qi, di, b), dtype=float)
+    until = float(case.get("early_until") or 0.0)
+    uptime = float(case.get("early_uptime") or 1.0)
+    if until > 0.0 and uptime < 0.999:
+        daily = np.where(grid <= until, daily * uptime, daily)
+    volumes = {}
+    for name in ("12m", "24m", "36m"):
+        day = case["hday"].get(name)
+        actual = case["actual"].get(name)
+        if day is None or actual is None or actual <= 0:
+            volumes[name] = np.nan
+            continue
+        last = int(np.floor(day))
+        if last < 2:
+            volumes[name] = np.nan
+            continue
+        volumes[name] = float(np.trapezoid(daily[:last], grid[:last]))
+    return float(q[0]), grid, daily, volumes
+
+
+def _eur_volume(grid, daily):
+    above = np.flatnonzero(daily >= ECONOMIC_LIMIT_BBLPD)
+    if len(above) == 0 or int(above[-1]) + 1 < 2:
+        return 0.0
+    last = int(above[-1]) + 1
+    return float(np.trapezoid(daily[:last], grid[:last]))
+
+
+def _anchor_errors(prepared, spec):
+    buckets = {name: [] for name in TARGETS}
+    for rate, grid, daily, volumes, actual in prepared:
+        scale = anchor_scale(rate, spec, cap=ANCHOR_CAP)
+        for name in ("12m", "24m", "36m"):
+            forecast = volumes[name] * scale
+            act = actual[name]
+            if act is None or not np.isfinite(act) or act <= 0 or not np.isfinite(forecast):
+                buckets[name].append(np.nan)
+            else:
+                buckets[name].append((forecast - act) / act * 100.0)
+        act = actual["eur"]
+        forecast_eur = _eur_volume(grid, daily * scale)
+        if act is None or not np.isfinite(act) or act <= 0 or not np.isfinite(forecast_eur):
+            buckets["eur"].append(np.nan)
+        else:
+            buckets["eur"].append((forecast_eur - act) / act * 100.0)
+    return {name: _cell_stats(values) for name, values in buckets.items()}
+
+
+def choose_one_anchor(cases, prior, s_grid=None, w_grid=None):
+    """Level and log-shrink weight for the 30-day one-rate curve.
+
+    ``s`` multiplies every well. ``w`` pulls the well's rate toward the
+    training median in log space. A cell has to keep every training horizon's
+    median absolute error within ``ANCHOR_SLACK`` of the unanchored type curve.
+    Among those, the lowest 36-month median absolute error wins. Returns None
+    when this play has no 30-day one-rate wells.
+    """
+    s_grid = ANCHOR_S_GRID if s_grid is None else s_grid
+    w_grid = ANCHOR_W_GRID if w_grid is None else w_grid
+    prepared = []
+    for case in cases:
+        built = _anchor_curve(case, prior)
+        if built is None:
+            continue
+        rate, grid, daily, volumes = built
+        prepared.append((rate, grid, daily, volumes, case["actual"]))
+    if not prepared:
+        return None
+    q_med = float(np.median([row[0] for row in prepared]))
+    base_spec = {"q_med": q_med, "s": 1.0, "w": 0.0}
+    base = _anchor_errors(prepared, base_spec)
+    if any(base[name] is None for name in TARGETS):
+        return {"q_med": q_med, "s": 1.0, "w": 0.0}
+    best = (1.0, 0.0)
+    best_rank = None
+    for level in s_grid:
+        for weight in w_grid:
+            spec = {"q_med": q_med, "s": float(level), "w": float(weight)}
+            stats = _anchor_errors(prepared, spec)
+            if any(stats[name] is None for name in TARGETS):
+                continue
+            if any(stats[name]["med"] > base[name]["med"] + ANCHOR_SLACK + 1e-9 for name in TARGETS):
+                continue
+            rank = (
+                stats["36m"]["med"],
+                abs(stats["36m"]["bias"]),
+                stats["12m"]["med"] + stats["24m"]["med"],
+                float(level),
+                float(weight),
+            )
+            if best_rank is None or rank < best_rank:
+                best_rank = rank
+                best = (float(level), float(weight))
+    return {"q_med": q_med, "s": best[0], "w": best[1]}
+
+
+def _with_one_anchor(prior, cases):
+    spec = choose_one_anchor(cases, prior)
+    if spec is None:
+        return prior
+    out = dict(prior)
+    out["one_anchor"] = spec
+    return out
+
+
 def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
     """Map well id to the prior fit without that well.
 
@@ -692,12 +828,18 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
             prior = _with_bone_spring_180(play, prior, train)
             prior = _with_one_rate_profile(prior, train)
             prior = _with_tail_scales(prior, train)
+            prior = _with_one_anchor(prior, train)
             for well_id in test_ids:
                 chosen[well_id] = prior
             spec = prior.get("duong_180") if isinstance(prior.get("duong_180"), dict) else None
             one = prior.get("one_duong") if isinstance(prior.get("one_duong"), dict) else None
             scales = prior.get("tail_scales") or {}
-            flat = {key: value for key, value in prior.items() if key not in ("one_duong", "tail_scales")}
+            anchor = prior.get("one_anchor") if isinstance(prior.get("one_anchor"), dict) else None
+            flat = {
+                key: value
+                for key, value in prior.items()
+                if key not in ("one_duong", "tail_scales", "one_anchor")
+            }
             report.append({
                 "play": play,
                 "fold": fold,
@@ -711,6 +853,9 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
                 "scale_60": scales.get("60d"),
                 "scale_90": scales.get("90d"),
                 "scale_180": scales.get("180d"),
+                "anchor_s": None if anchor is None else anchor["s"],
+                "anchor_w": None if anchor is None else anchor["w"],
+                "anchor_q": None if anchor is None else anchor["q_med"],
             })
     return chosen, report
 
@@ -725,7 +870,8 @@ def full_sample_priors(cases, grids=None):
         prior = _with_bone_spring_blend(play, choose_prior(play_cases, grids=grids))
         prior = _with_bone_spring_180(play, prior, play_cases)
         prior = _with_one_rate_profile(prior, play_cases)
-        table[play] = _with_tail_scales(prior, play_cases)
+        prior = _with_tail_scales(prior, play_cases)
+        table[play] = _with_one_anchor(prior, play_cases)
     return table
 
 
