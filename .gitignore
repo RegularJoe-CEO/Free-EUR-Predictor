@@ -7,3 +7,4 @@ outputs/
 !tests/fixtures/*.csv
 .pytest_cache/
 *.pyc
+backtest/results/stream_cache/

@@ -13,11 +13,26 @@ from ui.hindcast_band import FIT_WINDOWS, PLAYS, format_pct, load_scoreboard
 
 WINDOW_LABEL = {30: "30 days", 60: "60 days", 90: "90 days", 180: "180 days"}
 TARGET_LABEL = {
-    "12m": "12-month oil",
-    "24m": "24-month oil",
-    "36m": "36-month oil",
-    "eur": "late-life EUR",
+    "oil": {
+        "12m": "12-month oil",
+        "24m": "24-month oil",
+        "36m": "36-month oil",
+        "eur": "late-life EUR",
+    },
+    "gas": {
+        "12m": "12-month gas",
+        "24m": "24-month gas",
+        "36m": "36-month gas",
+        "eur": "late-life EUR",
+    },
+    "water": {
+        "12m": "12-month water",
+        "24m": "24-month water",
+        "36m": "36-month water",
+        "eur": "late-life EUR",
+    },
 }
+LOSS_KEY = {"oil": "Oil", "gas": "Gas", "water": "Water"}
 # Named in the comparison table, plus SEPD so a loss against it is not dropped.
 BASELINES = (
     ("modified_arps", "Modified Arps"),
@@ -47,11 +62,12 @@ def _scored_error(row) -> float | None:
     return float(row["median_abs_pct_error"])
 
 
-def comparison_36m(path: Path | None = None) -> pd.DataFrame:
-    """Median absolute percent error on 36-month oil, app against Arps and Duong."""
-    frame = load_scoreboard(path)
+def comparison_36m(path: Path | None = None, stream: str = "oil") -> pd.DataFrame:
+    """Median absolute percent error on 36-month volume, app against Arps and Duong."""
+    frame = load_scoreboard(path, stream=stream)
     rows = []
-    for play, label in PLAYS:
+    plays = [(play, label) for play, label in PLAYS if play in set(frame["play"])] if len(frame) else []
+    for play, label in plays:
         for window in FIT_WINDOWS:
             app = _scored_error(_match(frame, play, window, "36m", "current_app"))
             arps = _scored_error(_match(frame, play, window, "36m", "modified_arps"))
@@ -68,16 +84,20 @@ def comparison_36m(path: Path | None = None) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def losses(path: Path | None = None) -> pd.DataFrame:
+def losses(path: Path | None = None, stream: str = "oil") -> pd.DataFrame:
     """Cells where the app's median absolute error is higher than a scored baseline.
 
     A baseline with nothing scored is not a win for the app and not a loss.
     """
-    frame = load_scoreboard(path)
+    frame = load_scoreboard(path, stream=stream)
+    labels = TARGET_LABEL[stream]
+    key = LOSS_KEY[stream]
+    columns = ["Play", "Window", key, "App", "Baseline", "Baseline error"]
     rows = []
-    for play, label in PLAYS:
+    plays = [(play, label) for play, label in PLAYS if play in set(frame["play"])] if len(frame) else []
+    for play, label in plays:
         for window in FIT_WINDOWS:
-            for target in TARGET_LABEL:
+            for target in labels:
                 app_row = _match(frame, play, window, target, "current_app")
                 app_error = _scored_error(app_row)
                 if app_error is None:
@@ -90,10 +110,10 @@ def losses(path: Path | None = None) -> pd.DataFrame:
                         {
                             "Play": label,
                             "Window": WINDOW_LABEL[window],
-                            "Oil": TARGET_LABEL[target],
+                            key: labels[target],
                             "App": format_pct(app_error),
                             "Baseline": model_label,
                             "Baseline error": format_pct(base_error),
                         }
                     )
-    return pd.DataFrame(rows, columns=LOSS_COLUMNS)
+    return pd.DataFrame(rows, columns=columns)

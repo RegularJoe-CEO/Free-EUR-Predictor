@@ -171,8 +171,24 @@ def _scoreboard_path(path: Path | None) -> Path:
     return SCOREBOARD_PATH if path is None else path
 
 
-def load_scoreboard(path: Path | None = None) -> pd.DataFrame:
-    return pd.read_csv(_scoreboard_path(path))
+def load_scoreboard(path: Path | None = None, stream: str | None = "oil") -> pd.DataFrame:
+    """Scoreboard rows for one stream. ``oil`` is the default. ``None`` returns every stream."""
+    frame = pd.read_csv(_scoreboard_path(path))
+    if stream is None or "stream" not in frame.columns:
+        if stream in (None, "oil"):
+            return frame
+        return frame.iloc[0:0].copy()
+    values = frame["stream"].fillna("oil").astype(str).str.strip().replace({"": "oil"})
+    return frame.loc[values == stream].reset_index(drop=True)
+
+
+def scored_plays(stream: str = "oil", path: Path | None = None) -> tuple[str, ...]:
+    """Plays that have a current-app row for ``stream``."""
+    frame = load_scoreboard(path, stream=stream)
+    if frame.empty or "model" not in frame.columns:
+        return ()
+    found = frame.loc[frame["model"] == "current_app", "play"].drop_duplicates()
+    return tuple(str(play) for play in found)
 
 
 def _row_from_frame(frame: pd.DataFrame, play: str, window_days: int, target: str) -> ErrorRow | None:
@@ -212,9 +228,10 @@ def error_row(
     window_days: int,
     target: str = "eur",
     path: Path | None = None,
+    stream: str = "oil",
 ) -> ErrorRow | None:
     """One current-app scoreboard row. ``target`` is ``eur``, ``36m``, ``24m``, or ``12m``."""
-    frame = load_scoreboard(path)
+    frame = load_scoreboard(path, stream=stream)
     return _row_from_frame(frame, play, window_days, target)
 
 
@@ -234,14 +251,27 @@ def row_is_noisy(row: ErrorRow) -> bool:
     return high_over_median > TAIL_CAP or low_under_median > TAIL_CAP
 
 
-def band_source(play: str, window_days: int, path: Path | None = None) -> tuple[ErrorRow | None, str]:
-    """Late-life EUR, or 36-month oil when that EUR tail is too wide."""
-    late = error_row(play, window_days, "eur", path)
-    months = error_row(play, window_days, "36m", path)
+_MONTH_LABEL = {
+    "oil": "36-month cumulative oil",
+    "gas": "36-month cumulative gas",
+    "water": "36-month cumulative water",
+}
+
+
+def band_source(
+    play: str,
+    window_days: int,
+    path: Path | None = None,
+    stream: str = "oil",
+) -> tuple[ErrorRow | None, str]:
+    """Late-life EUR, or the 36-month row when that EUR tail is too wide."""
+    late = error_row(play, window_days, "eur", path, stream=stream)
+    months = error_row(play, window_days, "36m", path, stream=stream)
+    month_label = _MONTH_LABEL.get(stream, "36-month cumulative")
     if late is not None and not row_is_noisy(late):
         return late, "late-life EUR"
     if months is not None:
-        return months, "36-month cumulative oil"
+        return months, month_label
     return late, "late-life EUR"
 
 
@@ -288,9 +318,15 @@ def volume_band(forecast: float, row: ErrorRow, target_label: str = "late-life E
     )
 
 
-def display_band(forecast: float, play: str, window_days: int, path: Path | None = None) -> VolumeBand | None:
-    """Band the page shows for one play and fit window."""
-    row, label = band_source(play, window_days, path)
+def display_band(
+    forecast: float,
+    play: str,
+    window_days: int,
+    path: Path | None = None,
+    stream: str = "oil",
+) -> VolumeBand | None:
+    """Band the page shows for one play, fit window, and stream."""
+    row, label = band_source(play, window_days, path, stream=stream)
     if row is None or not np.isfinite(row.bias_pct):
         return None
     return volume_band(forecast, row, label)
