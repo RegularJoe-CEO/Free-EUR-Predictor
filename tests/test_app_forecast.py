@@ -125,14 +125,27 @@ def test_bone_spring_180_day_uses_duong_names():
     assert parameter_text(anchored).startswith("60-day blend")
 
 
-def test_gas_has_no_oil_band():
+def test_gas_band_comes_from_the_gas_scoreboard():
+    from ui.hindcast_band import error_row
+
     parsed = load_production((ROOT / "sample_well.csv").read_bytes())
     case = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_mscfd", economic_limit=50)
+    oil = error_row("wolfcamp", 90, "36m")
+    gas = error_row("wolfcamp", 90, "36m", stream="gas")
     assert case.ok
     assert case.is_oil is False
-    assert case.band is None
     assert case.unit == "MMscf"
-    assert "rate_p10" not in case.export_csv
+    assert case.band is not None
+    assert case.band.row.n_wells == gas.n_wells == 118
+    assert gas.median_abs_pct != oil.median_abs_pct
+    assert "rate_p10" in case.export_csv
+    assert "eur_p50_mmscf" in case.export_csv
+    water = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_bwpd", economic_limit=50)
+    assert water.band is None
+    assert water.unit == "Mbbl"
+    bakken = compute_case(parsed, fit_window=90, play="middle_bakken", rate_col="rate_bwpd", economic_limit=50)
+    assert bakken.band is not None
+    assert bakken.band.row.n_wells == 68
 
 
 def test_ui_copy_has_no_em_dash():
@@ -330,6 +343,31 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     downloads = [button.label for button in app.download_button]
     assert "Download forecast CSV" in downloads
     assert "Download one-page PDF" in downloads
+
+
+def test_streamlit_gas_stream_shows_the_measured_band():
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90)
+    app.run()
+    app.button(key="try_sample").click().run()
+    stream = next(box for box in app.selectbox if box.label == "Stream")
+    assert stream.options == ["Oil (BOPD)", "Gas (Mscf/d)"]
+    stream.set_value("gas").run()
+    assert not app.exception
+    shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
+    assert "MMscf" in shown
+    assert "P90" in shown and "P50" in shown and "P10" in shown
+    text = _app_text(app)
+    assert "118 wells" in text
+    app.selectbox(key="play").set_value("middle_bakken").run()
+    water = next(box for box in app.selectbox if box.label == "Stream")
+    assert water.options == ["Oil (BOPD)", "Gas (Mscf/d)", "Water (BWPD)"]
+    water.set_value("water").run()
+    assert not app.exception
+    shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
+    assert "Mbbl" in shown
+    assert "68 wells" in text or "68 wells" in _app_text(app)
 
 
 def test_scoreboard_line_names_the_band_row():

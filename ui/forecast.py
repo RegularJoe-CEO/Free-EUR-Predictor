@@ -7,6 +7,7 @@ The decline math is not reimplemented. The app model is called through
 
 from __future__ import annotations
 
+import json
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +35,7 @@ from ui.hindcast_band import (
     format_pct,
     format_volume,
     play_label,
+    scored_plays,
 )
 from ui.parse_production import ParseResult
 
@@ -115,6 +117,39 @@ class ForecastCase:
     blend_weight: float | None = None
 
 
+def stream_name(rate_col: str) -> str:
+    if rate_col == "rate_bblpd":
+        return "oil"
+    if rate_col == "rate_bwpd":
+        return "water"
+    return "gas"
+
+
+def _stream_units(rate_col: str) -> tuple[bool, str, str, str]:
+    if rate_col == "rate_bblpd":
+        return True, "MBO", "bbl", "Oil rate (BOPD)"
+    if rate_col == "rate_bwpd":
+        return False, "Mbbl", "bbl", "Water rate (BWPD)"
+    return False, "MMscf", "Mscf", "Gas rate (Mscf/d)"
+
+
+def _priors_for(stream: str, play: str, priors):
+    """Oil keeps the shipped oil prior. Gas and water use their own file when the play was scored."""
+    if stream == "oil":
+        return priors, True
+    if priors is not None:
+        return priors, "eur_ratio" in priors
+    from src.eur_predictor import DEFAULT_PRIOR
+
+    path = Path(__file__).resolve().parents[1] / "src" / f"play_priors_{stream}.json"
+    if path.exists() and play in scored_plays(stream):
+        table = json.loads(path.read_text())
+        prior = table.get(play)
+        if isinstance(prior, dict):
+            return prior, "eur_ratio" in prior
+    return dict(DEFAULT_PRIOR), False
+
+
 def compute_case(
     parsed: ParseResult,
     *,
@@ -125,17 +160,16 @@ def compute_case(
     priors=None,
 ) -> ForecastCase:
     frame = parsed.frame
-    is_oil = rate_col == "rate_bblpd"
-    unit = "MBO" if is_oil else "MMscf"
-    volume_name = "bbl" if is_oil else "Mscf"
-    rate_label = "Oil rate (BOPD)" if is_oil else "Gas rate (Mscf/d)"
+    stream = stream_name(rate_col)
+    is_oil, unit, volume_name, rate_label = _stream_units(rate_col)
     history_days, history_rate, history_volume = _history(frame, rate_col)
     empty_arps = ArpsResult(False, "", None, None, None, None, np.array([]), np.array([]), False)
+    stream_priors, use_ratio = _priors_for(stream, play, priors)
 
     try:
         result = EURPredictor(economic_limit=economic_limit).predict(
             frame, early_days=float(fit_window), rate_col=rate_col, play=play,
-            priors=priors, use_eur_ratio=is_oil,
+            priors=stream_priors, use_eur_ratio=use_ratio,
         )
     except Exception as exc:
         result = {"ok": False, "reason": str(exc), "method": "not_enough_data", "n_points": 0}
@@ -177,7 +211,7 @@ def compute_case(
             n_months=parsed.n_months,
             short_history=parsed.n_months < WINDOW_MONTHS[int(fit_window)],
             band=None,
-            coverage=fit_coverage(int(fit_window), play),
+            coverage=fit_coverage(int(fit_window), play) if is_oil else None,
             arps=arps,
             export_csv="",
         )
@@ -208,7 +242,9 @@ def compute_case(
             np.allclose([qi, di, b], [arps.qi, arps.di, arps.b], rtol=1e-4, atol=1e-5)
         )
 
-    band = display_band(eur_thousands, play, int(fit_window)) if is_oil else None
+    band = None
+    if play in scored_plays(stream):
+        band = display_band(eur_thousands, play, int(fit_window), stream=stream)
 
     case = ForecastCase(
         ok=True,
@@ -243,7 +279,7 @@ def compute_case(
         n_months=parsed.n_months,
         short_history=parsed.n_months < WINDOW_MONTHS[int(fit_window)],
         band=band,
-        coverage=fit_coverage(int(fit_window), play),
+        coverage=fit_coverage(int(fit_window), play) if is_oil else None,
         arps=arps,
         export_csv="",
         blend_weight=_optional_float(result.get("blend_weight")),
@@ -288,7 +324,10 @@ def _history(frame: pd.DataFrame, rate_col: str) -> tuple[np.ndarray, np.ndarray
     rate = pd.to_numeric(frame[rate_col], errors="coerce").to_numpy(dtype=float)
     mask = np.isfinite(days) & np.isfinite(rate)
     days, rate = days[mask], rate[mask]
-    month_col = "oil_bbl_month" if rate_col == "rate_bblpd" else "gas_mcf_month"
+    month_col = {
+        "rate_bblpd": "oil_bbl_month",
+        "rate_bwpd": "water_bbl_month",
+    }.get(rate_col, "gas_mcf_month")
     reported = None
     if month_col in frame.columns:
         reported = pd.to_numeric(frame[month_col], errors="coerce").to_numpy(dtype=float)[mask]
@@ -424,7 +463,7 @@ def forecast_csv(case: ForecastCase, well_name: str = "") -> str:
     if not case.ok or len(case.forecast_days) < 2:
         return ""
     name = well_name.replace("\n", " ").replace("\r", " ")
-    unit_key = "mbo" if case.is_oil else "mmscf"
+    unit_key = {"rate_bblpd": "mbo", "rate_bwpd": "mbbl"}.get(case.rate_col, "mmscf")
     eur = displayed_eur(case)
     lines = [
         f"# well_name,{name}",
@@ -454,12 +493,15 @@ def _monthly_frame(case: ForecastCase) -> pd.DataFrame:
         last = max(last, float(case.arps.days[-1]))
     starts, ends, labels, exclusive = _export_bins(case, last)
     actual_rate, actual_cum = _monthly_actuals(case, starts, ends, exclusive=exclusive)
-    volume = "bbl" if case.is_oil else "mscf"
+    volume = {"rate_bblpd": "bbl", "rate_bwpd": "bbl"}.get(case.rate_col, "mscf")
     columns: dict[str, object] = {
         "month": np.arange(1, len(ends) + 1),
         "date": labels,
     }
-    if case.is_oil:
+    if case.rate_col == "rate_bwpd":
+        columns["actual_water_rate_bbl_d"] = np.round(actual_rate, 2)
+        columns["actual_water_cum_bbl"] = np.round(actual_cum, 1)
+    elif case.is_oil:
         columns["actual_oil_rate_bbl_d"] = np.round(actual_rate, 2)
         columns["actual_oil_cum_bbl"] = np.round(actual_cum, 1)
     else:
@@ -626,6 +668,8 @@ def _cumulative(days: np.ndarray, rate: np.ndarray) -> np.ndarray:
 
 
 def _rate_unit(case: ForecastCase) -> str:
+    if case.rate_col == "rate_bwpd":
+        return "BWPD"
     return "BOPD" if case.is_oil else "Mscf/d"
 
 
@@ -695,9 +739,10 @@ def _life_text(case: ForecastCase) -> str:
     if case.life_days is None:
         return ""
     if "36-month forecast times" in case.reason:
+        noun = {"rate_bblpd": "oil", "rate_bwpd": "water"}.get(case.rate_col, "gas")
         return (
             " EUR is the 36-month forecast times the play ratio of late-life EUR "
-            "to actual 36-month oil. The tail after month 36 starts at that rate "
+            f"to actual 36-month {noun}. The tail after month 36 starts at that rate "
             "and is extended so the integral matches the EUR."
         )
     years = case.life_days / 365.25
@@ -734,9 +779,10 @@ def arps_text(case: ForecastCase) -> str:
 
 
 def band_summary(case: ForecastCase) -> str:
-    if not case.is_oil:
+    if case.band is None and not case.is_oil:
         return (
-            "The hindcast is oil. No P10/P90 band is drawn for gas, and the gas EUR is not a reserves category."
+            f"No held-out {stream_name(case.rate_col)} row for this play. "
+            "The EUR is the model integral, not a reserves category."
         )
     if case.band is None:
         return "No scoreboard row was found for this play and fit window."
@@ -767,8 +813,8 @@ def short_history_text(case: ForecastCase) -> str | None:
 
 def scoreboard_line(case: ForecastCase) -> str:
     """Play, window, well count, and median error for the row behind the band."""
-    if not case.is_oil:
-        return "The scoreboard is oil, so this gas forecast has no P90 to P10 band."
+    if case.band is None and not case.is_oil:
+        return f"No scoreboard row for this {stream_name(case.rate_col)} forecast."
     if case.band is None:
         return "No scoreboard row for this play and fit window."
     row = case.band.row
@@ -898,7 +944,12 @@ def chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
     unit = _rate_unit(case)
     model, actual = endpoint_rates(case)
     covers = model is not None
-    if case.is_oil:
+    if case.rate_col == "rate_bwpd":
+        cumulative = (
+            "The lower panel is cumulative water (Mbbl). "
+            "The forecast there starts from water already produced."
+        )
+    elif case.is_oil:
         cumulative = (
             "The lower panel is cumulative oil (MBO). "
             "The forecast there starts from oil already produced."
@@ -1003,7 +1054,12 @@ def draw_cumulative(ax, case: ForecastCase, *, span: str, compact: bool = False)
     plotted.extend(_plot_arps(ax, case, x_max, volume=True))
     plotted.extend(_plot_actuals(ax, case, x_max, log_scale=False, volume=True))
     _mark_fit_window(ax, case, x_max, fonts["marker"])
-    ylabel = "Cumulative oil (MBO)" if case.is_oil else f"Cumulative gas ({case.unit})"
+    if case.rate_col == "rate_bwpd":
+        ylabel = "Cumulative water (Mbbl)"
+    elif case.is_oil:
+        ylabel = "Cumulative oil (MBO)"
+    else:
+        ylabel = f"Cumulative gas ({case.unit})"
     _finish_axis(
         ax,
         case,
@@ -1285,7 +1341,10 @@ def make_pdf(
 
     fig = plt.figure(figsize=(8.5, 11), dpi=120)
     fig.patch.set_facecolor("white")
-    title = "Early-life oil EUR" if case.is_oil else "Early-life gas EUR"
+    title = {
+        "rate_bblpd": "Early-life oil EUR",
+        "rate_bwpd": "Early-life water EUR",
+    }.get(case.rate_col, "Early-life gas EUR")
     fig.text(0.07, 0.965, title, fontsize=16, color=INK, fontname="DejaVu Sans")
     fig.text(
         0.07,

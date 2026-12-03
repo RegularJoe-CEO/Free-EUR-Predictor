@@ -502,6 +502,9 @@ def render_report(source, wells, table, diagnostics, references, bakken_diagnost
 
     pdq_url = source.get("pdq_url", "")
     permit_url = source.get("horizontal_permits_url", "")
+    from backtest.streams import stream_markdown
+
+    stream_note = stream_markdown()
     return f"""# Backtest scoreboard
 
 Regenerate this file and `backtest/results/scoreboard.csv` from the cached wells with:
@@ -612,6 +615,8 @@ On that same 227-well cache, refitting b and the first-year decline on a wider g
 ## Bakken
 
 {bakken_section}
+
+{stream_note}
 """
 
 
@@ -658,6 +663,11 @@ def main():
         written[col] = written[col].round(2)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     scoreboard_path = RESULTS_DIR / "scoreboard.csv"
+    preserved_streams = None
+    if scoreboard_path.exists():
+        previous = pd.read_csv(scoreboard_path)
+        if "stream" in previous.columns:
+            preserved_streams = previous[previous["stream"].isin(["gas", "water"])]
     errors_path = RESULTS_DIR / "well_errors.csv"
     diag_path = RESULTS_DIR / "fit_diagnostics.csv"
     written.to_csv(scoreboard_path, index=False)
@@ -679,8 +689,13 @@ def main():
         extra.insert(0, "sample", "midland" if play == "midland" else "dj")
         diag_out = pd.concat([diag_out, extra], ignore_index=True)
     diag_out.to_csv(diag_path, index=False)
+    oil_written = written
+    if preserved_streams is not None and len(preserved_streams):
+        oil_rows = written.copy()
+        oil_rows.insert(0, "stream", "oil")
+        pd.concat([oil_rows, preserved_streams], ignore_index=True).to_csv(scoreboard_path, index=False)
     REPORT_PATH.write_text(render_report(
-        source, wells, written, report_diag, references, bakken_diagnostics, fold_rows,
+        source, wells, oil_written, report_diag, references, bakken_diagnostics, fold_rows,
         eur_ratio_rows,
     ))
     print(f"wrote {REPORT_PATH}")

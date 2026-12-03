@@ -3,6 +3,7 @@
 import hashlib
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -45,10 +46,38 @@ def test_existing_play_files_match_main():
         assert _sha256(ROOT / relative) == expected
 
 
+def _oil_scoreboard(frame):
+    if "stream" not in frame.columns:
+        return frame
+    stream = frame["stream"].fillna("oil").astype(str).str.strip().replace({"": "oil"})
+    return frame.loc[stream.eq("oil")].drop(columns=["stream"])
+
+
+def test_oil_cells_match_main():
+    """Gas and water rows must not move an oil cell. Compared to main 3f954e2."""
+    main = pd.read_csv(Path(__file__).parent / "fixtures" / "scoreboard_main_3f954e2.csv")
+    current = _oil_scoreboard(pd.read_csv(SCOREBOARD))
+    keys = ["play", "fit_window", "target", "model"]
+    merged = main.merge(current, on=keys, suffixes=("_main", "_now"))
+    assert len(merged) == len(main) == len(current)
+    for column in (
+        "n_wells",
+        "n_scored",
+        "median_abs_pct_error",
+        "p10_pct_error",
+        "p90_pct_error",
+        "bias_signed_median_pct",
+    ):
+        left = merged[f"{column}_main"]
+        right = merged[f"{column}_now"]
+        assert left.isna().eq(right.isna()).all()
+        assert np.allclose(left.to_numpy(dtype=float), right.to_numpy(dtype=float), equal_nan=True)
+
+
 def test_existing_plays_stay_within_two_points_of_main():
     """Adding Midland and the DJ Basin must not worsen an existing current-app cell by more than 2 points."""
     main = pd.read_csv(MAIN_SCOREBOARD)
-    current = pd.read_csv(SCOREBOARD)
+    current = _oil_scoreboard(pd.read_csv(SCOREBOARD))
     main = main[(main["model"] == "current_app") & (main["play"].isin(EXISTING_PLAYS))]
     current = current[(current["model"] == "current_app") & (current["play"].isin(EXISTING_PLAYS))]
     merged = main.merge(current, on=["play", "fit_window", "target"], suffixes=("_main", "_now"))

@@ -28,6 +28,22 @@ def test_wolfcamp_180_day_matches_the_headline_numbers():
     assert early["Duong"] == "n/a"
 
 
+def test_gas_and_water_tables_match_the_scoreboard():
+    from ui.hindcast_band import scored_plays
+
+    gas = comparison_36m(stream="gas")
+    water = comparison_36m(stream="water")
+    assert set(scored_plays("gas")) == {
+        "wolfcamp", "bone_spring", "eagle_ford", "middle_bakken", "three_forks", "midland", "dj_basin",
+    }
+    assert set(scored_plays("water")) == {"middle_bakken", "three_forks", "dj_basin"}
+    wolf = gas[(gas["Play"] == "Wolfcamp") & (gas["Window"] == "180 days")].iloc[0]
+    assert wolf["App"] == "26.3%"
+    bakken = water[(water["Play"] == "Middle Bakken") & (water["Window"] == "180 days")].iloc[0]
+    assert bakken["App"] == "15.0%"
+    assert "wolfcamp" not in scored_plays("water")
+
+
 def test_the_only_loss_is_three_forks_90_day_against_duong():
     table = losses()
     assert len(table) == 1

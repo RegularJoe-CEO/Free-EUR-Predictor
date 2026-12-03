@@ -31,6 +31,7 @@ from ui.hindcast_band import (
     format_edge,
     format_volume,
     play_label,
+    scored_plays,
 )
 from ui.parse_production import ProductionError, ParseResult, load_production
 
@@ -190,19 +191,43 @@ def _main_picks(parsed: ParseResult | None) -> dict:
             key="fit_window",
             help="Rates after this day are left out of the fit.",
         )
-    stream = "oil"
-    if parsed is not None and "rate_mscfd" in parsed.frame.columns:
-        gas = pd.to_numeric(parsed.frame["rate_mscfd"], errors="coerce")
-        if gas.notna().any():
-            if "stream" not in st.session_state:
-                st.session_state.stream = "oil"
-            stream = st.selectbox(
-                "Stream",
-                options=["oil", "gas"],
-                format_func=lambda name: "Oil (BOPD)" if name == "oil" else "Gas (Mscf/d)",
-                key="stream",
-            )
+    stream = _stream_picker(parsed, play)
     return {"play": play, "fit_window": int(fit_window), "stream": stream}
+
+
+def _stream_choices(parsed: ParseResult | None, play: str) -> list[str]:
+    """Oil, plus gas or water when the file has that column and the play was backtested."""
+    choices = ["oil"]
+    if parsed is None:
+        return choices
+    frame = parsed.frame
+    if _column_present(frame, "rate_mscfd") and play in scored_plays("gas"):
+        choices.append("gas")
+    if _column_present(frame, "rate_bwpd") and play in scored_plays("water"):
+        choices.append("water")
+    return choices
+
+
+def _column_present(frame, column: str) -> bool:
+    if column not in frame.columns:
+        return False
+    values = pd.to_numeric(frame[column], errors="coerce")
+    return bool(values.notna().any())
+
+
+def _stream_picker(parsed: ParseResult | None, play: str) -> str:
+    choices = _stream_choices(parsed, play)
+    labels = {"oil": "Oil (BOPD)", "gas": "Gas (Mscf/d)", "water": "Water (BWPD)"}
+    if choices == ["oil"]:
+        return "oil"
+    if st.session_state.get("stream") not in choices:
+        st.session_state.stream = "oil"
+    return st.selectbox(
+        "Stream",
+        options=choices,
+        format_func=lambda name: labels[name],
+        key="stream",
+    )
 
 
 def _sidebar(unit: str) -> dict:
@@ -255,7 +280,7 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
     eur = displayed_eur(case)
     arps_value = "Not fit" if eur["arps"] is None else _amount(eur["arps"], case.unit)
     with st.container(border=True):
-        if case.is_oil and case.band is not None:
+        if case.band is not None:
             model, p90, p50, p10, arps = st.columns(5)
             model.metric(
                 "Model EUR",
@@ -335,8 +360,26 @@ def _accuracy() -> None:
         "Modified Arps needs two rates, so its 30-day cells are blank."
     )
     st.dataframe(comparison_36m(), hide_index=True, width="stretch")
-    st.markdown("**Where the app is behind**")
-    behind = losses()
+    _behind(losses(), "oil")
+    if scored_plays("gas"):
+        st.markdown(
+            "**Gas.** The same model on casinghead or wellhead gas, for plays whose public file reports it. "
+            "Median absolute percent error on 36-month cumulative gas."
+        )
+        st.dataframe(comparison_36m(stream="gas"), hide_index=True, width="stretch")
+        _behind(losses(stream="gas"), "gas")
+    if scored_plays("water"):
+        st.markdown(
+            "**Water.** The same model on produced water for North Dakota and the DJ Basin, "
+            "the caches that report it. Median absolute percent error on 36-month cumulative water."
+        )
+        st.dataframe(comparison_36m(stream="water"), hide_index=True, width="stretch")
+        _behind(losses(stream="water"), "water")
+
+
+def _behind(behind, stream: str) -> None:
+    title = {"oil": "**Where the app is behind**", "gas": "**Where the gas forecast is behind**", "water": "**Where the water forecast is behind**"}
+    st.markdown(title[stream])
     if behind.empty:
         st.markdown(
             "On every scored cell, the app's median absolute error is at or below "
@@ -345,8 +388,7 @@ def _accuracy() -> None:
         return
     st.markdown(
         "Median absolute percent error is higher than modified Arps, Duong, or SEPD in these cells. "
-        "A baseline counts only when it was scored. "
-        "Every other scored cell is at or ahead of those three."
+        "A baseline counts only when it was scored."
     )
     st.dataframe(behind, hide_index=True, width="stretch")
 
@@ -370,9 +412,10 @@ def _how() -> None:
         "and the integral to the economic limit is still the P50 on the page."
     )
     st.markdown(
-        "**Data.** The scoreboard is single-well oil from the Texas Railroad Commission "
-        "(Wolfcamp, Bone Spring, and Eagle Ford) and from the North Dakota Industrial Commission "
-        "(Middle Bakken and Three Forks). "
+        "**Data.** The oil scoreboard is single-well oil from the Texas Railroad Commission "
+        "(Wolfcamp, Bone Spring, Eagle Ford, and Midland) and from North Dakota and Colorado. "
+        "Gas uses the same decline on the wells whose public file reports gas. "
+        "Water is Middle Bakken, Three Forks, and the DJ Basin. "
         "Each well is scored on folds that did not include it. "
         "Modified Arps on the chart uses the same fit window and no play prior."
     )
@@ -407,7 +450,7 @@ if st.session_state.get("source_bytes"):
         _error = f"{SAMPLE_PATH.name} is not in this install."
 
 _picks = _main_picks(_parsed)
-_unit = "BOPD" if _picks["stream"] == "oil" else "Mscf/d"
+_unit = {"oil": "BOPD", "gas": "Mscf/d", "water": "BWPD"}[_picks["stream"]]
 _side = _sidebar(_unit)
 
 if _error:
@@ -420,7 +463,7 @@ with forecast_tab:
         _empty()
     else:
         with st.spinner("Fitting the decline..."):
-            _rate_col = "rate_bblpd" if _picks["stream"] == "oil" else "rate_mscfd"
+            _rate_col = {"oil": "rate_bblpd", "gas": "rate_mscfd", "water": "rate_bwpd"}[_picks["stream"]]
             _case: ForecastCase = compute_case(
                 _parsed,
                 fit_window=_picks["fit_window"],
@@ -433,7 +476,7 @@ with forecast_tab:
             _bits.append("oil as a rate")
         else:
             _bits.append("oil from monthly volume")
-        if "rate_bwpd" in _parsed.frame.columns:
+        if "rate_bwpd" in _parsed.frame.columns and _picks["play"] not in scored_plays("water"):
             _bits.append("water loaded, not forecast")
         st.markdown(" | ".join(_bits))
         for _note in _parsed.notes:

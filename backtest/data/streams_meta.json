@@ -1,0 +1,20 @@
+{
+  "built_at": "2026-12-03T22:12:37Z",
+  "ndic": {
+    "gas": "Oil sheet Gas, Mcf, same row as the cached oil (higher oil if a month repeats)",
+    "water": "Oil sheet Wtr, bbl",
+    "n_rows": 14533
+  },
+  "dj": {
+    "gas": "GasProduced, Mcf, summed across Niobrara/Codell formations the oil cache keeps",
+    "water": "WaterProduced, bbl, same rows",
+    "n_rows": 17541
+  },
+  "texas": {
+    "gas_column": "LEASE_CSGD_PROD_VOL",
+    "water_column": null,
+    "gas_unit": "Mcf",
+    "water": "The lease-cycle table has no water column.",
+    "n_rows": 70031
+  }
+}
