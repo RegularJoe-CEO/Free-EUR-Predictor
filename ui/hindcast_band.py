@@ -39,6 +39,7 @@ WINDOW_MONTHS = {30: 1, 60: 2, 90: 3, 180: 6}
 PLAYS = (
     ("wolfcamp", "Wolfcamp"),
     ("bone_spring", "Bone Spring"),
+    ("eagle_ford", "Eagle Ford"),
     ("middle_bakken", "Middle Bakken"),
     ("three_forks", "Three Forks"),
 )
@@ -46,6 +47,7 @@ PLAYS = (
 PLAY_SAMPLE = {
     "wolfcamp": "texas",
     "bone_spring": "texas",
+    "eagle_ford": "eagle_ford",
     "middle_bakken": "bakken",
     "three_forks": "bakken",
 }

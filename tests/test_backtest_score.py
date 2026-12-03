@@ -126,9 +126,35 @@ def test_classify_play_keeps_the_two_plays_apart():
     assert classify_play("PHANTOM (WOLFCAMP)") == "wolfcamp"
     assert classify_play("SANDBAR (BONE SPRING)") == "bone_spring"
     assert classify_play("MCKITTRICK (UPPER BONE SPRINGS)") == "bone_spring"
+    assert classify_play("EAGLEVILLE (EAGLE FORD-1)") == "eagle_ford"
+    assert classify_play("BRISCOE RANCH (EAGLEFORD)") == "eagle_ford"
     assert classify_play("SPRABERRY (TREND AREA)") is None
     assert classify_play("SALLIE ANN (SPRABERRY-WOLFCAMP)") is None
     assert classify_play("WOLFBONE (TREND AREA)") is None
+    assert classify_play("EAGLE FORD-WOLFCAMP") is None
+
+
+def test_expansion_keeps_core_wells_and_adds_shorter_histories():
+    from backtest.fetch_public import choose_sample
+
+    wells = []
+    for index in range(30):
+        wells.append({"api8": f"{index:08d}", "play": "wolfcamp", "first_year": 2014, "n_months": 120})
+        wells.append({"api8": f"{1000 + index:08d}", "play": "bone_spring", "first_year": 2014, "n_months": 120})
+    for index in range(15):
+        wells.append({"api8": f"{2000 + index:08d}", "play": "wolfcamp", "first_year": 2018, "n_months": 48})
+        wells.append({"api8": f"{3000 + index:08d}", "play": "bone_spring", "first_year": 2018, "n_months": 48})
+        wells.append({"api8": f"{4000 + index:08d}", "play": "eagle_ford", "first_year": 2014, "n_months": 120})
+        wells.append({"api8": f"{5000 + index:08d}", "play": "eagle_ford", "first_year": 2019, "n_months": 40})
+    sample, rule = choose_sample(wells)
+    kept = {well["api8"] for well in sample}
+    assert all(f"{index:08d}" in kept for index in range(30))
+    assert all(f"{1000 + index:08d}" in kept for index in range(30))
+    assert rule["added_beyond_core"]["wolfcamp"] == 15
+    assert rule["added_beyond_core"]["bone_spring"] == 15
+    assert rule["counts"]["eagle_ford"] == 30
+    assert rule["min_months"] == 36
+    assert rule["core"]["min_months"] >= 84
 
 
 def test_daf318_record_positions():

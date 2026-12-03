@@ -226,7 +226,7 @@ def _header(compact: bool):
         "Early-life oil EUR from the first 30 to 180 days. "
         "Two or more rates use modified Duong, with m from the play you select. "
         "Bone Spring stays modified hyperbolic. "
-        "Hindcast on RRC Districts 08 and 8A and NDIC Bakken, 5-fold by well. "
+        "Hindcast on RRC Permian, Eagle Ford, and NDIC Bakken, 5-fold by well. "
         f"[BACKTEST.md]({BACKTEST_URL})."
     )
     st.caption(headline_180())
