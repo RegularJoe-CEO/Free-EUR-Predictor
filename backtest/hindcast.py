@@ -265,6 +265,7 @@ def hindcast_well(frame, app_prior=None):
                         play=play,
                         early_uptime=early_uptime,
                         early_until=early_until,
+                        early_days=180.0 if window == "180d" else None,
                     )
                 else:
                     params = FITTERS[model](days, rates)

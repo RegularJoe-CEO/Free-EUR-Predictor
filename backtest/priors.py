@@ -49,9 +49,10 @@ MIN_GAIN = 2.0
 PLAYS = ("wolfcamp", "bone_spring", "middle_bakken", "three_forks")
 # 90-day Bone Spring blend. On each training fold of the 5-fold by-well split
 # (seed 4860) the search picked this same cell: Duong weight 0.75, m=1.45,
-# a shrunk toward 8, k=8. It is the only window where that search lowered
+# a shrunk toward 8, k=8. It is the only window where that blend lowered
 # held-out 36-month error without raising another held-out cell by more than
-# 2 points. 60-day and 180-day blends did not, so those windows stay hyperbolic.
+# 2 points. The 60-day window stays hyperbolic. The 180-day window is a
+# separate modified-Duong search, not this blend.
 BONE_SPRING_90_BLEND = {
     "weight": 0.75,
     "m": 1.45,
@@ -396,6 +397,39 @@ def _with_bone_spring_blend(play, prior):
     return out
 
 
+def choose_duong_180(cases):
+    """Modified Duong for Bone Spring at 180 days, or None to keep the hyperbolic.
+
+    Same grid and same gate as ``choose_prior``, scored only on the 180-day
+    window. A cell has to cut the training 36-month median absolute error by
+    more than 2 points without raising another horizon on that window by more
+    than 2. The returned prior is m, a_prior, and k.
+    """
+    window_cases = [case for case in cases if case.get("window") == "180d"]
+    if not window_cases:
+        return None
+    picked = choose_prior(window_cases)
+    if picked.get("multi") != "duong":
+        return None
+    return {
+        "m": float(picked["m"]),
+        "a_prior": float(picked["a_prior"]),
+        "k": float(picked["k"]),
+    }
+
+
+def _with_bone_spring_180(play, prior, cases):
+    """Attach a 180-day Duong prior when that window's own search picks one."""
+    if play != "bone_spring":
+        return prior
+    spec = choose_duong_180(cases)
+    if spec is None:
+        return prior
+    out = dict(prior)
+    out["duong_180"] = spec
+    return out
+
+
 def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
     """Map well id to the prior fit without that well.
 
@@ -419,9 +453,19 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
                 continue
             prior = choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR)
             prior = _with_bone_spring_blend(play, prior)
+            prior = _with_bone_spring_180(play, prior, train)
             for well_id in test_ids:
                 chosen[well_id] = prior
-            report.append({"play": play, "fold": fold, "n_test": len(test_ids), **prior})
+            spec = prior.get("duong_180") if isinstance(prior.get("duong_180"), dict) else None
+            report.append({
+                "play": play,
+                "fold": fold,
+                "n_test": len(test_ids),
+                **prior,
+                "m_180": None if spec is None else spec["m"],
+                "a_180": None if spec is None else spec["a_prior"],
+                "k_180": None if spec is None else spec["k"],
+            })
     return chosen, report
 
 
@@ -432,7 +476,8 @@ def full_sample_priors(cases, grids=None):
         by_play.setdefault(case["play"], []).append(case)
     table = {}
     for play, play_cases in by_play.items():
-        table[play] = _with_bone_spring_blend(play, choose_prior(play_cases, grids=grids))
+        prior = _with_bone_spring_blend(play, choose_prior(play_cases, grids=grids))
+        table[play] = _with_bone_spring_180(play, prior, play_cases)
     return table
 
 
