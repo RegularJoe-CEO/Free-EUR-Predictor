@@ -12,13 +12,13 @@ from src.eur_predictor import EURPredictor
 from ui.forecast import (
     SPAN_DAYS,
     ForecastCase,
+    arps_text,
+    band_detail,
     compute_case,
     make_figure,
     make_pdf,
     parameter_text,
-    arps_text,
-    band_detail,
-    band_summary,
+    scoreboard_line,
     short_history_text,
 )
 from ui.hindcast_band import (
@@ -26,7 +26,6 @@ from ui.hindcast_band import (
     PLAYS,
     default_fit_window,
     format_edge,
-    format_number,
     format_volume,
     headline_180,
     markdown_36m,
@@ -49,44 +48,65 @@ st.markdown(
     """
     <style>
       [data-testid="stMainBlockContainer"], .block-container {
-        padding-top: 0.7rem;
-        padding-bottom: 1rem;
-        max-width: 1080px;
+        padding-top: 1rem;
+        padding-bottom: 7rem;
+        max-width: 1120px;
       }
       [data-testid="stToolbar"], footer, [data-testid="stDecoration"] { display: none; }
       header[data-testid="stHeader"] { background: transparent; }
-      h1 { margin-bottom: 0.15rem; }
+      h1 { margin-bottom: 0.2rem; }
       .eyebrow {
-        font-size: 0.72rem;
+        font-size: 0.8rem;
         letter-spacing: 0.14em;
         text-transform: uppercase;
         color: #1f1c18;
-        font-weight: 600;
-        margin: 0 0 0.1rem 0;
+        font-weight: 650;
+        margin: 0 0 0.15rem 0;
       }
       .side-label {
-        font-size: 0.72rem;
+        font-size: 0.82rem;
         letter-spacing: 0.12em;
         text-transform: uppercase;
         color: #1f1c18;
-        font-weight: 600;
-        margin: 0.7rem 0 0.2rem 0;
+        font-weight: 650;
+        margin: 0.85rem 0 0.25rem 0;
       }
-      div[data-testid="stMetric"] {
-        background: #faf9f6;
-        border: 1px solid #d4cfc3;
-        border-top: 3px solid #1e3a4c;
-        padding: 0.35rem 0.7rem 0.25rem;
-      }
-      [data-testid="stCaptionContainer"],
-      [data-testid="stCaptionContainer"] p,
-      [data-testid="stCaptionContainer"] span,
-      .stCaption,
-      .stCaption p {
+      [data-testid="stWidgetLabel"] p {
+        font-size: 1.02rem !important;
         color: #1f1c18 !important;
-        font-size: 15px !important;
+      }
+      [data-testid="stMain"] [data-testid="stMarkdownContainer"] p {
+        font-size: 18px;
+        line-height: 1.45;
+        color: #1f1c18;
+      }
+      button [data-testid="stMarkdownContainer"] p {
+        color: inherit !important;
+        font-size: 1rem !important;
+        line-height: 1.2 !important;
+      }
+      [data-testid="stCaptionContainer"] p {
+        color: #1f1c18 !important;
+        font-size: 17px !important;
         line-height: 1.45 !important;
       }
+      div[data-testid="stMetric"] {
+        background: transparent;
+        border: none;
+        padding: 0.15rem 0.15rem 0.05rem 0;
+      }
+      [data-testid="stMetricLabel"] p,
+      [data-testid="stMetricLabel"] {
+        font-size: 1rem !important;
+        font-weight: 650 !important;
+        color: #1f1c18 !important;
+      }
+      [data-testid="stMetricValue"] {
+        font-size: 1.45rem !important;
+        line-height: 1.2 !important;
+        color: #1e3a4c !important;
+      }
+      [data-testid="stImageContainer"] { margin: 0.35rem 0 0.15rem 0; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -157,16 +177,15 @@ def _settings(parsed: ParseResult | None):
                 stream = st.selectbox(
                     "Stream",
                     options=["oil", "gas"],
-                    format_func=lambda name: "Oil (bbl/d)" if name == "oil" else "Gas (Mscf/d)",
+                    format_func=lambda name: "Oil (BOPD)" if name == "oil" else "Gas (Mscf/d)",
                     key="stream",
                 )
-        unit = "bbl/d" if stream == "oil" else "Mscf/d"
-        if "econ_limit" not in st.session_state:
-            st.session_state.econ_limit = float(EURPredictor.economic_limit_default)
+        unit = "BOPD" if stream == "oil" else "Mscf/d"
         limit = st.number_input(
             f"Economic limit ({unit})",
             min_value=1.0,
             max_value=5000.0,
+            value=float(EURPredictor.economic_limit_default),
             step=1.0,
             key="econ_limit",
             help=(
@@ -175,11 +194,14 @@ def _settings(parsed: ParseResult | None):
             ),
         )
         st.markdown('<p class="side-label">Chart</p>', unsafe_allow_html=True)
-        if "log_rate" not in st.session_state:
-            st.session_state.log_rate = True
         if "chart_span" not in st.session_state:
             st.session_state.chart_span = "36 months"
-        log_scale = st.checkbox("Log rate", key="log_rate")
+        log_scale = st.checkbox(
+            "Log rate",
+            value=True,
+            key="log_rate",
+            help="Log scale on the rate chart. Cumulative oil stays on a linear scale.",
+        )
         span = st.selectbox("Chart range", options=list(SPAN_DAYS), key="chart_span")
     return {
         "play": play,
@@ -225,9 +247,115 @@ def _empty():
             "The sample well is 90 days of daily oil, gas, and water."
         )
         st.markdown(
-            "You get the model EUR, the modified Arps baseline on the same rates, "
-            "and a P10/P90 band taken from the published hindcast errors for the play and fit window you pick. "
-            "P50 is the model integral. It is not a reserves category."
+            "You get the model EUR, a P90, P50, and P10 from the held-out scoreboard, "
+            "and the modified Arps EUR on the same rates. "
+            "P50 is the model EUR bias-corrected from that scoreboard. It is not a reserves category."
+        )
+
+
+def _amount(value: float | None, unit: str, *, high: bool = False, low: bool = False) -> str:
+    if high or low:
+        text = format_edge(value if value is not None else float("nan"), capped_high=high, capped_low=low)
+        if text == "Not bounded":
+            return text
+        return f"{text} {unit}"
+    return format_volume(value, unit)
+
+
+def _chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
+    if case.is_oil:
+        cumulative = "The lower panel is cumulative oil (MBO)."
+    else:
+        cumulative = f"The lower panel is cumulative gas ({case.unit})."
+    if case.band is None:
+        lead = (
+            "Points are the actual rates. The forecast and the dashed modified Arps line "
+            "start at the end of the fit window."
+        )
+    else:
+        lead = (
+            "P90, P50, and P10 start at the model rate at the end of the fit, "
+            "and their cumulative starts at the oil already produced. "
+            "The bias correction applies only after that day and ramps in over 12 months, "
+            "so the integral to the economic limit is still the displayed EUR."
+        )
+    parts = [lead, cumulative]
+    if log_scale:
+        parts.append("Zero rates are omitted on the log scale.")
+    if span != "Economic limit" and case.life_days is not None:
+        parts.append(f"Charts show {span}. EUR is the integral out to {case.life_days / 365.25:.1f} years.")
+    return " ".join(parts)
+
+
+def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
+    arps_value = "Not fit"
+    if case.arps.ok and case.arps.eur_volume is not None:
+        arps_value = _amount(case.arps.eur_volume / 1000.0, case.unit)
+    with st.container(border=True):
+        if case.is_oil and case.band is not None:
+            model, p90, p50, p10, arps = st.columns(5)
+            model.metric(
+                "Model EUR",
+                _amount(case.eur_thousands, case.unit),
+                help=f"Integral of the model rate, before the hindcast correction. {format_volume(case.eur_thousands, case.unit)}.",
+            )
+            p90.metric(
+                "P90",
+                _amount(case.band.p90, case.unit, low=case.band.p90_capped),
+                help="Low case from the 90th percentile of signed hindcast error, capped at one fifth of P50.",
+            )
+            p50.metric(
+                "P50",
+                _amount(case.band.p50, case.unit),
+                help="Bias-corrected median: model EUR / (1 + median signed error / 100).",
+            )
+            p10.metric(
+                "P10",
+                _amount(case.band.p10, case.unit, high=case.band.p10_capped),
+                help="High case from the 10th percentile of signed hindcast error. Wider than 5 times P50 is shown as above that cap.",
+            )
+            arps.metric(
+                "Arps EUR",
+                arps_value,
+                help="Modified hyperbolic on the same fit window, without the play prior.",
+            )
+            st.markdown("P50 is the model EUR bias-corrected from the held-out scoreboard.")
+        else:
+            model, arps = st.columns(2)
+            model.metric("Model EUR", _amount(case.eur_thousands, case.unit))
+            arps.metric(
+                "Arps EUR",
+                arps_value,
+                help="Modified hyperbolic on the same fit window, without the play prior.",
+            )
+        st.markdown(scoreboard_line(case))
+
+    figure = make_figure(case, log_scale=log_scale, span=span)
+    st.pyplot(figure, clear_figure=True, width="stretch")
+    st.markdown(_chart_note(case, span, log_scale))
+    fit = parameter_text(case)
+    if fit:
+        st.markdown(fit)
+    baseline = arps_text(case)
+    if baseline:
+        st.markdown(baseline)
+
+    csv_col, pdf_col, _clear = st.columns([1, 1, 0.42])
+    with csv_col:
+        st.download_button(
+            "Download forecast CSV",
+            data=case.export_csv,
+            file_name="eur_forecast.csv",
+            mime="text/csv",
+            width="stretch",
+        )
+    with pdf_col:
+        st.download_button(
+            "Download one-page PDF",
+            data=make_pdf(case, st.session_state.source_name or "well"),
+            file_name="eur_summary.pdf",
+            mime="application/pdf",
+            width="stretch",
         )
 
 
@@ -268,7 +396,7 @@ else:
     _bits.append("oil from monthly volume")
 if "rate_bwpd" in _parsed.frame.columns:
     _bits.append("water loaded, not forecast")
-st.caption(" | ".join(_bits))
+st.markdown(" | ".join(_bits))
 for _note in _parsed.notes:
     st.caption(_note)
 
@@ -282,67 +410,7 @@ _short = short_history_text(_case)
 if _short:
     st.warning(_short)
 
-if _case.is_oil and _case.band is not None:
-    _p90, _p50, _p10 = st.columns(3)
-    _p90.metric(
-        f"P90 low ({_case.unit})",
-        format_edge(_case.band.p90, capped_low=_case.band.p90_capped),
-        help="Low case from the 90th percentile of signed hindcast error, capped at one fifth of P50.",
-        border=True,
-    )
-    _p50.metric(
-        f"P50 ({_case.unit})",
-        format_number(_case.band.p50),
-        help="Bias-corrected median outcome: model EUR / (1 + median signed error / 100).",
-        border=True,
-    )
-    _p10.metric(
-        f"P10 high ({_case.unit})",
-        format_edge(_case.band.p10, capped_high=_case.band.p10_capped),
-        help="High case from the 10th percentile of signed hindcast error. Wider than 5 times P50 is shown as above that cap.",
-        border=True,
-    )
-    st.caption(f"Model EUR {format_volume(_case.eur_thousands, _case.unit)}, before the hindcast bias correction.")
-else:
-    st.metric(f"EUR ({_case.unit})", format_number(_case.eur_thousands), border=True)
-
-_log_scale = _settings_now["log_scale"]
-_span = _settings_now["span"]
-_figure = make_figure(_case, log_scale=_log_scale, span=_span)
-st.pyplot(_figure, clear_figure=True, width="stretch")
-_chart_note = (
-    "Inside the fit window the chart shows the actual rates only. "
-    "Forecast lines start at the dashed line, where that window ends."
-)
-if _log_scale:
-    _chart_note += " Zero rates are omitted on the log scale."
-if _span != "Economic limit" and _case.life_days is not None:
-    _chart_note += (
-        f" Chart shows {_span}. EUR is the integral out to "
-        f"{_case.life_days / 365.25:.1f} years."
-    )
-st.caption(_chart_note)
-st.caption(parameter_text(_case))
-st.caption(arps_text(_case))
-st.caption(band_summary(_case))
-
-_csv_col, _pdf_col = st.columns(2)
-with _csv_col:
-    st.download_button(
-        "Download forecast CSV",
-        data=_case.export_csv,
-        file_name="eur_forecast.csv",
-        mime="text/csv",
-        width="stretch",
-    )
-with _pdf_col:
-    st.download_button(
-        "Download one-page PDF",
-        data=make_pdf(_case, st.session_state.source_name or "well"),
-        file_name="eur_summary.pdf",
-        mime="application/pdf",
-        width="stretch",
-    )
+_show_forecast(_case, log_scale=_settings_now["log_scale"], span=_settings_now["span"])
 
 with st.expander("How P10 and P90 are calculated"):
     st.markdown(band_detail(_case))

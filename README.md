@@ -6,7 +6,7 @@ With two or more rates the decline is modified Duong. m comes from a play prior,
 
 One rate cannot identify the decline. The app then scales a type curve through a rate and says it is a prior, not a fit. At 30 days the curve is the hyperbolic prior, and the rate is the observed rate moved toward the play median as above. At 60 days and longer it is the play's modified Duong profile: m and a come from the other wells, and only the rate level is scaled to the observed point. On a partial first month, that month of the forecast is scaled by days on production. In the model result, `qi`, `di`, and `b` are Duong `q1`, `a`, and `m` when the fit is Duong. On the 90-day Bone Spring blend they stay the hyperbolic qi, di, and b, and `q1`, `a`, `m`, and `blend_weight` carry the Duong side. The app labels them that way.
 
-The page plots actual rates, the model forecast, and the modified Arps baseline (the modified hyperbolic PHDwin and ARIES expose, without the play prior). For oil it also draws a P10/P90 band from the held-out error distribution for the play and fit window you select. P50 is the model EUR divided by (1 + median signed percent error / 100). The band is only as wide as that scoreboard row. See [Error band](#error-band).
+The page plots actual rates, the P50 forecast, a shaded P90 to P10 band, and the modified Arps baseline (the modified hyperbolic PHDwin and ARIES expose, without the play prior). A lower panel shows cumulative oil. For oil the band comes from the held-out error distribution for the play and fit window you select. P50 is the model EUR divided by (1 + median signed percent error / 100). The band is only as wide as that scoreboard row. See [Error band](#error-band).
 
 Held-out median absolute percent error on 36-month cumulative oil is in [BACKTEST.md](BACKTEST.md). The app rows are 5-fold by well. Baselines are not.
 
@@ -33,7 +33,7 @@ The high case, labeled P10, uses the 10th percentile of signed error. The low ca
 
 The page uses the late-life EUR row when its tails stay within 5 times that median. Otherwise it uses 36-month cumulative oil.
 
-The shaded band multiplies the forecast rate by P10/F and P90/F, so the shaded cumulative matches those EUR outcomes. It is not an uncertainty on each day's rate.
+On the chart, P90, P50, and P10 start at the model rate at the end of the fit and at the oil already produced. The scoreboard correction ramps in over the next 12 months, and the integral to the economic limit still matches those EUR outcomes. It is not an uncertainty on each day's rate.
 
 The row is late-life EUR for the current model, the play you select, and the fit window (30, 60, 90, or 180 days). Plays in the scoreboard are Wolfcamp, Bone Spring, Middle Bakken, and Three Forks. If the published P10 signed error is -100%, the high case is not a finite multiple and the app says so.
 

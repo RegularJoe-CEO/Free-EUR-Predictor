@@ -347,11 +347,11 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
         oil_array = oil_values.to_numpy(dtype=float)
         if oil[1] == "oil_volume" and cadence == "monthly":
             rates = oil_array / divisor
-            notes.append("Monthly oil was divided by the days in each month to get bbl/d.")
+            notes.append("Monthly oil was divided by the days in each month to get BOPD.")
             oil_basis = "monthly volume"
         elif oil[1] == "oil_volume":
             rates = oil_array
-            notes.append("Daily oil volume was used as bbl/d.")
+            notes.append("Daily oil volume was used as BOPD.")
             oil_basis = "daily volume"
         else:
             rates = oil_array

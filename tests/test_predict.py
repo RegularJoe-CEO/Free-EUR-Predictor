@@ -226,7 +226,8 @@ def test_streamlit_sample_well_shows_the_forecast():
     assert not app.exception
     shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
     captions = " ".join(caption.value for caption in app.caption)
-    blob = shown + " " + captions
+    markdown = " ".join(block.value for block in app.markdown)
+    blob = shown + " " + captions + " " + markdown
     assert "MBO" in shown
     assert "2,850" not in blob
     assert "+18%" not in blob
@@ -238,9 +239,9 @@ def test_streamlit_sample_well_shows_the_forecast():
     assert format_number(band.p50) in shown
     assert format_edge(band.p90, capped_low=band.p90_capped) in shown
     assert format_edge(band.p10, capped_high=band.p10_capped) in shown
-    assert "late-life EUR" in captions
-    assert "Model EUR" in captions
-    assert "q1 " in captions
+    assert "late-life EUR" in blob
+    assert "Model EUR" in blob
+    assert "q1 " in blob
 
 
 def test_tail_scale_lifts_only_after_the_last_fitted_day():

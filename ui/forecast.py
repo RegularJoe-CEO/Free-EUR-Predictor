@@ -23,7 +23,6 @@ from backtest.models import (
 from src.eur_predictor import EURPredictor
 from ui.hindcast_band import (
     WINDOW_MONTHS,
-    ErrorRow,
     FitCoverage,
     VolumeBand,
     display_band,
@@ -43,6 +42,11 @@ BAND = "#1e3a4c"
 ARPS = "#8c4a2f"
 ACTUAL = "#3f3a34"
 MONTH_DAYS = 365.25 / 12.0
+# Scoreboard correction is applied only after the fit window, and it ramps in
+# over 12 months. At the end of the fit the multiplier is 1, so the rate is
+# the model rate. K is solved so the integral to the economic limit is the
+# displayed EUR.
+RAMP_DAYS = 12.0 * MONTH_DAYS
 
 SPAN_DAYS = {
     "36 months": 365.25 * 3,
@@ -90,6 +94,7 @@ class ForecastCase:
     b_at_cap: bool
     history_days: np.ndarray
     history_rate: np.ndarray
+    history_volume: np.ndarray
     forecast_days: np.ndarray
     forecast_rate: np.ndarray
     play: str
@@ -97,7 +102,6 @@ class ForecastCase:
     n_months: int
     short_history: bool
     band: VolumeBand | None
-    context_36m: ErrorRow | None
     coverage: FitCoverage | None
     arps: ArpsResult
     export_csv: str
@@ -115,8 +119,8 @@ def compute_case(
     is_oil = rate_col == "rate_bblpd"
     unit = "MBO" if is_oil else "MMscf"
     volume_name = "bbl" if is_oil else "Mscf"
-    rate_label = "Oil (bbl/d)" if is_oil else "Gas (Mscf/d)"
-    history_days, history_rate = _history(frame, rate_col)
+    rate_label = "Oil rate (BOPD)" if is_oil else "Gas rate (Mscf/d)"
+    history_days, history_rate, history_volume = _history(frame, rate_col)
     empty_arps = ArpsResult(False, "", None, None, None, None, np.array([]), np.array([]), False)
 
     try:
@@ -155,6 +159,7 @@ def compute_case(
             b_at_cap=False,
             history_days=history_days,
             history_rate=history_rate,
+            history_volume=history_volume,
             forecast_days=np.array([]),
             forecast_rate=np.array([]),
             play=play,
@@ -162,7 +167,6 @@ def compute_case(
             n_months=parsed.n_months,
             short_history=parsed.n_months < WINDOW_MONTHS[int(fit_window)],
             band=None,
-            context_36m=None,
             coverage=fit_coverage(int(fit_window), play),
             arps=arps,
             export_csv="",
@@ -221,6 +225,7 @@ def compute_case(
         b_at_cap=b_at_cap,
         history_days=history_days,
         history_rate=history_rate,
+        history_volume=history_volume,
         forecast_days=forecast_days,
         forecast_rate=forecast_rate,
         play=play,
@@ -228,7 +233,6 @@ def compute_case(
         n_months=parsed.n_months,
         short_history=parsed.n_months < WINDOW_MONTHS[int(fit_window)],
         band=band,
-        context_36m=None,
         coverage=fit_coverage(int(fit_window), play),
         arps=arps,
         export_csv="",
@@ -260,11 +264,58 @@ def _first_year_decline(days: np.ndarray, rate: np.ndarray) -> float | None:
     return 1.0 - q_year / q_start
 
 
-def _history(frame: pd.DataFrame, rate_col: str) -> tuple[np.ndarray, np.ndarray]:
+def _history(frame: pd.DataFrame, rate_col: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Days, rate, and the volume each point represents.
+
+    A reported monthly volume is kept as stored. A monthly rate with a date
+    uses that calendar month's length. Daily points are one day of rate.
+    A monthly point with neither a volume nor a date counts as one average
+    month, not the gap to the next point, so a missing month does not inflate it.
+    """
     days = pd.to_numeric(frame["days"], errors="coerce").to_numpy(dtype=float)
     rate = pd.to_numeric(frame[rate_col], errors="coerce").to_numpy(dtype=float)
     mask = np.isfinite(days) & np.isfinite(rate)
-    return days[mask], rate[mask]
+    days, rate = days[mask], rate[mask]
+    month_col = "oil_bbl_month" if rate_col == "rate_bblpd" else "gas_mcf_month"
+    reported = None
+    if month_col in frame.columns:
+        reported = pd.to_numeric(frame[month_col], errors="coerce").to_numpy(dtype=float)[mask]
+    dates = None
+    if "date" in frame.columns:
+        dates = pd.to_datetime(frame["date"], errors="coerce").to_numpy()[mask]
+    if len(days) >= 2:
+        gaps = np.diff(np.sort(days))
+        typical = float(np.median(gaps[gaps > 0])) if np.any(gaps > 0) else 1.0
+    else:
+        typical = 1.0
+    daily = typical <= 1.5
+    volumes = np.empty(len(days), dtype=float)
+    for index, point_rate in enumerate(rate):
+        if reported is not None and np.isfinite(reported[index]):
+            volumes[index] = max(float(reported[index]), 0.0)
+            continue
+        if daily:
+            volumes[index] = max(float(point_rate), 0.0)
+            continue
+        length = _month_length(None if dates is None else dates[index])
+        if length is None:
+            length = 30.4375
+        volumes[index] = max(float(point_rate), 0.0) * length
+    return days, rate, volumes
+
+
+def _month_length(value) -> float | None:
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        return None
+    stamp = pd.Timestamp(value)
+    if pd.isna(stamp):
+        return None
+    return float(stamp.days_in_month)
 
 
 def _fit_points(frame: pd.DataFrame, rate_col: str, fit_window: int) -> tuple[np.ndarray, np.ndarray]:
@@ -338,7 +389,7 @@ def _cumulative(days: np.ndarray, rate: np.ndarray) -> np.ndarray:
 
 
 def _rate_unit(case: ForecastCase) -> str:
-    return "bbl/d" if case.is_oil else "Mscf/d"
+    return "BOPD" if case.is_oil else "Mscf/d"
 
 
 def parameter_text(case: ForecastCase) -> str:
@@ -463,9 +514,15 @@ def band_detail(case: ForecastCase) -> str:
             "Late-life EUR is used only when its tails stay within 5 times the median outcome. "
             "Otherwise the band is 36-month cumulative oil, which is measured production."
         ),
-        "The shaded band and the P50 line scale the model rate by those outcomes. "
+        "On the chart, P90, P50, and P10 start at the model rate at the end of the fit, "
+        "and the cumulative starts at the oil already produced. "
+        "The bias correction applies only after that day. It ramps in over 12 months, "
+        "multiplier = 1 + (K - 1) * (1 - exp(-(t - t_end) / 12 months)). "
+        "K is solved for each curve so the integral to the economic limit is still that EUR. "
         "It is not an uncertainty on each day's rate. The scoreboard rows are 5-fold held out by well. "
         "See BACKTEST.md.",
+        "The late-life EUR band is wide because the model EUR is still about 60% low on Wolfcamp 90-day, "
+        "and a fix is in progress.",
     ]
     if case.coverage is not None and np.isfinite(case.coverage.median_m):
         lines.append(
@@ -486,132 +543,330 @@ def short_history_text(case: ForecastCase) -> str | None:
     )
 
 
+def scoreboard_line(case: ForecastCase) -> str:
+    """Play, window, well count, and median error for the row behind the band."""
+    if not case.is_oil:
+        return "The scoreboard is oil, so this gas forecast has no P90 to P10 band."
+    if case.band is None:
+        return "No scoreboard row for this play and fit window."
+    row = case.band.row
+    if row.n_scored == row.n_wells:
+        wells = f"{row.n_wells} wells"
+    else:
+        wells = f"{row.n_scored} of {row.n_wells} wells"
+    return (
+        f"{play_label(case.play)} | {case.fit_window}-day window | {wells} | "
+        f"median absolute error {format_pct(row.median_abs_pct)} "
+        f"(bias {format_pct(row.bias_pct, signed=True)}) on {case.band.target_label}"
+    )
+
+
+@dataclass(frozen=True)
+class TiedCurve:
+    """One displayed band curve, tied to the fit window."""
+
+    days: np.ndarray
+    rate: np.ndarray
+    cumulative: np.ndarray
+    eur: float
+    k: float
+
+
+def tied_band(case: ForecastCase) -> dict[str, TiedCurve] | None:
+    """P90, P50, and P10 rates that meet the model at the end of the fit.
+
+    Cumulative at that day is the oil already produced. Afterward the
+    scoreboard factor ramps in over ``RAMP_DAYS``:
+
+        multiplier = 1 + (K - 1) * (1 - exp(-(t - t_end) / RAMP_DAYS))
+
+    K is solved so the integral to the economic limit equals the displayed EUR.
+    """
+    if case.band is None or len(case.forecast_days) < 2:
+        return None
+    t_end = float(case.fit_window)
+    mask = case.forecast_days >= t_end - 1e-6
+    days = np.asarray(case.forecast_days[mask], dtype=float)
+    model = np.asarray(case.forecast_rate[mask], dtype=float)
+    if len(days) < 2:
+        return None
+    if days[0] > t_end + 1e-6:
+        q_end = float(np.interp(t_end, case.forecast_days, case.forecast_rate))
+        days = np.concatenate([[t_end], days])
+        model = np.concatenate([[q_end], model])
+    actual = _actual_volume_at(case, t_end)
+    weight = 1.0 - np.exp(-(days - days[0]) / RAMP_DAYS)
+    model_integral = _integral(days, model)
+    weight_integral = _integral(days, model * weight)
+    curves: dict[str, TiedCurve] = {}
+    for name, eur in (("p90", case.band.p90), ("p50", case.band.p50), ("p10", case.band.p10)):
+        target = float(eur) * 1000.0
+        if weight_integral > 1.0:
+            k = 1.0 + (target - actual - model_integral) / weight_integral
+        else:
+            k = 1.0
+        rate = model * (1.0 + (k - 1.0) * weight)
+        cumulative = actual + _cumulative(days, rate)
+        curves[name] = TiedCurve(days, rate, cumulative, float(eur), float(k))
+    return curves
+
+
+def _actual_volume_at(case: ForecastCase, t_end: float) -> float:
+    """Produced volume, in the rate's volume units, at the end of the fit."""
+    if len(case.history_days) == 0:
+        return 0.0
+    produced = np.cumsum(case.history_volume) if len(case.history_volume) else np.array([])
+    eligible = np.flatnonzero(case.history_days <= t_end + 1e-6)
+    if len(eligible) == 0:
+        return 0.0
+    last = eligible[int(np.argmax(case.history_days[eligible]))]
+    return float(produced[last])
+
+
+def _integral(days: np.ndarray, rate: np.ndarray) -> float:
+    if len(days) < 2:
+        return 0.0
+    return float(np.sum(np.diff(days) * (rate[:-1] + rate[1:]) / 2.0))
+
+
 def make_figure(case: ForecastCase, *, log_scale: bool, span: str) -> Figure:
-    fig, ax = plt.subplots(figsize=(10.0, 4.45), dpi=120)
+    fig, axes = plt.subplots(
+        2,
+        1,
+        sharex=True,
+        figsize=(10.8, 7.7),
+        dpi=120,
+        layout="constrained",
+        gridspec_kw={"height_ratios": [1.4, 1.0]},
+    )
     fig.patch.set_facecolor("white")
-    ax.set_facecolor("white")
-    draw_forecast(ax, case, log_scale=log_scale, span=span)
-    fig.tight_layout()
+    for ax in axes:
+        ax.set_facecolor("white")
+    draw_forecast(axes[0], case, log_scale=log_scale, span=span, show_xlabel=False)
+    draw_cumulative(axes[1], case, span=span)
     return fig
 
 
-def draw_forecast(ax, case: ForecastCase, *, log_scale: bool, span: str) -> None:
+def draw_forecast(
+    ax,
+    case: ForecastCase,
+    *,
+    log_scale: bool,
+    span: str,
+    compact: bool = False,
+    show_xlabel: bool = True,
+) -> None:
+    fonts = _fonts(compact)
+    x_max = _x_max_days(case, span)
+    # Inside the fit window the chart shows actuals only. Band curves leave
+    # that window on the model rate; the scoreboard scale ramps in after it.
+    plotted = _plot_band(ax, case, x_max, volume=False)
+    plotted.extend(_plot_arps(ax, case, x_max, volume=False))
+    plotted.extend(_plot_actuals(ax, case, x_max, log_scale=log_scale, volume=False))
+    _mark_fit_window(ax, case, x_max, fonts["marker"])
+    _finish_axis(
+        ax,
+        case,
+        x_max,
+        plotted,
+        log_scale=log_scale,
+        ylabel=case.rate_label,
+        show_xlabel=show_xlabel,
+        fonts=fonts,
+        legend_loc="upper right",
+        y_floor=case.economic_limit * 1.2,
+    )
+
+
+def draw_cumulative(ax, case: ForecastCase, *, span: str, compact: bool = False) -> None:
+    fonts = _fonts(compact)
+    x_max = _x_max_days(case, span)
+    plotted = _plot_band(ax, case, x_max, volume=True)
+    plotted.extend(_plot_arps(ax, case, x_max, volume=True))
+    plotted.extend(_plot_actuals(ax, case, x_max, log_scale=False, volume=True))
+    _mark_fit_window(ax, case, x_max, fonts["marker"])
+    ylabel = "Cumulative oil (MBO)" if case.is_oil else f"Cumulative gas ({case.unit})"
+    _finish_axis(
+        ax,
+        case,
+        x_max,
+        plotted,
+        log_scale=False,
+        ylabel=ylabel,
+        show_xlabel=True,
+        fonts=fonts,
+        legend_loc=None,
+        y_floor=1.0,
+    )
+
+
+def _fonts(compact: bool) -> dict[str, int]:
+    if compact:
+        return {"label": 10, "tick": 8, "legend": 8, "marker": 8}
+    return {"label": 16, "tick": 13, "legend": 13, "marker": 13}
+
+
+def _months(days: np.ndarray) -> np.ndarray:
+    return np.asarray(days, dtype=float) / MONTH_DAYS
+
+
+def _x_max_days(case: ForecastCase, span: str) -> float:
     x_max = SPAN_DAYS.get(span)
     if x_max is None:
-        candidates = [case.history_days.max() if len(case.history_days) else 0.0]
+        candidates = []
+        if len(case.history_days):
+            candidates.append(float(np.nanmax(case.history_days)))
         if len(case.forecast_days):
-            candidates.append(case.forecast_days.max())
+            candidates.append(float(case.forecast_days.max()))
+        if case.arps.ok and len(case.arps.days):
+            candidates.append(float(case.arps.days.max()))
         x_max = max(candidates) if candidates else MONTH_DAYS
-    x_max = max(float(x_max), MONTH_DAYS)
+    return max(float(x_max), MONTH_DAYS)
 
-    def months(days: np.ndarray) -> np.ndarray:
-        return np.asarray(days, dtype=float) / MONTH_DAYS
 
-    scale_p50 = case.band.p50_scale if case.band is not None else 1.0
-    high = None
-    low = None
-    if case.band is not None and len(case.forecast_days):
-        high = case.forecast_rate * case.band.p10_scale
-        low = case.forecast_rate * case.band.p90_scale
+def _plot_band(ax, case: ForecastCase, x_max: float, *, volume: bool) -> list:
+    tied = tied_band(case)
+    if tied is None:
+        if len(case.forecast_days) == 0:
+            return []
+        shown = (case.forecast_days >= float(case.fit_window)) & (case.forecast_days <= x_max)
+        if not np.any(shown):
+            return []
+        y = case.forecast_rate[shown]
+        if volume:
+            full = _cumulative(case.forecast_days, case.forecast_rate) / 1000.0
+            y = full[shown]
+        ax.plot(_months(case.forecast_days[shown]), y, color=FORECAST, lw=2.5, label="Forecast", zorder=3)
+        return [y]
+    shown = tied["p50"].days <= x_max
+    x = _months(tied["p50"].days[shown])
+    if len(x) == 0:
+        return []
 
-    # Forecast curves start where the fit window ends. Duong is unbounded at
-    # t = 0, and the bias-corrected P50 is not the curve that passes through
-    # the observed rates. Inside the window the chart shows actuals only.
-    forecast_start = float(case.fit_window)
-    plotted_rates = []
-    if len(case.forecast_days):
-        shown = (case.forecast_days >= forecast_start) & (case.forecast_days <= x_max)
-        x_forecast = months(case.forecast_days[shown])
-        y_model = case.forecast_rate[shown]
-        y_p50 = y_model * scale_p50
-        if len(x_forecast):
-            if low is not None and high is not None:
-                ax.fill_between(
-                    x_forecast,
-                    low[shown],
-                    high[shown],
-                    color=BAND,
-                    alpha=0.16,
-                    linewidth=0,
-                    label="P10 to P90",
-                    zorder=1,
-                )
-                plotted_rates.extend([low[shown], high[shown], y_p50])
-            if case.band is not None:
-                ax.plot(x_forecast, y_model, color="#5c6b7a", lw=1.35, label="Model", zorder=2)
-                ax.plot(x_forecast, y_p50, color=FORECAST, lw=2.2, label="P50", zorder=3)
-            else:
-                ax.plot(x_forecast, y_model, color=FORECAST, lw=2.2, label="Forecast", zorder=3)
-                plotted_rates.append(y_model)
+    def _y(name: str) -> np.ndarray:
+        curve = tied[name]
+        if volume:
+            return curve.cumulative[shown] / 1000.0
+        return curve.rate[shown]
 
-    if case.arps.ok and len(case.arps.days):
-        inside = (case.arps.days >= forecast_start) & (case.arps.days <= x_max)
-        if inside.any():
-            label = "Modified Arps (same fit)" if case.arps.matches_model else "Modified Arps"
-            ax.plot(
-                months(case.arps.days[inside]),
-                case.arps.rate[inside],
-                color=ARPS,
-                lw=1.25,
-                ls=(0, (5, 2.5)),
-                label=label,
-                zorder=2,
-            )
+    y90, y50, y10 = _y("p90"), _y("p50"), _y("p10")
+    ax.fill_between(x, y90, y10, color=BAND, alpha=0.2, linewidth=0, label="P90 to P10", zorder=1)
+    ax.plot(x, y50, color=FORECAST, lw=2.5, label="P50", zorder=3)
+    return [y90, y50, y10]
 
-    if len(case.history_days):
-        show = case.history_days <= x_max
-        hist_x = case.history_days[show]
-        hist_y = case.history_rate[show]
-        if log_scale:
-            positive = hist_y > 0
-            hist_x = hist_x[positive]
-            hist_y = hist_y[positive]
-        if len(hist_x):
-            size = 28 if len(hist_x) <= 24 else 16
-            ax.scatter(
-                months(hist_x),
-                hist_y,
-                s=size,
-                c=ACTUAL,
-                edgecolors="white",
-                linewidths=0.4,
-                label="Actuals",
-                zorder=4,
-            )
-            plotted_rates.append(hist_y)
 
-    window_months = case.fit_window / MONTH_DAYS
-    if 0 < window_months <= (x_max / MONTH_DAYS):
-        ax.axvline(window_months, color="#8a8378", lw=0.8, ls=(0, (2, 2)), zorder=1)
-        ax.annotate(
-            "Fit window",
-            xy=(window_months, 0.02),
-            xycoords=("data", "axes fraction"),
-            xytext=(4, 0),
-            textcoords="offset points",
-            ha="left",
-            va="bottom",
-            fontsize=9,
-            color=INK,
-            annotation_clip=False,
-        )
-
-    ax.set_xlim(0, (x_max / MONTH_DAYS) * 1.03)
-    ax.set_xlabel("Months since first production", color=INK, fontsize=11)
-    ax.set_ylabel(case.rate_label, color=INK, fontsize=11)
-    _style_axis(ax, log_scale=log_scale, plotted_rates=plotted_rates, economic_limit=case.economic_limit)
-    legend = ax.legend(
-        frameon=True,
-        fontsize=12,
-        loc="upper right",
-        borderaxespad=0.4,
+def _plot_arps(ax, case: ForecastCase, x_max: float, *, volume: bool) -> list:
+    if not case.arps.ok or len(case.arps.days) == 0:
+        return []
+    inside = (case.arps.days >= float(case.fit_window)) & (case.arps.days <= x_max)
+    if not inside.any():
+        return []
+    y = case.arps.rate
+    if volume:
+        y = _cumulative(case.arps.days, case.arps.rate) / 1000.0
+    shown = y[inside]
+    label = "Modified Arps (same fit)" if case.arps.matches_model else "Modified Arps"
+    ax.plot(
+        _months(case.arps.days[inside]),
+        shown,
+        color=ARPS,
+        lw=1.8,
+        ls="--",
+        label=label,
+        zorder=2,
     )
-    legend.get_frame().set_edgecolor(SPINE)
-    legend.get_frame().set_linewidth(0.8)
-    legend.get_frame().set_facecolor("white")
+    return [shown]
 
 
-def _style_axis(ax, *, log_scale: bool, plotted_rates: list, economic_limit: float) -> None:
+def _plot_actuals(ax, case: ForecastCase, x_max: float, *, log_scale: bool, volume: bool) -> list:
+    if len(case.history_days) == 0:
+        return []
+    show = case.history_days <= x_max
+    hist_x = case.history_days[show]
+    hist_y = case.history_rate[show]
+    if volume:
+        full = np.cumsum(case.history_volume) / 1000.0
+        hist_y = full[show]
+    elif log_scale:
+        positive = hist_y > 0
+        hist_x = hist_x[positive]
+        hist_y = hist_y[positive]
+    if len(hist_x) == 0:
+        return []
+    size = 42 if len(hist_x) <= 24 else 28
+    ax.scatter(
+        _months(hist_x),
+        hist_y,
+        s=size,
+        c=ACTUAL,
+        edgecolors="white",
+        linewidths=0.6,
+        label="Actuals",
+        zorder=4,
+    )
+    return [hist_y]
+
+
+def _mark_fit_window(ax, case: ForecastCase, x_max: float, marker_size: int) -> None:
+    window_months = case.fit_window / MONTH_DAYS
+    if not (0 < window_months <= x_max / MONTH_DAYS):
+        return
+    ax.axvline(window_months, color=INK, lw=1.7, zorder=5, label="_end_of_fit")
+    ax.annotate(
+        "End of fit",
+        xy=(window_months, 0.98),
+        xycoords=("data", "axes fraction"),
+        xytext=(6, 0),
+        textcoords="offset points",
+        ha="left",
+        va="top",
+        fontsize=marker_size,
+        fontweight="bold",
+        color=INK,
+        annotation_clip=False,
+        zorder=6,
+        bbox={"boxstyle": "square,pad=0.16", "fc": "white", "ec": "none", "alpha": 0.92},
+    )
+
+
+def _finish_axis(
+    ax,
+    case: ForecastCase,
+    x_max: float,
+    plotted: list,
+    *,
+    log_scale: bool,
+    ylabel: str,
+    show_xlabel: bool,
+    fonts: dict[str, int],
+    legend_loc: str | None,
+    y_floor: float,
+) -> None:
+    ax.set_xlim(0, (x_max / MONTH_DAYS) * 1.03)
+    if show_xlabel:
+        ax.set_xlabel("Months from first production", color=INK, fontsize=fonts["label"], labelpad=8)
+    ax.set_ylabel(ylabel, color=INK, fontsize=fonts["label"], labelpad=8)
+    _style_axis(ax, log_scale=log_scale, plotted_rates=plotted, y_floor=y_floor, tick_size=fonts["tick"])
+    if legend_loc:
+        _legend(ax, fonts["legend"], legend_loc)
+
+
+def _legend(ax, size: int, loc: str) -> None:
+    handles, labels = ax.get_legend_handles_labels()
+    order = ["Actuals", "P50", "Forecast", "P90 to P10", "Modified Arps", "Modified Arps (same fit)"]
+    paired = [(handle, label) for handle, label in zip(handles, labels) if label and not str(label).startswith("_")]
+    if not paired:
+        return
+    paired.sort(key=lambda item: order.index(item[1]) if item[1] in order else 99)
+    handles, labels = zip(*paired)
+    legend = ax.legend(handles, labels, frameon=True, fontsize=size, loc=loc, borderaxespad=0.35)
+    frame = legend.get_frame()
+    frame.set_edgecolor(SPINE)
+    frame.set_linewidth(0.8)
+    frame.set_facecolor("white")
+
+
+def _style_axis(ax, *, log_scale: bool, plotted_rates: list, y_floor: float, tick_size: int) -> None:
     ax.grid(True, which="major", axis="both", color=GRID, linewidth=0.6)
     ax.set_axisbelow(True)
     if log_scale:
@@ -620,24 +875,25 @@ def _style_axis(ax, *, log_scale: bool, plotted_rates: list, economic_limit: flo
     finite = []
     for series in plotted_rates:
         values = np.asarray(series, dtype=float)
-        values = values[np.isfinite(values) & (values > 0 if log_scale else np.ones(len(values), dtype=bool))]
+        keep = np.isfinite(values) & (values > 0 if log_scale else np.ones(len(values), dtype=bool))
+        values = values[keep]
         if len(values):
             finite.append(values)
     if finite:
         stacked = np.concatenate(finite)
         if log_scale:
             floor = max(float(np.min(stacked)) * 0.7, 1.0)
-            ceiling = float(np.max(stacked)) * 1.35
+            ceiling = float(np.max(stacked)) * 1.45
             if ceiling <= floor:
                 ceiling = floor * 10
             ax.set_ylim(floor, ceiling)
         else:
-            ax.set_ylim(0, max(float(np.max(stacked)) * 1.08, economic_limit * 1.2))
+            ax.set_ylim(0, max(float(np.max(stacked)) * 1.12, y_floor))
     for spine in ("top", "right"):
         ax.spines[spine].set_visible(False)
     ax.spines["left"].set_color(SPINE)
     ax.spines["bottom"].set_color(SPINE)
-    ax.tick_params(colors=INK, labelsize=10)
+    ax.tick_params(colors=INK, labelsize=tick_size, width=0.8, length=4)
 
 
 def make_pdf(case: ForecastCase, source_name: str) -> bytes:
@@ -674,7 +930,7 @@ def make_pdf(case: ForecastCase, source_name: str) -> bytes:
             y_head -= 0.014
 
     ax = fig.add_axes((0.10, 0.50, 0.84, 0.26))
-    draw_forecast(ax, case, log_scale=True, span="36 months")
+    draw_forecast(ax, case, log_scale=True, span="36 months", compact=True)
 
     paragraphs = [band_summary(case)]
     if case.method == "type_curve_prior":
