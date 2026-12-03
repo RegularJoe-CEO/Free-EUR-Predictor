@@ -70,9 +70,11 @@ Each producing month is placed at its calendar midpoint, in days since the start
 
 Targets are actual cumulative oil at 12, 24, and 36 months, and a late-life EUR reference. The reference is cumulative oil through the last reported month plus the remaining oil from an exponential decline fit to the last 24 months (at least 12 of them producing). The exponential stops at 50 bbl/d or 40 years. If the fitted tail is flatter than a 6% effective annual decline, or is still rising, the tail is replaced by that 6% floor. Across 360 Texas wells the median share of the late-life EUR reference already produced is 100.0% (P10 99.2%, P90 100.0%). 88.6% of the wells are already at or below 50 bbl/d, so for those wells the reference is the measured cumulative and the tail adds nothing. The 6% tail floor was applied on 36.1% of wells. This reference is not measured ultimate recovery. On a shale well that is still in transient flow, the floor cuts the tail and the exponential ignores a hyperbolic b, so the reference can sit below a real EUR.
 
+Historical audit of the 227-well cache (Wolfcamp, Bone Spring, Middle Bakken, and Three Forks) that this scoreboard expands, checked once against the model EUR and left unchanged. These counts are not recomputed from whatever files the scoreboard loads, so a Texas-only cache still prints this paragraph and does not drop the Three Forks figures. The model uses the same 50 bbl/d limit and the same 6% terminal decline. Its time cap is 10949 days from first production. The reference cap is 40 years from the last producing month. Rebuilding the tail with only the days left until day 10949 changes 1 of those 227 wells, by 2.6% of that well's reference. Median remaining oil is zero: 89.4% of those wells are already at or below 50 bbl/d, so the reference is the measured cumulative, not an Arps tail. Oil reported after the last month still at or above 50 bbl/d is a median 8.5% of cumulative. The forecast does not count barrels below that limit. Dropping that oil and using the model's time cap would shrink the reference by about 9% and move current-app EUR bias by about 5 to 13 points (Wolfcamp 90-day -60.7 to -50.7, Bone Spring 90-day -84.1 to -73.0, Three Forks 180-day -35.3 to -26.1). The same change pushes high baselines further high (Wolfcamp 90-day modified Arps +284.5 to +301.4). The low bias would remain, and the dropped barrels were reported, so the reference stays the measured cumulative plus the exponential tail.
+
 ## Models
 
-* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. Bone Spring at the 90-day window is the exception that is neither curve alone: the rate is 0.75 times a modified Duong (m = 1.45, a shrunk toward 8 with strength 8) plus 0.25 times the modified hyperbolic. That weight and that Duong prior are the cell every training fold picked. The 60-day Bone Spring window stays on the modified hyperbolic. At 180 days the same grid is scored on that window alone. Modified Duong replaces the hyperbolic there when the training 36-month error falls by more than 2 points without raising another horizon on that window by more than 2. A fold that fails the gate stays on the hyperbolic. That prior is not the 90-day blend. `blend_weight` on the result is the Duong share. On a blend, qi, di, and b stay the hyperbolic parameters, and q1, a, and m are the Duong parameters. The rate switches to exponential once its nominal decline flattens through a 6% effective annual minimum. On these wells that handoff is after the rate has already fallen through 50 bbl/d, so it does not move 36-month oil. After the last fitted day a multi-point forecast is multiplied by a play-and-window scale. The scale is chosen on the other folds. It is the training value that moves 36-month signed bias toward zero without raising any training horizon's median absolute error by more than 1 point, then shrunk toward 1 by n/(n+8), where n is the number of months in the window. That is the weight an n-month Duong fit already gives its own a against a strength-8 prior. One positive rate is not scaled. One positive rate on the 30-day window is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior), scaled through the observed rate. One positive rate on a window of 60 days or longer is a modified Duong type curve. m and a are the median rate profile of the other wells in the play, fit through month 36, and only q1 is scaled through the observed rate. The same profile was scored on the 30-day window and rejected; that comparison is below. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is that integral out to 10949 days or until the rate falls below 50 bbl/d, whichever comes first. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A well's prior is chosen on the other folds only, on a fixed grid, preferring a lower 36-month median absolute error without raising any training-window median absolute error by more than 2 points against the previous modified-hyperbolic app. A candidate replaces that previous curve only when the training 36-month error falls by more than 2 points. Baselines are not held out. `src/play_priors.json` is the same search fit on every well of a play, for the interactive app when a play is passed. This table does not use that file.
+* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. Bone Spring at the 90-day window is the exception that is neither curve alone: the rate is 0.75 times a modified Duong (m = 1.45, a shrunk toward 8 with strength 8) plus 0.25 times the modified hyperbolic. That weight and that Duong prior are the cell every training fold picked. The 60-day Bone Spring window stays on the modified hyperbolic. At 180 days the same grid is scored on that window alone. Modified Duong replaces the hyperbolic there when the training 36-month error falls by more than 2 points without raising another horizon on that window by more than 2. A fold that fails the gate stays on the hyperbolic. That prior is not the 90-day blend. `blend_weight` on the result is the Duong share. On a blend, qi, di, and b stay the hyperbolic parameters, and q1, a, and m are the Duong parameters. The rate switches to exponential once its nominal decline flattens through a 6% effective annual minimum. On these wells that handoff is after the rate has already fallen through 50 bbl/d, so it does not move 36-month oil. After the last fitted day a multi-point forecast is multiplied by a play-and-window scale. The scale is chosen on the other folds. It is the training value that moves 36-month signed bias toward zero without raising any training horizon's median absolute error by more than 1 point, then shrunk toward 1 by n/(n+8), where n is the number of months in the window. That is the weight an n-month Duong fit already gives its own a against a strength-8 prior. One positive rate on a window of 60 days or longer is not given that tail scale. One positive rate on the 30-day window is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior). Before the curve is anchored, the observed rate is multiplied by `s * (q_median / q) ** w`. `q_median` is the median first-month rate of the other wells. `s` and `w` are chosen on those wells from a fixed grid. A cell has to keep every training horizon's median absolute error within 1 point of the unanchored type curve, and the lowest 36-month median absolute error wins. The factor is clipped to 20. At `w = 0` this is a uniform play scale. That uniform scale does not survive the 1-point gate at a size that moves 36-month oil, because the same factor that lifts the low rates also lifts the high ones. Positive `w` pulls a low rate up and a high rate down. One positive rate on a window of 60 days or longer is a modified Duong type curve. m and a are the median rate profile of the other wells in the play, fit through month 36, and only q1 is scaled through the observed rate. The same profile was scored on the 30-day window and rejected; that comparison is below. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is that integral out to 10949 days or until the rate falls below 50 bbl/d, whichever comes first. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A well's prior is chosen on the other folds only, on a fixed grid, preferring a lower 36-month median absolute error without raising any training-window median absolute error by more than 2 points against the previous modified-hyperbolic app. A candidate replaces that previous curve only when the training 36-month error falls by more than 2 points. Baselines are not held out. `src/play_priors.json` is the same search fit on every well of a play, for the interactive app when a play is passed. This table does not use that file.
 * **modified Arps** — hyperbolic with b limited to [0.01, 1.2], then exponential once instantaneous nominal decline reaches a 6% effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Integral stops at 50 bbl/d or 10949 days. This is the modified hyperbolic PHDwin and ARIES expose. It does not use the app's one-point prior, so a window with one positive rate is unscored.
 * **Duong** — `q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )`, with m in (1.001, 1.70] and a in (0, 10]. Needs at least three positive rates.
 * **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.
@@ -85,7 +87,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 
 | Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| bone_spring | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 62.8 | -96.7 | 68.7 | -41.9 |
+| bone_spring | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 48.7 | -87.9 | 57.1 | -31.6 |
 | bone_spring | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 55.0 | -69.7 | 170.2 | 9.3 |
@@ -97,7 +99,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | bone_spring | 180d (6 mo) | 36-month cum | current app | 120 | 120 | 25.1 | -33.6 | 89.1 | -3.6 |
 | bone_spring | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 39.7 | -40.4 | 98.6 | 14.1 |
 | bone_spring | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 25.9 | -32.3 | 74.4 | 5.9 |
-| wolfcamp | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 59.8 | -89.0 | 88.3 | -46.1 |
+| wolfcamp | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 38.0 | -56.7 | 168.9 | -3.4 |
 | wolfcamp | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 28.0 | -80.3 | 16.0 | -24.5 |
@@ -109,7 +111,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | wolfcamp | 180d (6 mo) | 36-month cum | current app | 120 | 120 | 14.6 | -47.5 | 19.2 | -6.5 |
 | wolfcamp | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 44.4 | -41.4 | 120.6 | 21.6 |
 | wolfcamp | 180d (6 mo) | 36-month cum | Duong | 120 | 119 | 26.5 | -32.3 | 125.7 | 3.2 |
-| eagle_ford | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 60.9 | -99.1 | 51.7 | -41.4 |
+| eagle_ford | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 41.9 | -84.3 | 63.7 | -17.8 |
 | eagle_ford | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 38.8 | -70.3 | 38.9 | -23.1 |
@@ -121,7 +123,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | eagle_ford | 180d (6 mo) | 36-month cum | current app | 120 | 120 | 10.8 | -33.7 | 12.4 | -6.4 |
 | eagle_ford | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 36.5 | -24.9 | 104.9 | 26.7 |
 | eagle_ford | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 18.8 | -19.8 | 54.0 | 10.9 |
-| middle_bakken | 30d (1 mo) | 36-month cum | current app | 68 | 68 | 53.2 | -83.5 | 95.6 | -20.5 |
+| middle_bakken | 30d (1 mo) | 36-month cum | current app | 68 | 68 | 33.2 | -52.4 | 84.3 | -4.3 |
 | middle_bakken | 30d (1 mo) | 36-month cum | modified Arps | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 36-month cum | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 60d (2 mo) | 36-month cum | current app | 68 | 68 | 33.7 | -66.9 | 45.5 | -21.0 |
@@ -133,7 +135,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | middle_bakken | 180d (6 mo) | 36-month cum | current app | 68 | 68 | 21.4 | -36.5 | 43.3 | -5.8 |
 | middle_bakken | 180d (6 mo) | 36-month cum | modified Arps | 68 | 68 | 37.0 | -37.8 | 153.9 | 22.3 |
 | middle_bakken | 180d (6 mo) | 36-month cum | Duong | 68 | 68 | 34.8 | -19.0 | 217.6 | 30.8 |
-| three_forks | 30d (1 mo) | 36-month cum | current app | 47 | 47 | 47.7 | -77.5 | 64.6 | -25.4 |
+| three_forks | 30d (1 mo) | 36-month cum | current app | 47 | 47 | 26.7 | -59.0 | 37.9 | -9.1 |
 | three_forks | 30d (1 mo) | 36-month cum | modified Arps | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 36-month cum | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | current app | 47 | 47 | 33.5 | -68.8 | 40.8 | -12.4 |
@@ -152,19 +154,19 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 
 | Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| wolfcamp | 30d (1 mo) | 12-month cum | current app | 120 | 120 | 58.2 | -89.7 | 57.1 | -50.0 |
+| wolfcamp | 30d (1 mo) | 12-month cum | current app | 120 | 120 | 41.8 | -57.5 | 174.8 | -15.2 |
 | wolfcamp | 30d (1 mo) | 12-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 12-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 12-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| wolfcamp | 30d (1 mo) | 24-month cum | current app | 120 | 120 | 61.6 | -88.9 | 75.5 | -46.8 |
+| wolfcamp | 30d (1 mo) | 24-month cum | current app | 120 | 120 | 39.9 | -58.3 | 202.9 | -5.7 |
 | wolfcamp | 30d (1 mo) | 24-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 24-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 24-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| wolfcamp | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 59.8 | -89.0 | 88.3 | -46.1 |
+| wolfcamp | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 38.0 | -56.7 | 168.9 | -3.4 |
 | wolfcamp | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| wolfcamp | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 89.3 | -100.0 | 60.6 | -79.1 |
+| wolfcamp | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 47.4 | -70.8 | 153.7 | -25.4 |
 | wolfcamp | 30d (1 mo) | late-life EUR | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -221,19 +223,19 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 
 | Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| bone_spring | 30d (1 mo) | 12-month cum | current app | 120 | 120 | 57.0 | -97.1 | 56.2 | -37.7 |
+| bone_spring | 30d (1 mo) | 12-month cum | current app | 120 | 120 | 51.0 | -90.0 | 60.3 | -30.3 |
 | bone_spring | 30d (1 mo) | 12-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 12-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 12-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 30d (1 mo) | 24-month cum | current app | 120 | 120 | 61.5 | -96.9 | 67.6 | -41.2 |
+| bone_spring | 30d (1 mo) | 24-month cum | current app | 120 | 120 | 50.8 | -88.9 | 53.8 | -33.6 |
 | bone_spring | 30d (1 mo) | 24-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 24-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 24-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 62.8 | -96.7 | 68.7 | -41.9 |
+| bone_spring | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 48.7 | -87.9 | 57.1 | -31.6 |
 | bone_spring | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 92.1 | -100.0 | 31.5 | -84.7 |
+| bone_spring | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 71.8 | -100.0 | -3.0 | -70.6 |
 | bone_spring | 30d (1 mo) | late-life EUR | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -290,19 +292,19 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 
 | Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| eagle_ford | 30d (1 mo) | 12-month cum | current app | 120 | 120 | 53.0 | -99.2 | 35.6 | -44.6 |
+| eagle_ford | 30d (1 mo) | 12-month cum | current app | 120 | 120 | 45.4 | -85.6 | 52.9 | -25.9 |
 | eagle_ford | 30d (1 mo) | 12-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 12-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 12-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| eagle_ford | 30d (1 mo) | 24-month cum | current app | 120 | 120 | 58.5 | -99.2 | 43.4 | -43.9 |
+| eagle_ford | 30d (1 mo) | 24-month cum | current app | 120 | 120 | 44.6 | -84.8 | 61.0 | -19.6 |
 | eagle_ford | 30d (1 mo) | 24-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 24-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 24-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| eagle_ford | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 60.9 | -99.1 | 51.7 | -41.4 |
+| eagle_ford | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 41.9 | -84.3 | 63.7 | -17.8 |
 | eagle_ford | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| eagle_ford | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 87.8 | -100.0 | 4.1 | -80.5 |
+| eagle_ford | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 59.2 | -98.6 | -11.5 | -59.2 |
 | eagle_ford | 30d (1 mo) | late-life EUR | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -359,19 +361,19 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 
 | Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| middle_bakken | 30d (1 mo) | 12-month cum | current app | 68 | 68 | 51.8 | -79.5 | 105.1 | -18.6 |
+| middle_bakken | 30d (1 mo) | 12-month cum | current app | 68 | 68 | 32.9 | -45.6 | 109.6 | 0.9 |
 | middle_bakken | 30d (1 mo) | 12-month cum | modified Arps | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 12-month cum | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 12-month cum | SEPD | 68 | 0 | n/a | n/a | n/a | n/a |
-| middle_bakken | 30d (1 mo) | 24-month cum | current app | 68 | 68 | 52.6 | -82.8 | 120.7 | -18.1 |
+| middle_bakken | 30d (1 mo) | 24-month cum | current app | 68 | 68 | 33.2 | -50.6 | 85.4 | -4.5 |
 | middle_bakken | 30d (1 mo) | 24-month cum | modified Arps | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 24-month cum | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 24-month cum | SEPD | 68 | 0 | n/a | n/a | n/a | n/a |
-| middle_bakken | 30d (1 mo) | 36-month cum | current app | 68 | 68 | 53.2 | -83.5 | 95.6 | -20.5 |
+| middle_bakken | 30d (1 mo) | 36-month cum | current app | 68 | 68 | 33.2 | -52.4 | 84.3 | -4.3 |
 | middle_bakken | 30d (1 mo) | 36-month cum | modified Arps | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 36-month cum | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 36-month cum | SEPD | 68 | 0 | n/a | n/a | n/a | n/a |
-| middle_bakken | 30d (1 mo) | late-life EUR | current app | 68 | 68 | 70.8 | -99.2 | 47.5 | -57.4 |
+| middle_bakken | 30d (1 mo) | late-life EUR | current app | 68 | 68 | 41.6 | -73.3 | 8.1 | -40.0 |
 | middle_bakken | 30d (1 mo) | late-life EUR | modified Arps | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | late-life EUR | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | late-life EUR | SEPD | 68 | 0 | n/a | n/a | n/a | n/a |
@@ -428,19 +430,19 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 
 | Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| three_forks | 30d (1 mo) | 12-month cum | current app | 47 | 47 | 34.8 | -72.2 | 44.8 | -20.2 |
+| three_forks | 30d (1 mo) | 12-month cum | current app | 47 | 47 | 26.7 | -52.8 | 70.2 | -5.5 |
 | three_forks | 30d (1 mo) | 12-month cum | modified Arps | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 12-month cum | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 12-month cum | SEPD | 47 | 0 | n/a | n/a | n/a | n/a |
-| three_forks | 30d (1 mo) | 24-month cum | current app | 47 | 47 | 41.7 | -74.6 | 54.8 | -25.5 |
+| three_forks | 30d (1 mo) | 24-month cum | current app | 47 | 47 | 24.6 | -53.5 | 48.2 | -8.2 |
 | three_forks | 30d (1 mo) | 24-month cum | modified Arps | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 24-month cum | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 24-month cum | SEPD | 47 | 0 | n/a | n/a | n/a | n/a |
-| three_forks | 30d (1 mo) | 36-month cum | current app | 47 | 47 | 47.7 | -77.5 | 64.6 | -25.4 |
+| three_forks | 30d (1 mo) | 36-month cum | current app | 47 | 47 | 26.7 | -59.0 | 37.9 | -9.1 |
 | three_forks | 30d (1 mo) | 36-month cum | modified Arps | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 36-month cum | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 36-month cum | SEPD | 47 | 0 | n/a | n/a | n/a | n/a |
-| three_forks | 30d (1 mo) | late-life EUR | current app | 47 | 47 | 67.5 | -100.0 | 42.5 | -54.0 |
+| three_forks | 30d (1 mo) | late-life EUR | current app | 47 | 47 | 51.8 | -84.0 | 3.6 | -50.8 |
 | three_forks | 30d (1 mo) | late-life EUR | modified Arps | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | late-life EUR | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | late-life EUR | SEPD | 47 | 0 | n/a | n/a | n/a | n/a |
@@ -510,37 +512,41 @@ The app returns a forecast for every well with a positive rate. One positive rat
 
 ## Held-out priors
 
-Each row is the prior fit on the other folds and then applied to the test wells. `Multi` is `duong` or `legacy`. `De one` is the 30-day one-point first-year effective decline. `60d+ a` and `60d+ m` are the modified Duong profile for a single rate on a window of 60 days or longer. Bone Spring also uses the 90-day blend described above. That blend is the same on every fold, so it is not a column in this table. `180d m`, `180d a prior`, and `180d k` are the modified Duong prior for the Bone Spring 180-day window on that fold. n/a means the fold kept the hyperbolic there, or the play has no separate 180-day prior. `60d scale`, `90d scale`, and `180d scale` multiply the rate after the last fitted day. They are the shrunk training scales described above.
+Each row is the prior fit on the other folds and then applied to the test wells. `Multi` is `duong` or `legacy`. `De one` is the 30-day one-point first-year effective decline. `60d+ a` and `60d+ m` are the modified Duong profile for a single rate on a window of 60 days or longer. Bone Spring also uses the 90-day blend described above. That blend is the same on every fold, so it is not a column in this table. `180d m`, `180d a prior`, and `180d k` are the modified Duong prior for the Bone Spring 180-day window on that fold. n/a means the fold kept the hyperbolic there, or the play has no separate 180-day prior. `60d scale`, `90d scale`, and `180d scale` multiply the rate after the last fitted day. They are the shrunk training scales described above. `30d s`, `30d w`, and `30d q med` are the 30-day one-rate anchor described above. `30d q med` is barrels per day.
 
-The same Duong profile was applied to the 30-day window, held out on this split, and rejected. 36-month median absolute error and bias moved from 59.8 / -46.1 to 70.7 / -0.5 on Wolfcamp, from 62.8 / -41.9 to 74.1 / -3.8 on Bone Spring, from 60.9 / -41.4 to 77.1 / +6.3 on Eagle Ford, from 53.2 / -20.5 to 59.0 / +0.7 on Middle Bakken, and from 47.7 / -25.4 to 59.2 / +1.1 on Three Forks. Twelve- and 24-month median absolute errors rose by more than 2 points on Wolfcamp, Bone Spring, Eagle Ford, and Three Forks. Middle Bakken's 12-month error fell, and its 24- and 36-month errors rose by more than 2. The 30-day window keeps the hyperbolic type curve.
+The same Duong profile was applied to the 30-day window, held out on this split, and rejected. 36-month median absolute error and bias moved from 38.0 / -3.4 to 70.7 / -0.5 on Wolfcamp, from 48.7 / -31.6 to 74.1 / -3.8 on Bone Spring, from 41.9 / -17.8 to 77.1 / +6.3 on Eagle Ford, from 33.2 / -4.3 to 59.0 / +0.7 on Middle Bakken, and from 26.7 / -9.1 to 59.2 / +1.1 on Three Forks. Twelve- and 24-month median absolute errors rose by more than 2 points on every play. The 30-day window keeps the anchored hyperbolic type curve.
 
-| Play | Fold | Test wells | Multi | m | a prior | k | b one | De one | 180d m | 180d a prior | 180d k | 60d+ a | 60d+ m | 60d scale | 90d scale | 180d scale |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| eagle_ford | 0 | 24 | duong | 1.45 | 8.0 | 2 | 1.2 | 0.80 | n/a | n/a | n/a | 7.66 | 1.42 | 1.012 | 1.033 | 1.034 |
-| eagle_ford | 1 | 24 | duong | 1.35 | 4.0 | 8 | 0.8 | 0.80 | n/a | n/a | n/a | 7.80 | 1.44 | 1.040 | 1.055 | 1.026 |
-| eagle_ford | 2 | 24 | duong | 1.45 | 8.0 | 8 | 0.8 | 0.80 | n/a | n/a | n/a | 7.30 | 1.42 | 1.004 | 1.000 | 1.069 |
-| eagle_ford | 3 | 24 | duong | 1.45 | 8.0 | 8 | 1.0 | 0.90 | n/a | n/a | n/a | 6.57 | 1.40 | 1.000 | 1.000 | 1.043 |
-| eagle_ford | 4 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.90 | n/a | n/a | n/a | 7.75 | 1.42 | 1.040 | 1.055 | 1.043 |
-| bone_spring | 0 | 24 | duong | 1.35 | 4.0 | 2 | 0.8 | 0.80 | 1.15 | 1.00 | 8 | 5.59 | 1.35 | 1.004 | 1.011 | 1.009 |
-| bone_spring | 1 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.15 | 1.00 | 8 | 3.80 | 1.28 | 0.992 | 1.011 | 1.017 |
-| bone_spring | 2 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.35 | 8.00 | 2 | 4.11 | 1.29 | 0.980 | 1.000 | 0.957 |
-| bone_spring | 3 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.15 | 1.00 | 8 | 4.81 | 1.32 | 0.996 | 1.005 | 1.017 |
-| bone_spring | 4 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.35 | 8.00 | 2 | 3.18 | 1.24 | 0.988 | 1.011 | 1.000 |
-| wolfcamp | 0 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 9.20 | 1.45 | 1.024 | 1.033 | 1.086 |
-| wolfcamp | 1 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 8.20 | 1.42 | 1.008 | 1.005 | 1.086 |
-| wolfcamp | 2 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 8.55 | 1.43 | 1.020 | 1.022 | 1.086 |
-| wolfcamp | 3 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 6.57 | 1.38 | 1.000 | 1.038 | 1.086 |
-| wolfcamp | 4 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 8.70 | 1.44 | 1.024 | 1.005 | 1.086 |
-| middle_bakken | 0 | 14 | duong | 1.35 | 4.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 3.19 | 1.27 | 1.004 | 1.000 | 1.043 |
-| middle_bakken | 1 | 14 | duong | 1.35 | 4.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 2.62 | 1.23 | 1.040 | 1.005 | 1.026 |
-| middle_bakken | 2 | 14 | duong | 1.45 | 8.0 | 2 | 0.8 | 0.55 | n/a | n/a | n/a | 2.61 | 1.23 | 1.004 | 1.000 | 1.017 |
-| middle_bakken | 3 | 13 | duong | 1.35 | 4.0 | 2 | 0.8 | 0.90 | n/a | n/a | n/a | 2.59 | 1.24 | 1.036 | 1.005 | 1.000 |
-| middle_bakken | 4 | 13 | duong | 1.45 | 8.0 | 2 | 0.8 | 0.90 | n/a | n/a | n/a | 3.00 | 1.26 | 1.000 | 1.000 | 1.017 |
-| three_forks | 0 | 10 | duong | 1.45 | 8.0 | 2 | 1.2 | 0.90 | n/a | n/a | n/a | 2.69 | 1.25 | 1.000 | 1.055 | 1.051 |
-| three_forks | 1 | 10 | duong | 1.25 | 2.0 | 8 | 1.0 | 0.90 | n/a | n/a | n/a | 2.36 | 1.21 | 1.004 | 1.016 | 1.009 |
-| three_forks | 2 | 9 | duong | 1.25 | 2.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 2.84 | 1.25 | 1.004 | 1.055 | 1.000 |
-| three_forks | 3 | 9 | duong | 1.35 | 4.0 | 2 | 0.8 | 0.90 | n/a | n/a | n/a | 2.60 | 1.23 | 1.000 | 1.005 | 0.966 |
-| three_forks | 4 | 9 | duong | 1.25 | 2.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 3.44 | 1.29 | 1.000 | 1.000 | 1.000 |
+On the 227-well cache, before this expansion, a uniform multiplicative scale on that same unanchored type curve was also rejected. Chosen on the other folds to cut 36-month bias without raising any training horizon's median absolute error by more than 1 point, then shrunk by 1/(1+8), it left 36-month median absolute error at 58.4 on Wolfcamp, moved Bone Spring from 55.8 to 57.4, Middle Bakken from 53.2 to 53.0, and left Three Forks at 47.7. The largest move was Wolfcamp 24-month, from 56.6 to 58.5. Dropping the shrinkage made it worse: Wolfcamp 36-month went to 68.6 and Wolfcamp 24-month rose by 11.9 points. The raw scale the slack would allow is too small to matter, and a scale large enough to center the bias widens the spread.
+
+On that same 227-well cache, refitting b and the first-year decline on a wider grid, held out, with the same 1-point slack, missed the bar. The largest regression was Middle Bakken late-life EUR, 70.8 to 75.2. Wolfcamp 36-month went from 58.4 to 59.6. Subtracting a held-out cleanup allowance from Bakken days-on (and leaving a full month alone) improved Middle Bakken 36-month from 53.2 to 44.4 and did not move the other plays, because Texas has no days-on column and Three Forks' folds kept an allowance of zero. That is smaller than the rate anchor, and the anchor already lifts the short months, which are the low-rate months. Shifting the Bakken clock so production starts at the end of a partial month changed Middle Bakken 36-month from 53.2 to 53.2 and raised the 12-month error by 0.6. A median analog proportional to the first-month rate, with no damping, centered the bias and raised every play's 36-month error: Wolfcamp 58.4 to 65.8, Bone Spring 55.8 to 60.2, Middle Bakken 53.2 to 58.5, Three Forks 47.7 to 52.4. Wolfcamp 24-month rose by 12.2 points. The anchor keeps the type curve and damps the first-month rate toward that median, so one noisy month does not set the whole forecast.
+
+| Play | Fold | Test wells | Multi | m | a prior | k | b one | De one | 180d m | 180d a prior | 180d k | 60d+ a | 60d+ m | 60d scale | 90d scale | 180d scale | 30d s | 30d w | 30d q med |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| eagle_ford | 0 | 24 | duong | 1.45 | 8.0 | 2 | 1.2 | 0.80 | n/a | n/a | n/a | 7.66 | 1.42 | 1.012 | 1.033 | 1.034 | 1.30 | 0.70 | 119.3 |
+| eagle_ford | 1 | 24 | duong | 1.35 | 4.0 | 8 | 0.8 | 0.80 | n/a | n/a | n/a | 7.80 | 1.44 | 1.040 | 1.055 | 1.026 | 1.80 | 0.70 | 132.8 |
+| eagle_ford | 2 | 24 | duong | 1.45 | 8.0 | 8 | 0.8 | 0.80 | n/a | n/a | n/a | 7.30 | 1.42 | 1.004 | 1.000 | 1.069 | 2.00 | 0.70 | 132.8 |
+| eagle_ford | 3 | 24 | duong | 1.45 | 8.0 | 8 | 1.0 | 0.90 | n/a | n/a | n/a | 6.57 | 1.40 | 1.000 | 1.000 | 1.043 | 2.00 | 0.70 | 132.8 |
+| eagle_ford | 4 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.90 | n/a | n/a | n/a | 7.75 | 1.42 | 1.040 | 1.055 | 1.043 | 1.60 | 0.70 | 118.9 |
+| bone_spring | 0 | 24 | duong | 1.35 | 4.0 | 2 | 0.8 | 0.80 | 1.15 | 1.00 | 8 | 5.59 | 1.35 | 1.004 | 1.011 | 1.009 | 1.60 | 0.50 | 132.3 |
+| bone_spring | 1 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.15 | 1.00 | 8 | 3.80 | 1.28 | 0.992 | 1.011 | 1.017 | 1.10 | 0.50 | 132.3 |
+| bone_spring | 2 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.35 | 8.00 | 2 | 4.11 | 1.29 | 0.980 | 1.000 | 0.957 | 1.30 | 0.40 | 104.5 |
+| bone_spring | 3 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.15 | 1.00 | 8 | 4.81 | 1.32 | 0.996 | 1.005 | 1.017 | 1.30 | 0.50 | 118.3 |
+| bone_spring | 4 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.35 | 8.00 | 2 | 3.18 | 1.24 | 0.988 | 1.011 | 1.000 | 1.40 | 0.50 | 108.0 |
+| wolfcamp | 0 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 9.20 | 1.45 | 1.024 | 1.033 | 1.086 | 2.00 | 0.80 | 140.1 |
+| wolfcamp | 1 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 8.20 | 1.42 | 1.008 | 1.005 | 1.086 | 2.40 | 0.80 | 128.9 |
+| wolfcamp | 2 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 8.55 | 1.43 | 1.020 | 1.022 | 1.086 | 2.00 | 0.80 | 144.0 |
+| wolfcamp | 3 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 6.57 | 1.38 | 1.000 | 1.038 | 1.086 | 1.80 | 0.80 | 152.4 |
+| wolfcamp | 4 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 8.70 | 1.44 | 1.024 | 1.005 | 1.086 | 2.00 | 0.80 | 140.1 |
+| middle_bakken | 0 | 14 | duong | 1.35 | 4.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 3.19 | 1.27 | 1.004 | 1.000 | 1.043 | 1.30 | 0.70 | 368.2 |
+| middle_bakken | 1 | 14 | duong | 1.35 | 4.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 2.62 | 1.23 | 1.040 | 1.005 | 1.026 | 1.40 | 0.70 | 302.4 |
+| middle_bakken | 2 | 14 | duong | 1.45 | 8.0 | 2 | 0.8 | 0.55 | n/a | n/a | n/a | 2.61 | 1.23 | 1.004 | 1.000 | 1.017 | 0.80 | 0.60 | 386.1 |
+| middle_bakken | 3 | 13 | duong | 1.35 | 4.0 | 2 | 0.8 | 0.90 | n/a | n/a | n/a | 2.59 | 1.24 | 1.036 | 1.005 | 1.000 | 1.20 | 0.80 | 403.6 |
+| middle_bakken | 4 | 13 | duong | 1.45 | 8.0 | 2 | 0.8 | 0.90 | n/a | n/a | n/a | 3.00 | 1.26 | 1.000 | 1.000 | 1.017 | 1.40 | 0.70 | 333.3 |
+| three_forks | 0 | 10 | duong | 1.45 | 8.0 | 2 | 1.2 | 0.90 | n/a | n/a | n/a | 2.69 | 1.25 | 1.000 | 1.055 | 1.051 | 0.80 | 0.50 | 470.8 |
+| three_forks | 1 | 10 | duong | 1.25 | 2.0 | 8 | 1.0 | 0.90 | n/a | n/a | n/a | 2.36 | 1.21 | 1.004 | 1.016 | 1.009 | 1.10 | 0.60 | 370.2 |
+| three_forks | 2 | 9 | duong | 1.25 | 2.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 2.84 | 1.25 | 1.004 | 1.055 | 1.000 | 1.20 | 0.50 | 351.2 |
+| three_forks | 3 | 9 | duong | 1.35 | 4.0 | 2 | 0.8 | 0.90 | n/a | n/a | n/a | 2.60 | 1.23 | 1.000 | 1.005 | 0.966 | 1.10 | 0.50 | 420.5 |
+| three_forks | 4 | 9 | duong | 1.25 | 2.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 3.44 | 1.29 | 1.000 | 1.000 | 1.000 | 1.30 | 0.60 | 289.3 |
 
 ## Bakken
 
@@ -575,7 +581,7 @@ All four models. Median absolute percent error, signed P10 and P90, and signed-m
 
 | Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| middle_bakken | 30d (1 mo) | 36-month cum | current app | 68 | 68 | 53.2 | -83.5 | 95.6 | -20.5 |
+| middle_bakken | 30d (1 mo) | 36-month cum | current app | 68 | 68 | 33.2 | -52.4 | 84.3 | -4.3 |
 | middle_bakken | 30d (1 mo) | 36-month cum | modified Arps | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 36-month cum | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 36-month cum | SEPD | 68 | 0 | n/a | n/a | n/a | n/a |
@@ -591,7 +597,7 @@ All four models. Median absolute percent error, signed P10 and P90, and signed-m
 | middle_bakken | 180d (6 mo) | 36-month cum | modified Arps | 68 | 68 | 37.0 | -37.8 | 153.9 | 22.3 |
 | middle_bakken | 180d (6 mo) | 36-month cum | Duong | 68 | 68 | 34.8 | -19.0 | 217.6 | 30.8 |
 | middle_bakken | 180d (6 mo) | 36-month cum | SEPD | 68 | 68 | 38.9 | -38.2 | 157.4 | 25.2 |
-| three_forks | 30d (1 mo) | 36-month cum | current app | 47 | 47 | 47.7 | -77.5 | 64.6 | -25.4 |
+| three_forks | 30d (1 mo) | 36-month cum | current app | 47 | 47 | 26.7 | -59.0 | 37.9 | -9.1 |
 | three_forks | 30d (1 mo) | 36-month cum | modified Arps | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 36-month cum | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 36-month cum | SEPD | 47 | 0 | n/a | n/a | n/a | n/a |
