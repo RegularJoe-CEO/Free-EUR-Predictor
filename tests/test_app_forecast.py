@@ -158,7 +158,8 @@ def test_streamlit_upload_runs_a_monthly_lease():
     assert "divided by the days" in captions
 
 
-def _assert_forecast_panel(ax, start: float) -> None:
+def _assert_forecast_panel(ax, start: float, *, expect_fit: bool) -> None:
+    saw_fit = False
     for line in ax.lines:
         label = line.get_label()
         if label.startswith("_"):
@@ -168,7 +169,13 @@ def _assert_forecast_panel(ax, start: float) -> None:
             continue
         if len(xs) <= 2 and abs(float(min(xs)) - start) < 0.05 and abs(float(max(xs)) - start) < 0.05:
             continue
+        if label == "Model fit":
+            saw_fit = True
+            assert float(min(xs)) < start - 0.5, label
+            assert abs(float(max(xs)) - start) < 0.05, label
+            continue
         assert float(min(xs)) >= start - 0.02, label
+    assert saw_fit is expect_fit
     bands = [coll for coll in ax.collections if coll.get_label() == "P90 to P10"]
     assert bands
     assert float(bands[0].get_paths()[0].vertices[:, 0].min()) >= start - 0.02
@@ -190,8 +197,11 @@ def test_forecast_lines_start_where_the_fit_window_ends():
     start = case.fit_window / MONTH_DAYS
     assert len(fig.axes) == 2
     rate, cumulative = fig.axes
-    _assert_forecast_panel(rate, start)
-    _assert_forecast_panel(cumulative, start)
+    _assert_forecast_panel(rate, start, expect_fit=True)
+    _assert_forecast_panel(cumulative, start, expect_fit=False)
+    fit = next(line for line in rate.lines if line.get_label() == "Model fit")
+    p50 = next(line for line in rate.lines if line.get_label() == "P50")
+    assert float(fit.get_ydata()[-1]) == pytest.approx(float(p50.get_ydata()[0]), rel=0.01)
     assert rate.yaxis.label.get_text() == "Oil rate (BOPD)"
     assert rate.yaxis.label.get_size() >= 14
     assert cumulative.yaxis.label.get_text() == "Cumulative oil (MBO)"
@@ -262,7 +272,13 @@ def test_cumulative_axis_includes_an_arps_line_above_the_band():
     plt.close(fig)
 
 
-def test_streamlit_sample_well_runs_end_to_end():
+def _app_text(app) -> str:
+    parts = [str(block.value) for block in list(app.markdown) + list(app.caption) + list(app.warning)]
+    parts.extend(frame.value.to_csv(index=False) for frame in app.dataframe)
+    return "\n".join(parts)
+
+
+def test_streamlit_sample_well_runs_from_the_main_page():
     from streamlit.testing.v1 import AppTest
 
     from ui.forecast import scoreboard_line
@@ -270,7 +286,29 @@ def test_streamlit_sample_well_runs_end_to_end():
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90)
     app.run()
     assert not app.exception
-    app.sidebar.button(key="run_sample").click().run()
+    assert [tab.label for tab in app.tabs] == ["Forecast", "Accuracy", "How it works"]
+    assert any(button.label == "Try the sample well" and button.key == "try_sample" for button in app.button)
+    assert not any(getattr(button, "key", None) == "try_sample" for button in app.sidebar.button)
+    assert len(app.file_uploader) == 1
+    assert app.file_uploader[0].label == "Upload production CSV (Texas RRC or daily/monthly oil)"
+    assert len(app.sidebar.file_uploader) == 0
+    assert "Analogue play" in [box.label for box in app.selectbox]
+    assert "Fit window" in [box.label for box in app.selectbox]
+    assert "Analogue play" not in [box.label for box in app.sidebar.selectbox]
+    assert "Chart range" in [box.label for box in app.sidebar.selectbox]
+    text = _app_text(app)
+    assert "No well loaded." in text
+    assert "Press **Try the sample well**" in text
+    assert "fix is in progress" not in text.lower()
+    assert "about 60% low" not in text.lower()
+    assert text.lower().count("github.com") == 1
+    assert "Source code and full backtest on GitHub" in text
+    assert 'target="_blank"' in text
+    assert "Three Forks" in text
+    assert "25.3%" in text
+    assert "21.0%" in text
+
+    app.button(key="try_sample").click().run()
     assert not app.exception
     shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
     assert "Model EUR" in shown
@@ -279,13 +317,19 @@ def test_streamlit_sample_well_runs_end_to_end():
     assert "P10" in shown
     assert "Arps EUR" in shown
     assert "MBO" in shown
-    text = " ".join(block.value for block in app.markdown)
+    text = _app_text(app)
     assert "sample_well.csv" in text
     assert "P50 is the model EUR bias-corrected from the held-out scoreboard." in text
     assert "ramps in over 12 months" in text
-    assert "about 60% low on Wolfcamp 90-day" in text
-    assert "fix is in progress" in text
+    assert "949" in text
+    assert "1,172" in text
+    assert "not pinned to the last day" in text
+    assert "fix is in progress" not in text.lower()
+    assert text.lower().count("github.com") == 1
     assert scoreboard_line(_sample_case()) in text
+    downloads = [button.label for button in app.download_button]
+    assert "Download forecast CSV" in downloads
+    assert "Download one-page PDF" in downloads
 
 
 def test_scoreboard_line_names_the_band_row():
@@ -404,6 +448,22 @@ def test_dated_months_follow_the_calendar():
     assert exported.loc[0, "actual_oil_cum_bbl"] == pytest.approx(1700)
     assert exported.loc[1, "date"] == "2015-02"
     assert exported.loc[1, "actual_oil_cum_bbl"] == pytest.approx(4000)
+
+
+def test_chart_note_states_the_sample_well_gap():
+    from ui.forecast import chart_note, endpoint_rates
+
+    case = _sample_case()
+    model, actual = endpoint_rates(case)
+    assert model == pytest.approx(949, abs=1)
+    assert actual == pytest.approx(1172, abs=1)
+    assert model < actual
+    note = chart_note(case, "36 months", True)
+    assert "949" in note
+    assert "1,172" in note
+    assert "not pinned to the last day" in note
+    assert "ramps in over 12 months" in note
+    assert "fix" not in note.lower()
 
 
 def test_displayed_p50_is_not_the_raw_model_eur():

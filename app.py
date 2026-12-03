@@ -9,11 +9,12 @@ import pandas as pd
 import streamlit as st
 
 from src.eur_predictor import EURPredictor
+from ui.accuracy import comparison_36m, losses
 from ui.forecast import (
     SPAN_DAYS,
     ForecastCase,
     arps_text,
-    band_detail,
+    chart_note,
     compute_case,
     displayed_eur,
     forecast_csv,
@@ -29,15 +30,13 @@ from ui.hindcast_band import (
     default_fit_window,
     format_edge,
     format_volume,
-    headline_180,
-    markdown_36m,
     play_label,
 )
 from ui.parse_production import ProductionError, ParseResult, load_production
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE_PATH = ROOT / "sample_well.csv"
-BACKTEST_URL = "https://github.com/RegularJoe-CEO/Free-EUR-Predictor/blob/main/BACKTEST.md"
+GITHUB_URL = "https://github.com/RegularJoe-CEO/Free-EUR-Predictor"
 WINDOW_LABELS = {
     30: "30 days (1 month)",
     60: "60 days (2 months)",
@@ -45,13 +44,17 @@ WINDOW_LABELS = {
     180: "180 days (6 months)",
 }
 
-st.set_page_config(page_title="Early-life oil EUR", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(
+    page_title="Early-life oil EUR",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 st.markdown(
     """
     <style>
       [data-testid="stMainBlockContainer"], .block-container {
         padding-top: 1rem;
-        padding-bottom: 7rem;
+        padding-bottom: 5rem;
         max-width: 1120px;
       }
       [data-testid="stToolbar"], footer, [data-testid="stDecoration"] { display: none; }
@@ -64,14 +67,6 @@ st.markdown(
         color: #1f1c18;
         font-weight: 650;
         margin: 0 0 0.15rem 0;
-      }
-      .side-label {
-        font-size: 0.82rem;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: #1f1c18;
-        font-weight: 650;
-        margin: 0.85rem 0 0.25rem 0;
       }
       [data-testid="stWidgetLabel"] p {
         font-size: 1.02rem !important;
@@ -86,6 +81,14 @@ st.markdown(
         color: inherit !important;
         font-size: 1rem !important;
         line-height: 1.2 !important;
+      }
+      .st-key-try_sample button {
+        min-height: 3.3rem;
+        font-size: 1.2rem !important;
+        font-weight: 650;
+      }
+      .st-key-try_sample button p {
+        font-size: 1.2rem !important;
       }
       [data-testid="stCaptionContainer"] p {
         color: #1f1c18 !important;
@@ -109,23 +112,39 @@ st.markdown(
         color: #1e3a4c !important;
       }
       [data-testid="stImageContainer"] { margin: 0.35rem 0 0.15rem 0; }
+      .footer-link { margin: 1.6rem 0 0.2rem 0; }
+      .footer-link,
+      .footer-link a {
+        font-size: 14px !important;
+        line-height: 1.3 !important;
+        color: #5e584e !important;
+      }
+      @media (max-width: 720px) {
+        [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+        [data-testid="stColumn"] {
+          min-width: 10.5rem;
+          flex: 1 1 10.5rem !important;
+        }
+      }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 
-def _source_controls():
-    with st.sidebar:
-        st.markdown('<p class="side-label">Well</p>', unsafe_allow_html=True)
-        run_sample = st.button("Run sample well", type="primary", width="stretch", key="run_sample")
-        uploaded = st.file_uploader(
-            "Production CSV",
-            type=["csv"],
-            key="production_csv",
-            help="Texas RRC lease production export, or a CSV with a date or days column and oil. Monthly or daily. Gas and water are optional.",
-        )
-        st.caption("Oil is required. Gas and water are kept when the columns are there, and water is not forecast.")
+def _load_source() -> None:
+    run_sample = st.button(
+        "Try the sample well",
+        type="primary",
+        width="stretch",
+        key="try_sample",
+    )
+    uploaded = st.file_uploader(
+        "Upload production CSV (Texas RRC or daily/monthly oil)",
+        type=["csv"],
+        key="production_csv",
+        help="Monthly barrels or daily rates. Oil is required. Gas and water are optional.",
+    )
     if "source_bytes" not in st.session_state:
         st.session_state.source_bytes = None
         st.session_state.source_name = None
@@ -146,43 +165,50 @@ def _source_controls():
         st.session_state.source_bytes = raw
 
 
-def _settings(parsed: ParseResult | None):
-    with st.sidebar:
-        st.markdown('<p class="side-label">Forecast</p>', unsafe_allow_html=True)
-        if "play" not in st.session_state:
-            st.session_state.play = "wolfcamp"
+def _main_picks(parsed: ParseResult | None) -> dict:
+    if "play" not in st.session_state:
+        st.session_state.play = "wolfcamp"
+    if "fit_window" not in st.session_state:
+        st.session_state.fit_window = 180
+    if parsed is not None and st.session_state.get("window_for") != st.session_state.get("source_identity"):
+        st.session_state.fit_window = default_fit_window(parsed.last_day)
+        st.session_state.window_for = st.session_state.get("source_identity")
+    play_col, window_col = st.columns(2)
+    with play_col:
         play = st.selectbox(
             "Analogue play",
             options=[key for key, _label in PLAYS],
             format_func=play_label,
             key="play",
-            help="Sets the play prior on the fit and which held-out hindcast row the band uses.",
+            help="Sets the play prior on the fit and which held-out row the band uses.",
         )
-        if "fit_window" not in st.session_state:
-            st.session_state.fit_window = 180
-        if parsed is not None and st.session_state.get("window_for") != st.session_state.get("source_identity"):
-            st.session_state.fit_window = default_fit_window(parsed.last_day)
-            st.session_state.window_for = st.session_state.get("source_identity")
+    with window_col:
         fit_window = st.selectbox(
             "Fit window",
             options=list(FIT_WINDOWS),
             format_func=lambda days: WINDOW_LABELS[days],
             key="fit_window",
-            help="Rates after this day are left out of the fit. The band uses the scoreboard row for this window.",
+            help="Rates after this day are left out of the fit.",
         )
-        stream = "oil"
-        if parsed is not None and "rate_mscfd" in parsed.frame.columns:
-            gas = pd.to_numeric(parsed.frame["rate_mscfd"], errors="coerce")
-            if gas.notna().any():
-                if "stream" not in st.session_state:
-                    st.session_state.stream = "oil"
-                stream = st.selectbox(
-                    "Stream",
-                    options=["oil", "gas"],
-                    format_func=lambda name: "Oil (BOPD)" if name == "oil" else "Gas (Mscf/d)",
-                    key="stream",
-                )
-        unit = "BOPD" if stream == "oil" else "Mscf/d"
+    stream = "oil"
+    if parsed is not None and "rate_mscfd" in parsed.frame.columns:
+        gas = pd.to_numeric(parsed.frame["rate_mscfd"], errors="coerce")
+        if gas.notna().any():
+            if "stream" not in st.session_state:
+                st.session_state.stream = "oil"
+            stream = st.selectbox(
+                "Stream",
+                options=["oil", "gas"],
+                format_func=lambda name: "Oil (BOPD)" if name == "oil" else "Gas (Mscf/d)",
+                key="stream",
+            )
+    return {"play": play, "fit_window": int(fit_window), "stream": stream}
+
+
+def _sidebar(unit: str) -> dict:
+    with st.sidebar:
+        st.markdown("**Chart and limit**")
+        st.caption("The forecast runs with these defaults.")
         limit = st.number_input(
             f"Economic limit ({unit})",
             min_value=1.0,
@@ -195,64 +221,25 @@ def _settings(parsed: ParseResult | None):
                 f"The model default is {EURPredictor.economic_limit_default:.0f}."
             ),
         )
-        st.markdown('<p class="side-label">Chart</p>', unsafe_allow_html=True)
-        if "chart_span" not in st.session_state:
-            st.session_state.chart_span = "36 months"
         log_scale = st.checkbox(
             "Log rate",
             value=True,
             key="log_rate",
             help="Log scale on the rate chart. Cumulative oil stays on a linear scale.",
         )
+        if "chart_span" not in st.session_state:
+            st.session_state.chart_span = "36 months"
         span = st.selectbox("Chart range", options=list(SPAN_DAYS), key="chart_span")
-    return {
-        "play": play,
-        "fit_window": int(fit_window),
-        "stream": stream,
-        "limit": float(limit),
-        "log_scale": bool(log_scale),
-        "span": str(span),
-    }
+    return {"limit": float(limit), "log_scale": bool(log_scale), "span": str(span)}
 
 
-def _header(compact: bool):
-    st.markdown('<p class="eyebrow">Free EUR Predictor</p>', unsafe_allow_html=True)
-    st.title("Early-life oil EUR")
-    if compact:
-        st.markdown(
-            "Modified Duong from the first 30 to 180 days. Bone Spring stays modified hyperbolic. "
-            f"[BACKTEST.md]({BACKTEST_URL})."
-        )
-        return
+def _empty() -> None:
+    st.markdown("**No well loaded.**")
     st.markdown(
-        "Early-life oil EUR from the first 30 to 180 days. "
-        "Two or more rates use modified Duong, with m from the play you select. "
-        "Bone Spring stays modified hyperbolic. "
-        "Hindcast on RRC Permian, Eagle Ford, and NDIC Bakken, 5-fold by well. "
-        f"[BACKTEST.md]({BACKTEST_URL})."
+        "Press **Try the sample well**, or upload a production CSV above. "
+        "Use a Texas RRC lease export, or a CSV with a date (or a days column) and oil. "
+        "Monthly barrels or daily rates. Gas and water columns are optional."
     )
-    st.caption(headline_180())
-    st.caption(
-        "Median absolute percent error on 36-month cumulative oil, read from the scoreboard. "
-        "The 30-day column is one month, so it is the type-curve prior. "
-        "Late-life EUR errors are wider than these."
-    )
-    st.markdown(markdown_36m())
-
-
-def _empty():
-    with st.container(border=True):
-        st.markdown("**No well loaded**")
-        st.markdown(
-            "Upload a Texas RRC lease production CSV, or any CSV with a date (or a days column) and oil. "
-            "Monthly volumes or daily rates. Gas and water columns are optional. "
-            "The sample well is 90 days of daily oil, gas, and water."
-        )
-        st.markdown(
-            "You get the model EUR, a P90, P50, and P10 from the held-out scoreboard, "
-            "and the modified Arps EUR on the same rates. "
-            "P50 is the model EUR bias-corrected from that scoreboard. It is not a reserves category."
-        )
 
 
 def _amount(value: float | None, unit: str, *, high: bool = False, low: bool = False) -> str:
@@ -264,31 +251,6 @@ def _amount(value: float | None, unit: str, *, high: bool = False, low: bool = F
     return format_volume(value, unit)
 
 
-def _chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
-    if case.is_oil:
-        cumulative = "The lower panel is cumulative oil (MBO)."
-    else:
-        cumulative = f"The lower panel is cumulative gas ({case.unit})."
-    if case.band is None:
-        lead = (
-            "Points are the actual rates. The forecast and the dashed modified Arps line "
-            "start at the end of the fit window."
-        )
-    else:
-        lead = (
-            "P90, P50, and P10 start at the model rate at the end of the fit, "
-            "and their cumulative starts at the oil already produced. "
-            "The bias correction applies only after that day and ramps in over 12 months, "
-            "so the integral to the economic limit is still the displayed EUR."
-        )
-    parts = [lead, cumulative]
-    if log_scale:
-        parts.append("Zero rates are omitted on the log scale.")
-    if span != "Economic limit" and case.life_days is not None:
-        parts.append(f"Charts show {span}. EUR is the integral out to {case.life_days / 365.25:.1f} years.")
-    return " ".join(parts)
-
-
 def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
     eur = displayed_eur(case)
     arps_value = "Not fit" if eur["arps"] is None else _amount(eur["arps"], case.unit)
@@ -298,22 +260,22 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
             model.metric(
                 "Model EUR",
                 _amount(eur["model"], case.unit),
-                help=f"Integral of the model rate, before the hindcast correction. {format_volume(eur['model'], case.unit)}.",
+                help="Integral of the model rate, before the hindcast correction.",
             )
             p90.metric(
                 "P90",
                 _amount(eur["p90"], case.unit, low=case.band.p90_capped),
-                help="Low case from the 90th percentile of signed hindcast error, capped at one fifth of P50.",
+                help="Low case from the held-out error on this play and window.",
             )
             p50.metric(
                 "P50",
                 _amount(eur["p50"], case.unit),
-                help="Bias-corrected median: model EUR / (1 + median signed error / 100).",
+                help="Model EUR corrected for the median signed error on that row.",
             )
             p10.metric(
                 "P10",
                 _amount(eur["p10"], case.unit, high=case.band.p10_capped),
-                help="High case from the 10th percentile of signed hindcast error. Wider than 5 times P50 is shown as above that cap.",
+                help="High case from the held-out error. Wider than 5 times P50 is shown as above that cap.",
             )
             arps.metric(
                 "Arps EUR",
@@ -333,7 +295,7 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
 
     figure = make_figure(case, log_scale=log_scale, span=span)
     st.pyplot(figure, clear_figure=True, width="stretch")
-    st.markdown(_chart_note(case, span, log_scale))
+    st.markdown(chart_note(case, span, log_scale))
     fit = parameter_text(case)
     if fit:
         st.markdown(fit)
@@ -343,7 +305,7 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
 
     well_name = st.session_state.source_name or "well"
     stem = Path(well_name).stem or "eur"
-    csv_col, pdf_col, _clear = st.columns([1, 1, 0.42])
+    csv_col, pdf_col = st.columns(2)
     with csv_col:
         st.download_button(
             "Download forecast CSV",
@@ -364,7 +326,76 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
         )
 
 
-_source_controls()
+def _accuracy() -> None:
+    st.markdown(
+        "Median absolute percent error on 36-month cumulative oil, from the published scoreboard. "
+        "Lower is closer to the oil the wells actually made. "
+        "n/a means that model was not scored. "
+        "Duong needs three rates, so the 30-day and 60-day Duong cells are blank. "
+        "Modified Arps needs two rates, so its 30-day cells are blank."
+    )
+    st.dataframe(comparison_36m(), hide_index=True, width="stretch")
+    st.markdown("**Where the app is behind**")
+    behind = losses()
+    if behind.empty:
+        st.markdown(
+            "On every scored cell, the app's median absolute error is at or below "
+            "modified Arps, Duong, and SEPD."
+        )
+        return
+    st.markdown(
+        "Median absolute percent error is higher than modified Arps, Duong, or SEPD in these cells. "
+        "A baseline counts only when it was scored. "
+        "Every other scored cell is at or ahead of those three."
+    )
+    st.dataframe(behind, hide_index=True, width="stretch")
+
+
+def _how() -> None:
+    st.markdown(
+        "**Method.** Two or more rates are fit with modified Duong. "
+        "m comes from the play you select. The curve is fit to the whole window, "
+        "so it is not pinned to the last rate. "
+        "Bone Spring stays modified hyperbolic. "
+        "One rate cannot identify a decline, so that case is a type curve through the rate you have, "
+        "and the page says so. "
+        "The forecast stops at the economic limit (50 BOPD unless you change it) or at 30 years."
+    )
+    st.markdown(
+        "**P10, P50, and P90.** These are not a reserves category. "
+        "P50 is the model EUR corrected for the median error on held-out wells in this play and window. "
+        "P90 is the low case and P10 is the high case, from that same error history. "
+        "On the chart, P50 starts at the model rate at the end of the fit. "
+        "The correction ramps in over the next 12 months, "
+        "and the integral to the economic limit is still the P50 on the page."
+    )
+    st.markdown(
+        "**Data.** The scoreboard is single-well oil from the Texas Railroad Commission "
+        "(Wolfcamp, Bone Spring, and Eagle Ford) and from the North Dakota Industrial Commission "
+        "(Middle Bakken and Three Forks). "
+        "Each well is scored on folds that did not include it. "
+        "Modified Arps on the chart uses the same fit window and no play prior."
+    )
+
+
+def _footer() -> None:
+    st.markdown(
+        f'<p class="footer-link"><a href="{GITHUB_URL}" target="_blank" rel="noopener noreferrer">'
+        "Source code and full backtest on GitHub</a></p>",
+        unsafe_allow_html=True,
+    )
+
+
+st.markdown('<p class="eyebrow">Free EUR Predictor</p>', unsafe_allow_html=True)
+st.title("Early-life oil EUR")
+st.markdown(
+    "Forecasts oil EUR from the first 30 to 180 days of production. "
+    "Upload a Texas RRC lease CSV, or a CSV with a date or days column and oil, "
+    "monthly barrels or daily rates. Gas and water are optional."
+)
+
+_load_source()
+
 _parsed: ParseResult | None = None
 _error: str | None = None
 if st.session_state.get("source_bytes"):
@@ -374,66 +405,68 @@ if st.session_state.get("source_bytes"):
         _error = str(exc)
     except FileNotFoundError:
         _error = f"{SAMPLE_PATH.name} is not in this install."
-_settings_now = _settings(_parsed)
-_header(compact=_parsed is not None and _error is None)
+
+_picks = _main_picks(_parsed)
+_unit = "BOPD" if _picks["stream"] == "oil" else "Mscf/d"
+_side = _sidebar(_unit)
 
 if _error:
     st.error(_error)
-    _empty()
-    st.stop()
-if _parsed is None:
-    _empty()
-    st.stop()
 
-_rate_col = "rate_bblpd" if _settings_now["stream"] == "oil" else "rate_mscfd"
-_case: ForecastCase = compute_case(
-    _parsed,
-    fit_window=_settings_now["fit_window"],
-    play=_settings_now["play"],
-    rate_col=_rate_col,
-    economic_limit=_settings_now["limit"],
-)
+forecast_tab, accuracy_tab, how_tab = st.tabs(["Forecast", "Accuracy", "How it works"])
 
-_bits = [st.session_state.source_name or "upload", f"{_parsed.n_rows} {_parsed.cadence} rows"]
-if _parsed.oil_basis == "rate":
-    _bits.append("oil as a rate")
-else:
-    _bits.append("oil from monthly volume")
-if "rate_bwpd" in _parsed.frame.columns:
-    _bits.append("water loaded, not forecast")
-st.markdown(" | ".join(_bits))
-for _note in _parsed.notes:
-    st.caption(_note)
+with forecast_tab:
+    if _parsed is None or _error:
+        _empty()
+    else:
+        with st.spinner("Fitting the decline..."):
+            _rate_col = "rate_bblpd" if _picks["stream"] == "oil" else "rate_mscfd"
+            _case: ForecastCase = compute_case(
+                _parsed,
+                fit_window=_picks["fit_window"],
+                play=_picks["play"],
+                rate_col=_rate_col,
+                economic_limit=_side["limit"],
+            )
+        _bits = [st.session_state.source_name or "upload", f"{_parsed.n_rows} {_parsed.cadence} rows"]
+        if _parsed.oil_basis == "rate":
+            _bits.append("oil as a rate")
+        else:
+            _bits.append("oil from monthly volume")
+        if "rate_bwpd" in _parsed.frame.columns:
+            _bits.append("water loaded, not forecast")
+        st.markdown(" | ".join(_bits))
+        for _note in _parsed.notes:
+            st.caption(_note)
+        if not _case.ok:
+            st.error(_case.reason)
+        else:
+            if _case.method == "type_curve_prior":
+                st.warning(_case.reason)
+            _short = short_history_text(_case)
+            if _short:
+                st.warning(_short)
+            _show_forecast(_case, log_scale=_side["log_scale"], span=_side["span"])
+            with st.expander("Parsed production"):
+                _preview = _parsed.frame.rename(
+                    columns={
+                        "rate_bblpd": "oil_bbl_d",
+                        "rate_mscfd": "gas_mscf_d",
+                        "rate_bwpd": "water_bbl_d",
+                    }
+                )
+                st.dataframe(_preview.head(24), width="stretch", hide_index=True)
+                if len(_preview) > 24:
+                    st.caption(f"First 24 of {len(_preview)} rows.")
+            st.caption(
+                "A decline-curve estimate from the rates in the file. "
+                "No pressure, no well model, no reserves category."
+            )
 
-if not _case.ok:
-    st.error(_case.reason)
-    st.stop()
+with accuracy_tab:
+    _accuracy()
 
-if _case.method == "type_curve_prior":
-    st.warning(_case.reason)
-_short = short_history_text(_case)
-if _short:
-    st.warning(_short)
+with how_tab:
+    _how()
 
-_show_forecast(_case, log_scale=_settings_now["log_scale"], span=_settings_now["span"])
-
-with st.expander("How P10 and P90 are calculated"):
-    st.markdown(band_detail(_case))
-    st.markdown(f"[BACKTEST.md]({BACKTEST_URL})")
-
-with st.expander("Parsed production"):
-    _preview = _parsed.frame.rename(
-        columns={
-            "rate_bblpd": "oil_bbl_d",
-            "rate_mscfd": "gas_mscf_d",
-            "rate_bwpd": "water_bbl_d",
-        }
-    )
-    st.dataframe(_preview.head(24), width="stretch", hide_index=True)
-    if len(_preview) > 24:
-        st.caption(f"First 24 of {len(_preview)} rows.")
-
-st.caption(
-    "A decline-curve estimate from the rates in the file. "
-    "No pressure, no well model, no reserves category."
-)
+_footer()
