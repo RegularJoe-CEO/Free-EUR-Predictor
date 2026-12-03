@@ -74,12 +74,46 @@ Historical audit of the 227-well cache (Wolfcamp, Bone Spring, Middle Bakken, an
 
 ## Models
 
-* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. Bone Spring at the 90-day window is the exception that is neither curve alone: the rate is 0.75 times a modified Duong (m = 1.45, a shrunk toward 8 with strength 8) plus 0.25 times the modified hyperbolic. That weight and that Duong prior are the cell every training fold picked. The 60-day Bone Spring window stays on the modified hyperbolic. At 180 days the same grid is scored on that window alone. Modified Duong replaces the hyperbolic there when the training 36-month error falls by more than 2 points without raising another horizon on that window by more than 2. A fold that fails the gate stays on the hyperbolic. That prior is not the 90-day blend. `blend_weight` on the result is the Duong share. On a blend, qi, di, and b stay the hyperbolic parameters, and q1, a, and m are the Duong parameters. The rate switches to exponential once its nominal decline flattens through a 6% effective annual minimum. On these wells that handoff is after the rate has already fallen through 50 bbl/d, so it does not move 36-month oil. After the last fitted day a multi-point forecast is multiplied by a play-and-window scale. The scale is chosen on the other folds. It is the training value that moves 36-month signed bias toward zero without raising any training horizon's median absolute error by more than 1 point, then shrunk toward 1 by n/(n+8), where n is the number of months in the window. That is the weight an n-month Duong fit already gives its own a against a strength-8 prior. One positive rate on a window of 60 days or longer is not given that tail scale. One positive rate on the 30-day window is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior). Before the curve is anchored, the observed rate is multiplied by `s * (q_median / q) ** w`. `q_median` is the median first-month rate of the other wells. `s` and `w` are chosen on those wells from a fixed grid. A cell has to keep every training horizon's median absolute error within 1 point of the unanchored type curve, and the lowest 36-month median absolute error wins. The factor is clipped to 20. At `w = 0` this is a uniform play scale. That uniform scale does not survive the 1-point gate at a size that moves 36-month oil, because the same factor that lifts the low rates also lifts the high ones. Positive `w` pulls a low rate up and a high rate down. One positive rate on a window of 60 days or longer is a modified Duong type curve. m and a are the median rate profile of the other wells in the play, fit through month 36, and only q1 is scaled through the observed rate. The same profile was scored on the 30-day window and rejected; that comparison is below. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is that integral out to 10949 days or until the rate falls below 50 bbl/d, whichever comes first. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A well's prior is chosen on the other folds only, on a fixed grid, preferring a lower 36-month median absolute error without raising any training-window median absolute error by more than 2 points against the previous modified-hyperbolic app. A candidate replaces that previous curve only when the training 36-month error falls by more than 2 points. Baselines are not held out. `src/play_priors.json` is the same search fit on every well of a play, for the interactive app when a play is passed. This table does not use that file.
+
+* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. Bone Spring at the 90-day window is the exception that is neither curve alone: the rate is 0.75 times a modified Duong (m = 1.45, a shrunk toward 8 with strength 8) plus 0.25 times the modified hyperbolic. That weight and that Duong prior are the cell every training fold picked. The 60-day Bone Spring window stays on the modified hyperbolic. At 180 days the same grid is scored on that window alone. Modified Duong replaces the hyperbolic there when the training 36-month error falls by more than 2 points without raising another horizon on that window by more than 2. A fold that fails the gate stays on the hyperbolic. That prior is not the 90-day blend. `blend_weight` on the result is the Duong share. On a blend, qi, di, and b stay the hyperbolic parameters, and q1, a, and m are the Duong parameters. The rate switches to exponential once its nominal decline flattens through a 6% effective annual minimum. On these wells that handoff is after the rate has already fallen through 50 bbl/d, so it does not move 36-month oil. After the last fitted day a multi-point forecast is multiplied by a play-and-window scale. The scale is chosen on the other folds. It is the training value that moves 36-month signed bias toward zero without raising any training horizon's median absolute error by more than 1 point, then shrunk toward 1 by n/(n+8), where n is the number of months in the window. That is the weight an n-month Duong fit already gives its own a against a strength-8 prior. One positive rate on a window of 60 days or longer is not given that tail scale. One positive rate on the 30-day window is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior). Before the curve is anchored, the observed rate is multiplied by `s * (q_median / q) ** w`. `q_median` is the median first-month rate of the other wells. `s` and `w` are chosen on those wells from a fixed grid. A cell has to keep every training horizon's median absolute error within 1 point of the unanchored type curve, and the lowest 36-month median absolute error wins. The factor is clipped to 20. At `w = 0` this is a uniform play scale. That uniform scale does not survive the 1-point gate at a size that moves 36-month oil, because the same factor that lifts the low rates also lifts the high ones. Positive `w` pulls a low rate up and a high rate down. One positive rate on a window of 60 days or longer is a modified Duong type curve. m and a are the median rate profile of the other wells in the play, fit through month 36, and only q1 is scaled through the observed rate. The same profile was scored on the 30-day window and rejected; that comparison is below. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is the 36-month integral times a held-out per-play ratio of reference EUR to actual 36-month oil. The curve through month 36 is that integral's rate. The tail after month 36 starts at the month-36 rate and is extended so the drawn integral matches the EUR. See Late-life EUR below. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A well's prior is chosen on the other folds only, on a fixed grid, preferring a lower 36-month median absolute error without raising any training-window median absolute error by more than 2 points against the previous modified-hyperbolic app. A candidate replaces that previous curve only when the training 36-month error falls by more than 2 points. Baselines are not held out. `src/play_priors.json` is the same search fit on every well of a play, for the interactive app when a play is passed. This table does not use that file.
 * **modified Arps** — hyperbolic with b limited to [0.01, 1.2], then exponential once instantaneous nominal decline reaches a 6% effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Integral stops at 50 bbl/d or 10949 days. This is the modified hyperbolic PHDwin and ARIES expose. It does not use the app's one-point prior, so a window with one positive rate is unscored.
 * **Duong** — `q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )`, with m in (1.001, 1.70] and a in (0, 10]. Needs at least three positive rates.
 * **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.
 
 Percent error is `(forecast - actual) / actual * 100`. Positive means the forecast is high. Median percent error in the tables is the median of the absolute percent errors. Bias is the median of the signed percent errors. P10 and P90 are the 10th and 90th percentiles of the signed errors. A well counts as scored only when that model returned a finite forecast and the actual is positive. `Wells` is every cached well in the play. `Scored` is the subset with a forecast.
+
+## Late-life EUR
+
+The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the all-play median by n/(n+k), where n is the number of training wells in the play. k is chosen on the inner folds of that training set (seed 4860), by the lowest EUR median absolute error. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
+
+| Play | Fold | k | Ratio | Test wells |
+| --- | --- | --- | --- | --- |
+| bone_spring | 0 | 128 | 1.662 | 24 |
+| bone_spring | 1 | 128 | 1.705 | 24 |
+| bone_spring | 2 | 32 | 1.773 | 24 |
+| bone_spring | 3 | 0 | 1.664 | 24 |
+| bone_spring | 4 | 0 | 1.830 | 24 |
+| eagle_ford | 0 | 128 | 1.608 | 24 |
+| eagle_ford | 1 | 128 | 1.601 | 24 |
+| eagle_ford | 2 | 32 | 1.585 | 24 |
+| eagle_ford | 3 | 0 | 1.582 | 24 |
+| eagle_ford | 4 | 0 | 1.601 | 24 |
+| middle_bakken | 0 | 128 | 1.598 | 14 |
+| middle_bakken | 1 | 128 | 1.602 | 14 |
+| middle_bakken | 2 | 32 | 1.577 | 14 |
+| middle_bakken | 3 | 0 | 1.592 | 13 |
+| middle_bakken | 4 | 0 | 1.544 | 13 |
+| three_forks | 0 | 128 | 1.613 | 10 |
+| three_forks | 1 | 128 | 1.605 | 10 |
+| three_forks | 2 | 32 | 1.588 | 9 |
+| three_forks | 3 | 0 | 1.524 | 9 |
+| three_forks | 4 | 0 | 1.537 | 9 |
+| wolfcamp | 0 | 128 | 1.674 | 24 |
+| wolfcamp | 1 | 128 | 1.672 | 24 |
+| wolfcamp | 2 | 32 | 1.713 | 24 |
+| wolfcamp | 3 | 0 | 1.743 | 24 |
+| wolfcamp | 4 | 0 | 1.731 | 24 |
+
 
 ## Headline: 36-month cumulative oil
 
@@ -166,7 +200,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | wolfcamp | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| wolfcamp | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 47.4 | -70.8 | 153.7 | -25.4 |
+| wolfcamp | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 37.4 | -57.5 | 219.3 | -13.7 |
 | wolfcamp | 30d (1 mo) | late-life EUR | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -182,7 +216,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | wolfcamp | 60d (2 mo) | 36-month cum | modified Arps | 120 | 109 | 92.9 | -52.4 | 218.4 | 80.9 |
 | wolfcamp | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| wolfcamp | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 68.4 | -95.2 | -25.4 | -68.1 |
+| wolfcamp | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 35.4 | -81.1 | 24.6 | -28.0 |
 | wolfcamp | 60d (2 mo) | late-life EUR | modified Arps | 120 | 109 | 302.8 | -83.6 | 816.4 | 302.8 |
 | wolfcamp | 60d (2 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -198,7 +232,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | wolfcamp | 90d (3 mo) | 36-month cum | modified Arps | 120 | 113 | 74.9 | -47.1 | 190.7 | 58.5 |
 | wolfcamp | 90d (3 mo) | 36-month cum | Duong | 120 | 107 | 51.6 | -45.2 | 293.3 | 11.6 |
 | wolfcamp | 90d (3 mo) | 36-month cum | SEPD | 120 | 107 | 79.9 | -45.6 | 203.9 | 76.4 |
-| wolfcamp | 90d (3 mo) | late-life EUR | current app | 120 | 120 | 60.3 | -89.3 | -17.4 | -59.9 |
+| wolfcamp | 90d (3 mo) | late-life EUR | current app | 120 | 120 | 33.4 | -72.6 | 35.5 | -22.7 |
 | wolfcamp | 90d (3 mo) | late-life EUR | modified Arps | 120 | 113 | 253.8 | -79.0 | 760.5 | 253.8 |
 | wolfcamp | 90d (3 mo) | late-life EUR | Duong | 120 | 107 | 76.5 | -80.7 | 2450.7 | -27.9 |
 | wolfcamp | 90d (3 mo) | late-life EUR | SEPD | 120 | 107 | 638.6 | -76.8 | 1479.2 | 638.6 |
@@ -214,7 +248,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | wolfcamp | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 44.4 | -41.4 | 120.6 | 21.6 |
 | wolfcamp | 180d (6 mo) | 36-month cum | Duong | 120 | 119 | 26.5 | -32.3 | 125.7 | 3.2 |
 | wolfcamp | 180d (6 mo) | 36-month cum | SEPD | 120 | 119 | 46.6 | -43.4 | 129.3 | 22.0 |
-| wolfcamp | 180d (6 mo) | late-life EUR | current app | 120 | 120 | 52.5 | -87.5 | 12.1 | -49.7 |
+| wolfcamp | 180d (6 mo) | late-life EUR | current app | 120 | 120 | 26.0 | -51.0 | 44.2 | -10.2 |
 | wolfcamp | 180d (6 mo) | late-life EUR | modified Arps | 120 | 120 | 86.3 | -80.4 | 559.0 | 23.7 |
 | wolfcamp | 180d (6 mo) | late-life EUR | Duong | 120 | 119 | 61.8 | -80.2 | 836.1 | -35.5 |
 | wolfcamp | 180d (6 mo) | late-life EUR | SEPD | 120 | 119 | 93.3 | -80.3 | 1128.8 | 74.8 |
@@ -235,7 +269,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | bone_spring | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 71.8 | -100.0 | -3.0 | -70.6 |
+| bone_spring | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 45.8 | -86.7 | 34.9 | -37.7 |
 | bone_spring | 30d (1 mo) | late-life EUR | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -251,7 +285,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | bone_spring | 60d (2 mo) | 36-month cum | modified Arps | 120 | 114 | 54.4 | -65.7 | 158.2 | 14.7 |
 | bone_spring | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 60d (2 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 97.7 | -96.2 | 730.0 | 12.7 |
+| bone_spring | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 56.3 | -76.9 | 179.7 | 8.9 |
 | bone_spring | 60d (2 mo) | late-life EUR | modified Arps | 120 | 114 | 99.9 | -94.5 | 669.9 | 65.8 |
 | bone_spring | 60d (2 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 60d (2 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -267,7 +301,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | bone_spring | 90d (3 mo) | 36-month cum | modified Arps | 120 | 119 | 59.4 | -61.1 | 155.1 | 34.1 |
 | bone_spring | 90d (3 mo) | 36-month cum | Duong | 120 | 112 | 50.8 | -51.5 | 242.0 | 21.6 |
 | bone_spring | 90d (3 mo) | 36-month cum | SEPD | 120 | 112 | 60.2 | -56.0 | 154.9 | 49.5 |
-| bone_spring | 90d (3 mo) | late-life EUR | current app | 120 | 120 | 77.1 | -95.2 | 113.2 | -56.6 |
+| bone_spring | 90d (3 mo) | late-life EUR | current app | 120 | 120 | 42.9 | -65.8 | 59.3 | -17.1 |
 | bone_spring | 90d (3 mo) | late-life EUR | modified Arps | 120 | 119 | 100.0 | -94.4 | 677.8 | 70.8 |
 | bone_spring | 90d (3 mo) | late-life EUR | Duong | 120 | 112 | 89.3 | -91.5 | 1269.6 | -6.8 |
 | bone_spring | 90d (3 mo) | late-life EUR | SEPD | 120 | 112 | 436.6 | -91.1 | 1309.5 | 436.6 |
@@ -283,7 +317,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | bone_spring | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 39.7 | -40.4 | 98.6 | 14.1 |
 | bone_spring | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 25.9 | -32.3 | 74.4 | 5.9 |
 | bone_spring | 180d (6 mo) | 36-month cum | SEPD | 120 | 120 | 44.5 | -44.3 | 110.4 | 18.5 |
-| bone_spring | 180d (6 mo) | late-life EUR | current app | 120 | 120 | 82.7 | -91.0 | 292.9 | -39.0 |
+| bone_spring | 180d (6 mo) | late-life EUR | current app | 120 | 120 | 41.4 | -54.0 | 133.0 | -10.0 |
 | bone_spring | 180d (6 mo) | late-life EUR | modified Arps | 120 | 120 | 85.7 | -86.9 | 547.4 | -31.1 |
 | bone_spring | 180d (6 mo) | late-life EUR | Duong | 120 | 120 | 78.7 | -87.0 | 573.5 | -33.0 |
 | bone_spring | 180d (6 mo) | late-life EUR | SEPD | 120 | 120 | 96.4 | -86.9 | 1157.1 | 20.3 |
@@ -304,7 +338,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | eagle_ford | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| eagle_ford | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 59.2 | -98.6 | -11.5 | -59.2 |
+| eagle_ford | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 37.6 | -88.4 | 52.5 | -22.9 |
 | eagle_ford | 30d (1 mo) | late-life EUR | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -320,7 +354,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | eagle_ford | 60d (2 mo) | 36-month cum | modified Arps | 120 | 120 | 61.2 | -26.7 | 190.0 | 51.6 |
 | eagle_ford | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
-| eagle_ford | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 62.9 | -96.4 | -20.4 | -61.8 |
+| eagle_ford | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 35.9 | -76.0 | 28.8 | -24.9 |
 | eagle_ford | 60d (2 mo) | late-life EUR | modified Arps | 120 | 120 | 221.5 | -82.2 | 816.4 | 221.5 |
 | eagle_ford | 60d (2 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -336,7 +370,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | eagle_ford | 90d (3 mo) | 36-month cum | modified Arps | 120 | 120 | 68.0 | -40.2 | 179.7 | 63.5 |
 | eagle_ford | 90d (3 mo) | 36-month cum | Duong | 120 | 119 | 47.8 | -39.9 | 260.9 | 32.2 |
 | eagle_ford | 90d (3 mo) | 36-month cum | SEPD | 120 | 119 | 76.3 | -40.8 | 184.9 | 72.9 |
-| eagle_ford | 90d (3 mo) | late-life EUR | current app | 120 | 120 | 54.3 | -85.3 | -24.1 | -54.3 |
+| eagle_ford | 90d (3 mo) | late-life EUR | current app | 120 | 120 | 24.6 | -62.4 | 19.8 | -12.8 |
 | eagle_ford | 90d (3 mo) | late-life EUR | modified Arps | 120 | 120 | 262.6 | -77.9 | 772.5 | 262.6 |
 | eagle_ford | 90d (3 mo) | late-life EUR | Duong | 120 | 119 | 76.9 | -77.8 | 3325.1 | 4.4 |
 | eagle_ford | 90d (3 mo) | late-life EUR | SEPD | 120 | 119 | 728.6 | -74.0 | 1565.1 | 728.6 |
@@ -352,7 +386,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | eagle_ford | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 36.5 | -24.9 | 104.9 | 26.7 |
 | eagle_ford | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 18.8 | -19.8 | 54.0 | 10.9 |
 | eagle_ford | 180d (6 mo) | 36-month cum | SEPD | 120 | 120 | 40.5 | -27.5 | 124.8 | 35.9 |
-| eagle_ford | 180d (6 mo) | late-life EUR | current app | 120 | 120 | 53.3 | -79.1 | -17.6 | -51.5 |
+| eagle_ford | 180d (6 mo) | late-life EUR | current app | 120 | 120 | 17.3 | -47.7 | 21.6 | -6.4 |
 | eagle_ford | 180d (6 mo) | late-life EUR | modified Arps | 120 | 120 | 69.3 | -65.5 | 513.4 | 27.1 |
 | eagle_ford | 180d (6 mo) | late-life EUR | Duong | 120 | 120 | 49.2 | -65.1 | 108.9 | -33.2 |
 | eagle_ford | 180d (6 mo) | late-life EUR | SEPD | 120 | 120 | 256.7 | -65.6 | 1210.2 | 256.7 |
@@ -373,7 +407,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | middle_bakken | 30d (1 mo) | 36-month cum | modified Arps | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 36-month cum | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | 36-month cum | SEPD | 68 | 0 | n/a | n/a | n/a | n/a |
-| middle_bakken | 30d (1 mo) | late-life EUR | current app | 68 | 68 | 41.6 | -73.3 | 8.1 | -40.0 |
+| middle_bakken | 30d (1 mo) | late-life EUR | current app | 68 | 68 | 33.4 | -50.5 | 66.5 | -6.6 |
 | middle_bakken | 30d (1 mo) | late-life EUR | modified Arps | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | late-life EUR | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 30d (1 mo) | late-life EUR | SEPD | 68 | 0 | n/a | n/a | n/a | n/a |
@@ -389,7 +423,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | middle_bakken | 60d (2 mo) | 36-month cum | modified Arps | 68 | 61 | 53.7 | -65.7 | 165.0 | -5.0 |
 | middle_bakken | 60d (2 mo) | 36-month cum | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 60d (2 mo) | 36-month cum | SEPD | 68 | 0 | n/a | n/a | n/a | n/a |
-| middle_bakken | 60d (2 mo) | late-life EUR | current app | 68 | 68 | 66.3 | -94.1 | -2.2 | -55.4 |
+| middle_bakken | 60d (2 mo) | late-life EUR | current app | 68 | 68 | 46.4 | -77.6 | 63.0 | -21.2 |
 | middle_bakken | 60d (2 mo) | late-life EUR | modified Arps | 68 | 61 | 86.9 | -93.2 | 718.8 | -43.8 |
 | middle_bakken | 60d (2 mo) | late-life EUR | Duong | 68 | 0 | n/a | n/a | n/a | n/a |
 | middle_bakken | 60d (2 mo) | late-life EUR | SEPD | 68 | 0 | n/a | n/a | n/a | n/a |
@@ -405,7 +439,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | middle_bakken | 90d (3 mo) | 36-month cum | modified Arps | 68 | 66 | 49.3 | -53.5 | 191.0 | 12.9 |
 | middle_bakken | 90d (3 mo) | 36-month cum | Duong | 68 | 60 | 47.8 | -38.8 | 323.9 | 27.5 |
 | middle_bakken | 90d (3 mo) | 36-month cum | SEPD | 68 | 60 | 53.8 | -54.1 | 211.3 | 22.2 |
-| middle_bakken | 90d (3 mo) | late-life EUR | current app | 68 | 68 | 56.7 | -91.4 | 14.1 | -48.9 |
+| middle_bakken | 90d (3 mo) | late-life EUR | current app | 68 | 68 | 44.1 | -70.3 | 56.8 | -18.8 |
 | middle_bakken | 90d (3 mo) | late-life EUR | modified Arps | 68 | 66 | 79.6 | -80.6 | 816.0 | -7.2 |
 | middle_bakken | 90d (3 mo) | late-life EUR | Duong | 68 | 60 | 82.4 | -76.9 | 2181.6 | 9.7 |
 | middle_bakken | 90d (3 mo) | late-life EUR | SEPD | 68 | 60 | 90.6 | -79.5 | 1552.8 | 48.6 |
@@ -421,7 +455,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | middle_bakken | 180d (6 mo) | 36-month cum | modified Arps | 68 | 68 | 37.0 | -37.8 | 153.9 | 22.3 |
 | middle_bakken | 180d (6 mo) | 36-month cum | Duong | 68 | 68 | 34.8 | -19.0 | 217.6 | 30.8 |
 | middle_bakken | 180d (6 mo) | 36-month cum | SEPD | 68 | 68 | 38.9 | -38.2 | 157.4 | 25.2 |
-| middle_bakken | 180d (6 mo) | late-life EUR | current app | 68 | 68 | 50.6 | -83.8 | 29.9 | -46.4 |
+| middle_bakken | 180d (6 mo) | late-life EUR | current app | 68 | 68 | 34.5 | -57.7 | 69.6 | -9.3 |
 | middle_bakken | 180d (6 mo) | late-life EUR | modified Arps | 68 | 68 | 61.8 | -75.1 | 622.5 | -2.0 |
 | middle_bakken | 180d (6 mo) | late-life EUR | Duong | 68 | 68 | 74.1 | -73.7 | 1583.3 | 12.7 |
 | middle_bakken | 180d (6 mo) | late-life EUR | SEPD | 68 | 68 | 76.9 | -76.7 | 1412.0 | -5.6 |
@@ -442,7 +476,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | three_forks | 30d (1 mo) | 36-month cum | modified Arps | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 36-month cum | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 36-month cum | SEPD | 47 | 0 | n/a | n/a | n/a | n/a |
-| three_forks | 30d (1 mo) | late-life EUR | current app | 47 | 47 | 51.8 | -84.0 | 3.6 | -50.8 |
+| three_forks | 30d (1 mo) | late-life EUR | current app | 47 | 47 | 36.6 | -64.0 | 43.6 | -9.1 |
 | three_forks | 30d (1 mo) | late-life EUR | modified Arps | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | late-life EUR | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | late-life EUR | SEPD | 47 | 0 | n/a | n/a | n/a | n/a |
@@ -458,7 +492,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | three_forks | 60d (2 mo) | 36-month cum | modified Arps | 47 | 41 | 51.5 | -51.5 | 180.5 | 6.5 |
 | three_forks | 60d (2 mo) | 36-month cum | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | SEPD | 47 | 0 | n/a | n/a | n/a | n/a |
-| three_forks | 60d (2 mo) | late-life EUR | current app | 47 | 47 | 50.0 | -96.6 | 28.2 | -43.9 |
+| three_forks | 60d (2 mo) | late-life EUR | current app | 47 | 47 | 46.3 | -78.1 | 70.6 | -16.0 |
 | three_forks | 60d (2 mo) | late-life EUR | modified Arps | 47 | 41 | 91.5 | -89.9 | 765.0 | -19.8 |
 | three_forks | 60d (2 mo) | late-life EUR | Duong | 47 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | late-life EUR | SEPD | 47 | 0 | n/a | n/a | n/a | n/a |
@@ -474,7 +508,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | three_forks | 90d (3 mo) | 36-month cum | modified Arps | 47 | 47 | 50.8 | -53.6 | 181.0 | 9.8 |
 | three_forks | 90d (3 mo) | 36-month cum | Duong | 47 | 41 | 38.8 | -42.7 | 212.1 | 6.9 |
 | three_forks | 90d (3 mo) | 36-month cum | SEPD | 47 | 41 | 66.6 | -44.7 | 197.2 | 26.9 |
-| three_forks | 90d (3 mo) | late-life EUR | current app | 47 | 47 | 63.7 | -90.7 | 24.5 | -45.7 |
+| three_forks | 90d (3 mo) | late-life EUR | current app | 47 | 47 | 40.8 | -64.2 | 66.2 | -10.3 |
 | three_forks | 90d (3 mo) | late-life EUR | modified Arps | 47 | 47 | 81.3 | -83.3 | 775.3 | -0.1 |
 | three_forks | 90d (3 mo) | late-life EUR | Duong | 47 | 41 | 76.9 | -78.7 | 1548.3 | -3.8 |
 | three_forks | 90d (3 mo) | late-life EUR | SEPD | 47 | 41 | 94.4 | -69.3 | 1645.7 | 56.5 |
@@ -490,7 +524,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | three_forks | 180d (6 mo) | 36-month cum | modified Arps | 47 | 47 | 41.4 | -29.8 | 123.2 | 28.7 |
 | three_forks | 180d (6 mo) | 36-month cum | Duong | 47 | 47 | 31.9 | -15.7 | 168.1 | 27.7 |
 | three_forks | 180d (6 mo) | 36-month cum | SEPD | 47 | 47 | 45.2 | -32.7 | 143.1 | 26.4 |
-| three_forks | 180d (6 mo) | late-life EUR | current app | 47 | 47 | 39.7 | -84.3 | 22.7 | -35.4 |
+| three_forks | 180d (6 mo) | late-life EUR | current app | 47 | 47 | 24.8 | -53.5 | 50.1 | 2.2 |
 | three_forks | 180d (6 mo) | late-life EUR | modified Arps | 47 | 47 | 52.5 | -60.7 | 521.8 | 1.9 |
 | three_forks | 180d (6 mo) | late-life EUR | Duong | 47 | 47 | 67.2 | -62.6 | 1346.6 | 21.7 |
 | three_forks | 180d (6 mo) | late-life EUR | SEPD | 47 | 47 | 82.7 | -61.9 | 1234.5 | 3.9 |
