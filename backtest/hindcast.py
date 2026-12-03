@@ -1,0 +1,273 @@
+"""Turn a monthly lease series into hindcast forecasts.
+
+RRC production is one row per calendar month. A nominal day window maps to
+the nearest month count: 30 days -> 1 month, 60 -> 2, 90 -> 3, 180 -> 6.
+There is no daily allocation hiding inside that map.
+"""
+
+import math
+
+import numpy as np
+import pandas as pd
+
+from backtest.models import (
+    APP_FORECAST_DAYS,
+    ECONOMIC_LIMIT_BBLPD,
+    EUR_LIMIT,
+    FITTERS,
+    dmin_per_day,
+    rate_function,
+    integrate_daily,
+)
+from backtest.score import percent_error
+
+# Nominal early-life windows the app advertises, in producing months.
+WINDOW_MONTHS = {
+    "30d": 1,
+    "60d": 2,
+    "90d": 3,
+    "180d": 6,
+}
+HORIZON_MONTHS = {
+    "12m": 12,
+    "24m": 24,
+    "36m": 36,
+}
+TAIL_MONTHS = 24
+MIN_TAIL_POSITIVE_MONTHS = 12
+# A fitted tail flatter than this (or still inclining) is replaced by the
+# same 6% effective annual floor the modified-hyperbolic baseline uses.
+TAIL_D_FLOOR_EFFECTIVE_ANNUAL = 0.06
+MAX_TAIL_YEARS = 40.0
+MODELS = ("current_app", "modified_arps", "duong", "sepd")
+
+
+def month_index_frame(group):
+    """Continuous months starting at the first month with oil > 0.
+
+    ``days_midpoint`` is the middle of the month, counted from the first day
+    of that first producing month. ``rate_bblpd`` is monthly oil divided by
+    the number of calendar days, because the PDQ lease cycle has no
+    producing-day count.
+    """
+    frame = group.sort_values("ym").copy()
+    oil = frame["oil_bbl"].to_numpy(dtype=float)
+    positive = np.flatnonzero(oil > 0)
+    if len(positive) == 0:
+        raise ValueError("series has no oil")
+    frame = frame.iloc[int(positive[0]) :].reset_index(drop=True)
+    days = frame["days_in_month"].to_numpy(dtype=float)
+    if np.any(days <= 0):
+        raise ValueError("days_in_month must be positive")
+    end = np.cumsum(days)
+    start = end - days
+    frame["days_end"] = end
+    frame["days_midpoint"] = start + days / 2.0
+    frame["rate_bblpd"] = frame["oil_bbl"].to_numpy(dtype=float) / days
+    frame["month_index"] = np.arange(1, len(frame) + 1)
+    return frame
+
+
+def fit_rates(frame, n_months):
+    """Positive-rate points inside the first ``n_months`` calendar months.
+
+    Shut-in months (oil == 0) stay on the calendar, so the next month's
+    midpoint still includes the gap, but a zero is not treated as a reservoir
+    rate. Returns (days, rates) or empty arrays.
+    """
+    window = frame[frame["month_index"] <= n_months]
+    producing = window[window["oil_bbl"] > 0]
+    return (
+        producing["days_midpoint"].to_numpy(dtype=float),
+        producing["rate_bblpd"].to_numpy(dtype=float),
+    )
+
+
+def actual_cumulative(frame, n_months):
+    """Sum of reported oil through month ``n_months``. None if that month is missing."""
+    if int(frame["month_index"].max()) < n_months:
+        return None
+    return float(frame.loc[frame["month_index"] <= n_months, "oil_bbl"].sum())
+
+
+def horizon_day(frame, n_months):
+    """Last calendar day of month ``n_months``."""
+    row = frame.loc[frame["month_index"] == n_months, "days_end"]
+    if row.empty:
+        return None
+    return float(row.iloc[0])
+
+
+def exponential_remaining(q_last, d_daily, q_limit=ECONOMIC_LIMIT_BBLPD, max_years=MAX_TAIL_YEARS):
+    """Future barrels of an exponential decline from ``q_last`` down to ``q_limit``."""
+    if q_last <= q_limit or d_daily <= 0:
+        return 0.0
+    t_limit = math.log(q_last / q_limit) / d_daily
+    t_cap = max_years * 365.0
+    if t_limit <= t_cap:
+        return (q_last - q_limit) / d_daily
+    return q_last / d_daily * (1.0 - math.exp(-d_daily * t_cap))
+
+
+def late_life_eur(frame, tail_months=TAIL_MONTHS):
+    """Cum-to-date plus an exponential tail fit on the last ``tail_months``.
+
+    Returns a dict, or None when the tail does not have enough producing
+    months to support a decline. The tail decline is not allowed to be
+    flatter than 6% effective annual: a flat or rising end would otherwise
+    invent a very large remaining volume. That floor makes the reference
+    conservative on wells that are still in transient flow.
+    """
+    if len(frame) < tail_months:
+        return None
+    tail = frame.iloc[-tail_months:]
+    producing = tail[tail["oil_bbl"] > 0]
+    if len(producing) < MIN_TAIL_POSITIVE_MONTHS:
+        return None
+    t = producing["days_midpoint"].to_numpy(dtype=float)
+    q = producing["rate_bblpd"].to_numpy(dtype=float)
+    if np.any(q <= 0) or float(t[-1] - t[0]) <= 0:
+        return None
+    slope = float(np.polyfit(t, np.log(q), 1)[0])
+    d_daily = -slope
+    floor = float(dmin_per_day(TAIL_D_FLOOR_EFFECTIVE_ANNUAL))
+    d_used = d_daily if d_daily > floor else floor
+    q_last = float(q[-1])
+    remaining = exponential_remaining(q_last, d_used)
+    cum = float(frame["oil_bbl"].sum())
+    eur = cum + remaining
+    if not math.isfinite(eur) or eur <= 0:
+        return None
+    effective = 1.0 - math.exp(-d_used * 365.0)
+    return {
+        "eur_bbl": eur,
+        "cum_bbl": cum,
+        "remaining_bbl": remaining,
+        "produced_fraction": cum / eur,
+        "tail_effective_annual": effective,
+        "tail_was_floored": bool(d_daily <= floor),
+    }
+
+
+def _forecast_volumes(model, params, frame):
+    """Map a fitted model to cumulative targets and an EUR."""
+    fn = rate_function(model, params)
+    out = {}
+    for name, n_months in HORIZON_MONTHS.items():
+        day = horizon_day(frame, n_months)
+        actual = actual_cumulative(frame, n_months)
+        if day is None or actual is None:
+            out[name] = (None, None)
+            continue
+        try:
+            forecast = integrate_daily(fn, day)
+        except (ValueError, FloatingPointError, OverflowError):
+            forecast = None
+        out[name] = (forecast, actual)
+    try:
+        eur_forecast = integrate_daily(
+            fn,
+            APP_FORECAST_DAYS,
+            q_limit=EUR_LIMIT[model],
+            max_day=APP_FORECAST_DAYS,
+        )
+    except (ValueError, FloatingPointError, OverflowError):
+        eur_forecast = None
+    out["eur"] = eur_forecast
+    return out
+
+
+def hindcast_well(frame):
+    """Fit every model at every window. Yields row dicts for one well.
+
+    ``frame`` is the output of ``month_index_frame`` and must already carry
+    ``well_id`` and ``play`` columns (constant).
+    """
+    well_id = str(frame["well_id"].iloc[0])
+    play = str(frame["play"].iloc[0])
+    reference = late_life_eur(frame)
+    rows = []
+    for window, n_months in WINDOW_MONTHS.items():
+        days, rates = fit_rates(frame, n_months)
+        for model in MODELS:
+            base = {
+                "well_id": well_id,
+                "play": play,
+                "fit_window": window,
+                "fit_months": n_months,
+                "model": model,
+                "n_fit_points": int(len(days)),
+                "fit_ok": False,
+            }
+            try:
+                params = FITTERS[model](days, rates)
+                volumes = _forecast_volumes(model, params, frame)
+            except Exception:
+                params = None
+                volumes = None
+            if params is None or volumes is None:
+                for target in ("12m", "24m", "36m", "eur"):
+                    rows.append({**base, "target": target, "actual_bbl": np.nan, "forecast_bbl": np.nan, "pct_error": np.nan})
+                continue
+            base["fit_ok"] = True
+            if model == "current_app":
+                base["qi"], base["di"], base["b"] = [float(x) for x in params]
+            for target in ("12m", "24m", "36m"):
+                forecast, actual = volumes[target]
+                error = np.nan
+                if forecast is not None and actual is not None and actual > 0 and math.isfinite(forecast):
+                    error = float(percent_error(forecast, actual))
+                else:
+                    forecast = np.nan if forecast is None else forecast
+                rows.append({
+                    **base,
+                    "target": target,
+                    "actual_bbl": actual if actual is not None else np.nan,
+                    "forecast_bbl": forecast if forecast is not None else np.nan,
+                    "pct_error": error,
+                })
+            actual_eur = reference["eur_bbl"] if reference else np.nan
+            forecast_eur = volumes["eur"]
+            error = np.nan
+            if (
+                forecast_eur is not None
+                and reference is not None
+                and actual_eur > 0
+                and math.isfinite(forecast_eur)
+            ):
+                error = float(percent_error(forecast_eur, actual_eur))
+            else:
+                forecast_eur = np.nan if forecast_eur is None else forecast_eur
+            rows.append({
+                **base,
+                "target": "eur",
+                "actual_bbl": actual_eur,
+                "forecast_bbl": forecast_eur if isinstance(forecast_eur, float) else np.nan,
+                "pct_error": error,
+            })
+    return rows, reference
+
+
+def scoreboard_table(errors):
+    """Aggregate well-level percent errors to the scoreboard grain."""
+    frame = errors.copy()
+    frame["scored"] = np.isfinite(frame["pct_error"].to_numpy(dtype=float))
+    rows = []
+    group_cols = ["play", "fit_window", "fit_months", "target", "model"]
+    for key, group in frame.groupby(group_cols, sort=False):
+        from backtest.score import summarize_percent_errors
+
+        stats = summarize_percent_errors(group.loc[group["scored"], "pct_error"])
+        record = dict(zip(group_cols, key))
+        record["n_wells"] = int(group["well_id"].nunique())
+        record.update(stats)
+        rows.append(record)
+    table = pd.DataFrame(rows)
+    window_order = {name: i for i, name in enumerate(WINDOW_MONTHS)}
+    target_order = {"12m": 0, "24m": 1, "36m": 2, "eur": 3}
+    model_order = {name: i for i, name in enumerate(MODELS)}
+    table["_w"] = table["fit_window"].map(window_order)
+    table["_t"] = table["target"].map(target_order)
+    table["_m"] = table["model"].map(model_order)
+    table = table.sort_values(["play", "_w", "_t", "_m"]).drop(columns=["_w", "_t", "_m"])
+    return table.reset_index(drop=True)
