@@ -11,7 +11,7 @@ bone_spring,30d,1,36m,current_app,40,40,28.8,-76.77,19.8,-22.19
 bone_spring,30d,1,36m,modified_arps,40,0,,,,
 bone_spring,30d,1,36m,duong,40,0,,,,
 bone_spring,30d,1,36m,sepd,40,0,,,,
-bone_spring,30d,1,eur,current_app,40,40,77.41,-94.8,-63.82,-77.41
+bone_spring,30d,1,eur,current_app,40,40,35.03,-73.72,4.13,-26.25
 bone_spring,30d,1,eur,modified_arps,40,0,,,,
 bone_spring,30d,1,eur,duong,40,0,,,,
 bone_spring,30d,1,eur,sepd,40,0,,,,
@@ -27,7 +27,7 @@ bone_spring,60d,2,36m,current_app,40,40,56.13,-80.2,137.3,5.22
 bone_spring,60d,2,36m,modified_arps,40,37,57.76,-82.1,140.52,6.96
 bone_spring,60d,2,36m,duong,40,0,,,,
 bone_spring,60d,2,36m,sepd,40,0,,,,
-bone_spring,60d,2,eur,current_app,40,40,96.75,-99.08,567.72,-53.76
+bone_spring,60d,2,eur,current_app,40,40,63.89,-84.09,174.13,-2.22
 bone_spring,60d,2,eur,modified_arps,40,37,96.13,-99.32,585.74,-51.7
 bone_spring,60d,2,eur,duong,40,0,,,,
 bone_spring,60d,2,eur,sepd,40,0,,,,
@@ -43,7 +43,7 @@ bone_spring,90d,3,36m,current_app,40,40,35.77,-73.7,33.6,-20.14
 bone_spring,90d,3,36m,modified_arps,40,39,65.74,-68.43,130.75,3.69
 bone_spring,90d,3,36m,duong,40,36,51.85,-53.49,269.38,14.39
 bone_spring,90d,3,36m,sepd,40,36,66.0,-66.0,138.41,13.21
-bone_spring,90d,3,eur,current_app,40,40,88.11,-97.26,74.12,-84.12
+bone_spring,90d,3,eur,current_app,40,40,52.59,-77.76,73.76,-33.66
 bone_spring,90d,3,eur,modified_arps,40,39,97.86,-99.43,615.89,-73.26
 bone_spring,90d,3,eur,duong,40,36,93.42,-93.5,1240.18,-36.12
 bone_spring,90d,3,eur,sepd,40,36,100.0,-97.16,1210.18,-10.41
@@ -59,7 +59,7 @@ bone_spring,180d,6,36m,current_app,40,40,19.69,-40.04,84.21,8.71
 bone_spring,180d,6,36m,modified_arps,40,40,29.1,-45.48,85.84,1.33
 bone_spring,180d,6,36m,duong,40,40,25.09,-36.17,54.06,4.58
 bone_spring,180d,6,36m,sepd,40,40,34.22,-45.79,86.01,0.08
-bone_spring,180d,6,eur,current_app,40,40,78.75,-89.99,282.18,-53.56
+bone_spring,180d,6,eur,current_app,40,40,24.02,-35.5,134.34,-4.85
 bone_spring,180d,6,eur,modified_arps,40,40,80.86,-87.61,382.13,-54.09
 bone_spring,180d,6,eur,duong,40,40,80.1,-89.45,560.85,-58.42
 bone_spring,180d,6,eur,sepd,40,40,83.97,-87.61,776.78,-33.96
@@ -75,7 +75,7 @@ wolfcamp,30d,1,36m,current_app,72,72,38.2,-57.89,127.49,-3.56
 wolfcamp,30d,1,36m,modified_arps,72,0,,,,
 wolfcamp,30d,1,36m,duong,72,0,,,,
 wolfcamp,30d,1,36m,sepd,72,0,,,,
-wolfcamp,30d,1,eur,current_app,72,72,41.77,-69.33,132.53,-26.37
+wolfcamp,30d,1,eur,current_app,72,72,33.38,-60.12,173.09,-7.89
 wolfcamp,30d,1,eur,modified_arps,72,0,,,,
 wolfcamp,30d,1,eur,duong,72,0,,,,
 wolfcamp,30d,1,eur,sepd,72,0,,,,
@@ -91,7 +91,7 @@ wolfcamp,60d,2,36m,current_app,72,72,28.09,-74.79,17.48,-26.48
 wolfcamp,60d,2,36m,modified_arps,72,64,83.31,-27.28,213.81,80.86
 wolfcamp,60d,2,36m,duong,72,0,,,,
 wolfcamp,60d,2,36m,sepd,72,0,,,,
-wolfcamp,60d,2,eur,current_app,72,72,67.96,-91.55,-22.33,-67.96
+wolfcamp,60d,2,eur,current_app,72,72,33.32,-74.93,23.71,-26.78
 wolfcamp,60d,2,eur,modified_arps,72,64,325.77,-81.82,818.8,325.77
 wolfcamp,60d,2,eur,duong,72,0,,,,
 wolfcamp,60d,2,eur,sepd,72,0,,,,
@@ -107,7 +107,7 @@ wolfcamp,90d,3,36m,current_app,72,72,23.6,-60.87,19.16,-17.33
 wolfcamp,90d,3,36m,modified_arps,72,67,70.82,-46.74,195.3,67.32
 wolfcamp,90d,3,36m,duong,72,63,51.58,-44.75,226.0,11.6
 wolfcamp,90d,3,36m,sepd,72,63,79.93,-43.65,212.79,76.41
-wolfcamp,90d,3,eur,current_app,72,72,60.65,-87.54,-19.68,-60.65
+wolfcamp,90d,3,eur,current_app,72,72,30.07,-63.62,30.06,-22.76
 wolfcamp,90d,3,eur,modified_arps,72,67,284.51,-79.97,775.46,284.51
 wolfcamp,90d,3,eur,duong,72,63,75.83,-81.27,1167.11,-25.31
 wolfcamp,90d,3,eur,sepd,72,63,687.45,-76.99,1520.38,687.45
@@ -123,7 +123,7 @@ wolfcamp,180d,6,36m,current_app,72,72,14.66,-51.18,19.12,-7.1
 wolfcamp,180d,6,36m,modified_arps,72,72,47.91,-38.9,124.51,33.25
 wolfcamp,180d,6,36m,duong,72,71,25.56,-32.98,120.84,-0.4
 wolfcamp,180d,6,36m,sepd,72,71,56.3,-37.53,128.15,37.48
-wolfcamp,180d,6,eur,current_app,72,72,50.59,-90.45,10.91,-48.27
+wolfcamp,180d,6,eur,current_app,72,72,26.28,-46.91,39.93,-13.09
 wolfcamp,180d,6,eur,modified_arps,72,72,86.86,-77.75,560.95,73.01
 wolfcamp,180d,6,eur,duong,72,71,61.81,-77.79,795.81,-38.91
 wolfcamp,180d,6,eur,sepd,72,71,276.17,-78.19,1152.93,276.17
@@ -139,7 +139,7 @@ middle_bakken,30d,1,36m,current_app,68,68,33.18,-52.36,84.3,-4.32
 middle_bakken,30d,1,36m,modified_arps,68,0,,,,
 middle_bakken,30d,1,36m,duong,68,0,,,,
 middle_bakken,30d,1,36m,sepd,68,0,,,,
-middle_bakken,30d,1,eur,current_app,68,68,41.63,-73.35,8.05,-39.95
+middle_bakken,30d,1,eur,current_app,68,68,33.56,-50.48,68.17,-6.76
 middle_bakken,30d,1,eur,modified_arps,68,0,,,,
 middle_bakken,30d,1,eur,duong,68,0,,,,
 middle_bakken,30d,1,eur,sepd,68,0,,,,
@@ -155,7 +155,7 @@ middle_bakken,60d,2,36m,current_app,68,68,33.68,-66.86,45.54,-20.98
 middle_bakken,60d,2,36m,modified_arps,68,61,53.74,-65.66,164.99,-4.98
 middle_bakken,60d,2,36m,duong,68,0,,,,
 middle_bakken,60d,2,36m,sepd,68,0,,,,
-middle_bakken,60d,2,eur,current_app,68,68,66.3,-94.12,-2.25,-55.36
+middle_bakken,60d,2,eur,current_app,68,68,45.47,-77.02,68.77,-20.26
 middle_bakken,60d,2,eur,modified_arps,68,61,86.89,-93.16,718.77,-43.83
 middle_bakken,60d,2,eur,duong,68,0,,,,
 middle_bakken,60d,2,eur,sepd,68,0,,,,
@@ -171,7 +171,7 @@ middle_bakken,90d,3,36m,current_app,68,68,24.63,-56.0,53.85,-17.49
 middle_bakken,90d,3,36m,modified_arps,68,66,49.31,-53.54,190.99,12.87
 middle_bakken,90d,3,36m,duong,68,60,47.82,-38.84,323.89,27.49
 middle_bakken,90d,3,36m,sepd,68,60,53.82,-54.07,211.31,22.21
-middle_bakken,90d,3,eur,current_app,68,68,56.71,-91.36,14.11,-48.88
+middle_bakken,90d,3,eur,current_app,68,68,44.71,-69.56,60.82,-18.37
 middle_bakken,90d,3,eur,modified_arps,68,66,79.59,-80.57,815.96,-7.15
 middle_bakken,90d,3,eur,duong,68,60,82.41,-76.93,2181.55,9.67
 middle_bakken,90d,3,eur,sepd,68,60,90.57,-79.51,1552.82,48.59
@@ -187,7 +187,7 @@ middle_bakken,180d,6,36m,current_app,68,68,21.35,-36.5,43.29,-5.85
 middle_bakken,180d,6,36m,modified_arps,68,68,36.95,-37.83,153.93,22.34
 middle_bakken,180d,6,36m,duong,68,68,34.75,-18.97,217.56,30.76
 middle_bakken,180d,6,36m,sepd,68,68,38.94,-38.2,157.44,25.16
-middle_bakken,180d,6,eur,current_app,68,68,50.56,-83.81,29.94,-46.37
+middle_bakken,180d,6,eur,current_app,68,68,36.66,-58.24,71.95,-6.59
 middle_bakken,180d,6,eur,modified_arps,68,68,61.77,-75.13,622.53,-2.0
 middle_bakken,180d,6,eur,duong,68,68,74.14,-73.7,1583.34,12.71
 middle_bakken,180d,6,eur,sepd,68,68,76.9,-76.7,1411.98,-5.63
@@ -203,7 +203,7 @@ three_forks,30d,1,36m,current_app,47,47,26.67,-59.0,37.91,-9.06
 three_forks,30d,1,36m,modified_arps,47,0,,,,
 three_forks,30d,1,36m,duong,47,0,,,,
 three_forks,30d,1,36m,sepd,47,0,,,,
-three_forks,30d,1,eur,current_app,47,47,51.83,-84.01,3.56,-50.75
+three_forks,30d,1,eur,current_app,47,47,34.54,-64.1,45.49,-10.52
 three_forks,30d,1,eur,modified_arps,47,0,,,,
 three_forks,30d,1,eur,duong,47,0,,,,
 three_forks,30d,1,eur,sepd,47,0,,,,
@@ -219,7 +219,7 @@ three_forks,60d,2,36m,current_app,47,47,33.55,-68.85,40.82,-12.36
 three_forks,60d,2,36m,modified_arps,47,41,51.45,-51.45,180.52,6.55
 three_forks,60d,2,36m,duong,47,0,,,,
 three_forks,60d,2,36m,sepd,47,0,,,,
-three_forks,60d,2,eur,current_app,47,47,50.01,-96.58,28.19,-43.94
+three_forks,60d,2,eur,current_app,47,47,44.35,-77.98,69.72,-15.35
 three_forks,60d,2,eur,modified_arps,47,41,91.46,-89.89,765.0,-19.83
 three_forks,60d,2,eur,duong,47,0,,,,
 three_forks,60d,2,eur,sepd,47,0,,,,
@@ -235,7 +235,7 @@ three_forks,90d,3,36m,current_app,47,47,37.05,-52.7,43.6,-16.98
 three_forks,90d,3,36m,modified_arps,47,47,50.81,-53.63,181.03,9.84
 three_forks,90d,3,36m,duong,47,41,38.78,-42.74,212.12,6.9
 three_forks,90d,3,36m,sepd,47,41,66.64,-44.72,197.2,26.85
-three_forks,90d,3,eur,current_app,47,47,63.72,-90.73,24.49,-45.74
+three_forks,90d,3,eur,current_app,47,47,40.32,-63.76,69.25,-9.52
 three_forks,90d,3,eur,modified_arps,47,47,81.29,-83.28,775.27,-0.15
 three_forks,90d,3,eur,duong,47,41,76.91,-78.65,1548.34,-3.83
 three_forks,90d,3,eur,sepd,47,41,94.43,-69.27,1645.68,56.55
@@ -251,7 +251,7 @@ three_forks,180d,6,36m,current_app,47,47,18.28,-37.13,35.62,-1.57
 three_forks,180d,6,36m,modified_arps,47,47,41.41,-29.81,123.2,28.74
 three_forks,180d,6,36m,duong,47,47,31.92,-15.69,168.05,27.68
 three_forks,180d,6,36m,sepd,47,47,45.19,-32.71,143.08,26.4
-three_forks,180d,6,eur,current_app,47,47,39.74,-84.27,22.73,-35.35
+three_forks,180d,6,eur,current_app,47,47,25.94,-53.63,49.29,2.85
 three_forks,180d,6,eur,modified_arps,47,47,52.54,-60.71,521.77,1.87
 three_forks,180d,6,eur,duong,47,47,67.24,-62.6,1346.57,21.68
 three_forks,180d,6,eur,sepd,47,47,82.65,-61.85,1234.45,3.93

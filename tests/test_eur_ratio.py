@@ -1,0 +1,105 @@
+"""EUR is the 36-month forecast times a held-out play ratio. Horizons stay put."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from backtest.eur_ratio import apply_eur_ratios, shrink_ratio
+from src.eur_predictor import CUM36_DAYS, EURPredictor, dmin_per_day, extend_curve
+
+
+def test_shrink_ratio_stays_between_the_play_and_the_pool():
+    play = 2.0
+    pool = 1.5
+    assert shrink_ratio(play, pool, n=0, k=8) == pytest.approx(pool)
+    assert shrink_ratio(play, pool, n=8, k=8) == pytest.approx(1.75)
+    assert shrink_ratio(play, pool, n=80, k=0) == pytest.approx(play)
+
+
+def test_ratio_changes_eur_and_leaves_the_36_month_forecast():
+    rows = []
+    plays = ("wolfcamp", "bone_spring", "middle_bakken", "three_forks")
+    for play_index, play in enumerate(plays):
+        for well in range(8):
+            well_id = f"{play_index}{well:03d}"
+            actual_36 = 100000.0 + 1000.0 * well
+            actual_eur = actual_36 * (1.4 + 0.05 * play_index)
+            forecast_36 = actual_36 * 0.8
+            for window in ("30d", "60d", "90d", "180d"):
+                for target, actual, forecast in (
+                    ("36m", actual_36, forecast_36),
+                    ("eur", actual_eur, forecast_36 * 0.5),
+                ):
+                    rows.append({
+                        "well_id": well_id,
+                        "play": play,
+                        "fit_window": window,
+                        "fit_months": 1,
+                        "model": "current_app",
+                        "target": target,
+                        "actual_bbl": actual,
+                        "forecast_bbl": forecast,
+                        "pct_error": (forecast - actual) / actual * 100.0,
+                        "fit_ok": True,
+                    })
+    frame = pd.DataFrame(rows)
+    updated, report = apply_eur_ratios(frame)
+    before = frame[(frame.model == "current_app") & (frame.target == "36m")]["forecast_bbl"].to_numpy()
+    after = updated[(updated.model == "current_app") & (updated.target == "36m")]["forecast_bbl"].to_numpy()
+    np.testing.assert_allclose(after, before)
+    eur = updated[(updated.model == "current_app") & (updated.target == "eur")]
+    month = updated[(updated.model == "current_app") & (updated.target == "36m")]
+    merged = eur.merge(
+        month[["well_id", "fit_window", "forecast_bbl"]],
+        on=["well_id", "fit_window"],
+        suffixes=("_eur", "_36"),
+    )
+    assert len(report) > 0
+    assert (merged["forecast_bbl_eur"] > merged["forecast_bbl_36"]).all()
+    # The old EUR was half the 36-month forecast. The ratio lifts it above that.
+    assert merged["forecast_bbl_eur"].median() > frame.loc[
+        (frame.target == "eur"), "forecast_bbl"
+    ].median()
+
+
+def test_extended_tail_is_continuous_and_matches_the_target():
+    days = np.arange(1, int(np.floor(CUM36_DAYS)) + 1, dtype=float)
+    rate = 200.0 * np.exp(-0.002 * days)
+    base = float(np.trapezoid(rate, days))
+    target = base * 1.6
+    extended_days, extended_rate, volume = extend_curve(
+        days, rate, target, EURPredictor.forecast_days, dmin_per_day(0.06)
+    )
+    assert extended_days[len(days) - 1] == days[-1]
+    assert extended_rate[len(days) - 1] == pytest.approx(rate[-1])
+    # One day of the 6% decline, not a jump.
+    step = extended_rate[len(days)] / rate[-1]
+    assert step == pytest.approx(np.exp(-dmin_per_day(0.06)), rel=0.02)
+    assert volume == pytest.approx(target, rel=0.01)
+    assert volume == pytest.approx(float(np.trapezoid(extended_rate, extended_days)))
+
+
+def test_predict_uses_the_ratio_and_keeps_the_month_36_rate():
+    days = np.array([15.0, 45.0, 75.0])
+    rate = np.array([800.0, 500.0, 320.0])
+    prior = {"multi": "duong", "m": 1.35, "a_prior": 4.0, "k": 8.0, "b_one": 1.2, "de_one": 0.70}
+    plain = EURPredictor().predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate}), early_days=90, priors=prior, use_eur_ratio=False
+    )
+    scaled = dict(prior)
+    scaled["eur_ratio"] = 1.8
+    lifted = EURPredictor().predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate}), early_days=90, priors=scaled
+    )
+    assert plain["eur_ratio"] is None
+    assert lifted["eur_ratio"] == pytest.approx(1.8)
+    assert lifted["eur_volume"] > plain["eur_volume"]
+    last = int(np.floor(CUM36_DAYS))
+    plain_rate = EURPredictor().curve(
+        np.array([float(last)]),
+        plain["qi"], plain["di"], plain["b"],
+        kind=0.0,
+    )
+    lifted_at_36 = lifted["rate"][lifted["days"] == float(last)]
+    assert lifted_at_36[0] == pytest.approx(float(plain_rate[0]), rel=1e-6)
+    assert lifted["eur_volume"] == pytest.approx(float(np.trapezoid(lifted["rate"], lifted["days"])))

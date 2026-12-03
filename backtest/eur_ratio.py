@@ -1,0 +1,141 @@
+"""Held-out EUR as the 36-month forecast times a play ratio.
+
+The ratio is the median, on other wells, of reference EUR divided by actual
+36-month oil. It is shrunk toward the all-play median. k is chosen on the
+inner folds. The 12-, 24-, and 36-month forecasts are not changed.
+"""
+
+import numpy as np
+import pandas as pd
+
+from backtest.priors import SEED, assign_folds
+
+# Inner-fold search. A large k stays near the all-play median.
+K_GRID = (0.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 1024.0)
+
+
+def shrink_ratio(play_median, pool_median, n, k):
+    """Pull ``play_median`` toward ``pool_median`` by n / (n + k)."""
+    weight = float(n) / (float(n) + float(k))
+    return float(pool_median) + weight * (float(play_median) - float(pool_median))
+
+
+def _well_frame(errors):
+    """One row per well: play, fold, and reference EUR / actual 36-month oil."""
+    current = errors[errors["model"] == "current_app"].copy()
+    current["well_id"] = current["well_id"].astype(str)
+    month = current[current["target"] == "36m"][
+        ["well_id", "play", "fit_window", "actual_bbl", "forecast_bbl"]
+    ].rename(columns={"actual_bbl": "actual_36", "forecast_bbl": "forecast_36"})
+    late = current[current["target"] == "eur"][
+        ["well_id", "play", "fit_window", "actual_bbl"]
+    ].rename(columns={"actual_bbl": "actual_eur"})
+    rows = month.merge(late, on=["well_id", "play", "fit_window"])
+    folds = {}
+    for play, group in rows.groupby("play"):
+        folds.update(assign_folds(group["well_id"].unique(), seed=SEED))
+    rows["fold"] = rows["well_id"].map(folds).astype(int)
+    wells = rows.drop_duplicates("well_id")[["well_id", "play", "fold", "actual_36", "actual_eur"]].copy()
+    wells["ratio"] = wells["actual_eur"] / wells["actual_36"]
+    wells = wells[np.isfinite(wells["ratio"]) & (wells["actual_36"] > 0)]
+    return rows, wells
+
+
+def _play_ratios(train_wells, k):
+    pool = float(train_wells["ratio"].median())
+    ratios = {}
+    counts = {}
+    for play, group in train_wells.groupby("play"):
+        counts[play] = int(len(group))
+        ratios[play] = shrink_ratio(float(group["ratio"].median()), pool, len(group), k)
+    return ratios, pool
+
+
+def _inner_errors(rows, wells, k):
+    errors = []
+    for fold in sorted(wells["fold"].unique()):
+        train = wells[wells["fold"] != fold]
+        if train.empty:
+            continue
+        ratios, pool = _play_ratios(train, k)
+        held = rows[rows["fold"] == fold]
+        for record in held.itertuples(index=False):
+            ratio = ratios.get(record.play, pool)
+            forecast = record.forecast_36
+            actual = record.actual_eur
+            if forecast is None or actual is None or actual <= 0 or not np.isfinite(forecast):
+                continue
+            errors.append((forecast * ratio - actual) / actual * 100.0)
+    return errors
+
+
+def _choose_k(rows, wells):
+    best = None
+    for k in K_GRID:
+        values = np.asarray(_inner_errors(rows, wells, k), dtype=float)
+        values = values[np.isfinite(values)]
+        if len(values) == 0:
+            continue
+        rank = (float(np.median(np.abs(values))), abs(float(np.median(values))))
+        if best is None or rank < best[0]:
+            best = (rank, float(k))
+    if best is None:
+        return K_GRID[-1]
+    return best[1]
+
+
+def apply_eur_ratios(errors):
+    """Replace current-app EUR forecasts with forecast_36 times the held-out ratio.
+
+    Returns the updated frame and one record per play and outer fold.
+    """
+    rows, wells = _well_frame(errors)
+    assignments = {}
+    report = []
+    for fold in range(5):
+        train = wells[wells["fold"] != fold]
+        if train.empty:
+            continue
+        k = _choose_k(rows[rows["fold"] != fold], train)
+        ratios, pool = _play_ratios(train, k)
+        test_wells = wells[wells["fold"] == fold]
+        for play, group in test_wells.groupby("play"):
+            ratio = float(ratios.get(play, pool))
+            report.append({
+                "play": play,
+                "fold": int(fold),
+                "k": k,
+                "ratio": ratio,
+                "n_test": int(len(group)),
+            })
+            for well_id in group["well_id"]:
+                assignments[str(well_id)] = ratio
+    updated = errors.copy()
+    updated["well_id"] = updated["well_id"].astype(str)
+    forecast_36 = rows.set_index(["well_id", "fit_window"])["forecast_36"]
+    mask = (updated["model"] == "current_app") & (updated["target"] == "eur")
+    for index in updated.index[mask]:
+        well_id = str(updated.at[index, "well_id"])
+        window = updated.at[index, "fit_window"]
+        ratio = assignments.get(well_id)
+        key = (well_id, window)
+        if ratio is None or key not in forecast_36.index:
+            continue
+        forecast = forecast_36.loc[key]
+        actual = updated.at[index, "actual_bbl"]
+        if not np.isfinite(forecast) or actual is None or not np.isfinite(actual) or actual <= 0:
+            continue
+        # A well can have duplicate index labels if the merge was not unique.
+        value = float(forecast.iloc[0] if isinstance(forecast, pd.Series) else forecast)
+        predicted = value * float(ratio)
+        updated.at[index, "forecast_bbl"] = predicted
+        updated.at[index, "pct_error"] = (predicted - float(actual)) / float(actual) * 100.0
+    return updated, report
+
+
+def shipped_ratios(errors):
+    """One ratio per play, using every well and a k chosen on the five folds."""
+    rows, wells = _well_frame(errors)
+    k = _choose_k(rows, wells)
+    ratios, _pool = _play_ratios(wells, k)
+    return {play: float(ratio) for play, ratio in ratios.items()}, float(k)
