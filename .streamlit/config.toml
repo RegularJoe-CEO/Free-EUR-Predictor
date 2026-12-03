@@ -1,0 +1,32 @@
+[browser]
+gatherUsageStats = false
+
+[server]
+headless = true
+
+[theme]
+base = "light"
+primaryColor = "#1e3a4c"
+backgroundColor = "#f4f1ea"
+secondaryBackgroundColor = "#e7e2d6"
+textColor = "#1f1c18"
+linkColor = "#1e3a4c"
+borderColor = "#d4cfc3"
+redColor = "#8c3a32"
+greenColor = "#2c5e45"
+blueColor = "#1e3a4c"
+codeTextColor = "#1f1c18"
+codeBackgroundColor = "#e8e2d6"
+showWidgetBorder = true
+baseRadius = "none"
+buttonRadius = "none"
+font = "Source Sans"
+headingFont = "Source Serif"
+headingFontSizes = ["1.7rem", "1.25rem", "1.05rem"]
+headingFontWeights = [600, 600, 600]
+metricValueFontSize = "1.45rem"
+metricValueFontWeight = 600
+
+[theme.sidebar]
+backgroundColor = "#ebe6dc"
+secondaryBackgroundColor = "#f7f4ee"
