@@ -12,12 +12,13 @@ Held-out median absolute percent error on 36-month cumulative oil is in [BACKTES
 
 | Play | 30-day fit | 60-day fit | 90-day fit | 180-day fit |
 | --- | --- | --- | --- | --- |
-| Wolfcamp | 38.2% | 28.1% | 23.6% | 14.7% |
-| Bone Spring | 28.8% | 56.1% | 35.8% | 19.7% |
-| Middle Bakken | 33.2% | 33.7% | 24.6% | 21.4% |
-| Three Forks | 26.7% | 33.5% | 37.0% | 18.3% |
+| Wolfcamp | 59.8% | 28.0% | 22.9% | 14.6% |
+| Bone Spring | 62.8% | 55.0% | 27.1% | 25.1% |
+| Eagle Ford | 60.9% | 38.8% | 20.3% | 10.8% |
+| Middle Bakken | 53.2% | 33.7% | 24.6% | 21.4% |
+| Three Forks | 47.7% | 33.5% | 37.0% | 18.3% |
 
-At 180 days the app is ahead of Duong on Wolfcamp (14.7% vs 25.6%), Bone Spring (19.7% vs 25.1%), Middle Bakken (21.4% vs 34.8%), and Three Forks (18.3% vs 31.9%). At 90 days the app is ahead of Duong on Wolfcamp (23.6% vs 51.6%), Bone Spring (35.8% vs 51.9%), and Middle Bakken (24.6% vs 47.8%). Three Forks is 37.0% vs Duong 38.8%. Duong is not scored at 30 or 60 days.
+At 180 days the app is ahead of Duong on Wolfcamp (14.6% vs 26.5%), Bone Spring (25.1% vs 25.9%), Eagle Ford (10.8% vs 18.8%), Middle Bakken (21.4% vs 34.8%), and Three Forks (18.3% vs 31.9%). At 90 days the app is ahead of Duong on Wolfcamp (22.9% vs 51.6%), Bone Spring (27.1% vs 50.8%), Eagle Ford (20.3% vs 47.8%), and Middle Bakken (24.6% vs 47.8%). Three Forks is 37.0% vs Duong 38.8%. Duong is not scored at 30 or 60 days.
 
 ## Error band
 
@@ -35,7 +36,7 @@ The page uses the late-life EUR row when its tails stay within 5 times that medi
 
 On the chart, P90, P50, and P10 start at the model rate at the end of the fit and at the oil already produced. The scoreboard correction ramps in over the next 12 months, and the integral to the economic limit still matches those EUR outcomes. It is not an uncertainty on each day's rate.
 
-The row is late-life EUR for the current model, the play you select, and the fit window (30, 60, 90, or 180 days). Plays in the scoreboard are Wolfcamp, Bone Spring, Middle Bakken, and Three Forks. If the published P10 signed error is -100%, the high case is not a finite multiple and the app says so.
+The row is late-life EUR for the current model, the play you select, and the fit window (30, 60, 90, or 180 days). Plays in the scoreboard are Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks. If the published P10 signed error is -100%, the high case is not a finite multiple and the app says so.
 
 The numbers are 5-fold held out by well. The curve on the page uses the shipped play prior, fit on the whole play. A scored well used a prior fit on the other folds.
 

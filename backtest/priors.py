@@ -59,7 +59,7 @@ N_FOLDS = 5
 # before it replaces the legacy curve. Smaller moves are noise on a fold.
 SLACK = (1.0, 2.0)
 MIN_GAIN = 2.0
-PLAYS = ("wolfcamp", "bone_spring", "middle_bakken", "three_forks")
+PLAYS = ("wolfcamp", "bone_spring", "eagle_ford", "middle_bakken", "three_forks")
 # 90-day Bone Spring blend. On each training fold of the 5-fold by-well split
 # (seed 4860) the search picked this same cell: Duong weight 0.75, m=1.45,
 # a shrunk toward 8, k=8. It is the only window where that blend lowered
@@ -805,8 +805,8 @@ def _with_one_anchor(prior, cases):
 def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
     """Map well id to the prior fit without that well.
 
-    Folds are assigned per play. Wells whose play is outside the four
-    scoreboard plays share one extra group so a caller can still ask.
+    Folds are assigned per play. Every play in the cached wells is held out
+    on its own, including a play added after the original four.
     """
     attach_legacy(cases)
     by_play = {}

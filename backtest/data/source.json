@@ -1,5 +1,5 @@
 {
-  "built_at": "2026-12-03T15:13:56Z",
+  "built_at": "2026-12-03T19:18:34Z",
   "pdq_url": "https://mft.rrc.texas.gov/link/1f5ddb8d-329a-4459-b7f8-177b4f5ee60d",
   "pdq_manual_url": "https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf",
   "pdq_filename": "PDQ_DSV.zip",
@@ -10,36 +10,62 @@
   "horizontal_permits_filename": "daf318",
   "horizontal_permits_bytes": 62712604,
   "horizontal_permits_sha256": "e787fcbe25970428815943bbd9565d1c11c482184e9a273f9bfc059dd66a3102",
-  "allocation": "No allocation. An oil lease is kept only when OG_WELL_COMPLETION lists one API and the horizontal-permit file validates that same API to the same lease in Wolfcamp or Bone Spring.",
+  "allocation": "No allocation. An oil lease is kept only when OG_WELL_COMPLETION lists one API and the horizontal-permit file validates that same API to the same lease in Wolfcamp, Bone Spring, or Eagle Ford.",
   "sample_rule": {
-    "min_months": 108,
-    "per_year": 12,
-    "first_year_min": 2012,
-    "first_year_max": 2017,
+    "min_months": 36,
+    "per_year": 20,
+    "first_year_min": 2008,
+    "first_year_max": 2023,
+    "target_per_play": 120,
     "pool": {
-      "wolfcamp": 317,
-      "bone_spring": 40
+      "wolfcamp": 1720,
+      "bone_spring": 222,
+      "eagle_ford": 3534
     },
     "counts": {
-      "wolfcamp": 72,
-      "bone_spring": 40
+      "wolfcamp": 120,
+      "bone_spring": 120,
+      "eagle_ford": 120
+    },
+    "added_beyond_core": {
+      "wolfcamp": 48,
+      "bone_spring": 80,
+      "eagle_ford": 48
+    },
+    "core": {
+      "min_months": 108,
+      "per_year": 12,
+      "first_year_min": 2012,
+      "first_year_max": 2017,
+      "pool": {
+        "wolfcamp": 317,
+        "bone_spring": 40,
+        "eagle_ford": 1485
+      },
+      "counts": {
+        "wolfcamp": 72,
+        "bone_spring": 40,
+        "eagle_ford": 72
+      }
     }
   },
   "counts_by_play": {
-    "wolfcamp": 72,
-    "bone_spring": 40
+    "wolfcamp": 120,
+    "bone_spring": 120,
+    "eagle_ford": 120
   },
   "filters": {
-    "districts": "RRC internal 10 (District 08) and 11 (District 8A)",
+    "districts": "Wolfcamp and Bone Spring: RRC internal 10 (District 08) and 11 (District 8A). Eagle Ford: internal 01, 02, 03, 04, and 05 (Districts 1, 2, 3, 4, and 5).",
     "schedule": "oil leases only; gas-well condensate is not included",
     "min_first_6_months_oil_bbl": 8000.0,
     "max_single_month_oil_bbl": 450000.0,
-    "excluded_field_names": "SPRABERRY and names that cite both Wolfcamp and Bone Spring"
+    "min_months": 36,
+    "excluded_field_names": "SPRABERRY, and any field name that cites more than one of Wolfcamp, Bone Spring, and Eagle Ford"
   },
   "wells_csv": "backtest/data/wells.csv",
   "production_csv": "backtest/data/production.csv",
-  "n_wells": 112,
-  "n_production_rows": 15373,
+  "n_wells": 360,
+  "n_production_rows": 49714,
   "ndic": {
     "built_at": "2026-12-03T15:54:34Z",
     "index_url": "https://www.dmr.nd.gov/oilgas/mprindex.asp",

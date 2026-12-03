@@ -58,7 +58,7 @@ MAX_TAIL_YEARS = 40.0
 MODELS = ("current_app", "modified_arps", "duong", "sepd")
 # bone_spring then wolfcamp matches the original Texas scoreboard order.
 # Bakken benches follow so a regenerated file appends them.
-PLAY_ORDER = ("bone_spring", "wolfcamp", "middle_bakken", "three_forks")
+PLAY_ORDER = ("bone_spring", "wolfcamp", "eagle_ford", "middle_bakken", "three_forks")
 
 
 def rate_day_count(days_produced, days_in_month):

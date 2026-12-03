@@ -10,8 +10,8 @@ Downloads, both free and unauthenticated:
 
 Production in the PDQ dump is lease-level. This script keeps an oil lease
 only when the completion table lists exactly one API and that API is a
-horizontal permit validated to Wolfcamp or Bone Spring on the same lease.
-Nothing is allocated across wells.
+horizontal permit validated to the same lease in Wolfcamp, Bone Spring,
+or Eagle Ford. Nothing is allocated across wells.
 
 The zip and the permit file are cached under $BACKTEST_RAW (default
 /tmp/rrc) and are not committed. The filtered CSVs are written to
@@ -53,11 +53,33 @@ PDQ_MANUAL = "https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf"
 HORIZONTAL_MANUAL = "https://www.rrc.texas.gov/media/yi0p3f3j/horizontaldrillingpermits.pdf"
 
 # RRC internal district numbers: 10 = District 08, 11 = District 8A.
+# Eagle Ford oil horizontals in daf318 sit in Districts 1, 2, 3, 4, and 5
+# (internal 01, 02, 03, 04, 05). District 04 is a handful of oil permits;
+# 01 and 02 are the oil window.
 PERMIAN_DISTRICTS = {"10", "11"}
-DISTRICT_NAME = {"10": "08", "11": "8A"}
+EAGLE_FORD_DISTRICTS = {"01", "02", "03", "04", "05"}
+PLAY_DISTRICTS = {
+    "wolfcamp": PERMIAN_DISTRICTS,
+    "bone_spring": PERMIAN_DISTRICTS,
+    "eagle_ford": EAGLE_FORD_DISTRICTS,
+}
+DISTRICT_NAME = {
+    "01": "01",
+    "02": "02",
+    "03": "03",
+    "04": "04",
+    "05": "05",
+    "10": "08",
+    "11": "8A",
+}
 
-# Sample rule, relaxed only until each play has at least this many wells.
+# The core ladder is the historical Permian rule: the strictest step that
+# puts at least MIN_WELLS_PER_PLAY wells in both Wolfcamp and Bone Spring.
+# Those wells are kept. Expansion then adds leases with at least 36 months
+# from the same quality gates until each play reaches the target or the
+# pool runs out. Eagle Ford uses that same core step, then the same expansion.
 MIN_WELLS_PER_PLAY = 40
+TARGET_WELLS_PER_PLAY = 120
 SAMPLE_LADDER = (
     # min history months, max wells per first-production year, first year, last year
     (120, 12, 2012, 2016),
@@ -65,6 +87,12 @@ SAMPLE_LADDER = (
     (96, 12, 2012, 2018),
     (84, 15, 2012, 2019),
 )
+EXPANSION_MIN_MONTHS = 36
+EXPANSION_PER_YEAR = 20
+EXPANSION_YEAR_MIN = 2008
+EXPANSION_YEAR_MAX = 2023
+CORE_PLAYS = ("wolfcamp", "bone_spring")
+SAMPLE_PLAYS = ("wolfcamp", "bone_spring", "eagle_ford")
 MIN_FIRST6_OIL_BBL = 8000.0
 MAX_MONTH_OIL_BBL = 450_000.0
 DAF318_WIDTH = 354
@@ -153,19 +181,20 @@ def parse_daf318_record(body):
 
 
 def classify_play(field_name):
-    """Wolfcamp or Bone Spring from an RRC field name. Combined names are dropped."""
+    """One play from an RRC field name. Combined names and Spraberry are dropped."""
     name = (field_name or "").upper()
     if "SPRABERRY" in name:
         return None
-    wolfcamp = "WOLFCAMP" in name
-    bone = "BONE SPRING" in name
-    if wolfcamp and bone:
+    hits = []
+    if "WOLFCAMP" in name:
+        hits.append("wolfcamp")
+    if "BONE SPRING" in name:
+        hits.append("bone_spring")
+    if "EAGLEFORD" in name.replace(" ", ""):
+        hits.append("eagle_ford")
+    if len(hits) != 1:
         return None
-    if wolfcamp:
-        return "wolfcamp"
-    if bone:
-        return "bone_spring"
-    return None
+    return hits[0]
 
 
 def load_horizontal_index(path: Path):
@@ -174,8 +203,6 @@ def load_horizontal_index(path: Path):
     with path.open("rb") as handle:
         for line in handle:
             record = parse_daf318_record(line.decode("latin1").rstrip("\r\n"))
-            if record["district"] not in PERMIAN_DISTRICTS:
-                continue
             if record["oil_gas"] != "O":
                 continue
             lease = _norm_lease(record["lease_no"])
@@ -183,7 +210,7 @@ def load_horizontal_index(path: Path):
             if lease is None or api is None:
                 continue
             play = classify_play(record["validated_field"] or record["field"])
-            if play is None:
+            if play is None or record["district"] not in PLAY_DISTRICTS[play]:
                 continue
             stamp = (record["issued"], record["sequence"])
             previous = latest.get(api)
@@ -239,7 +266,7 @@ def _open_table(zf, suffix):
 
 
 def single_well_leases(zf, horizontal):
-    """Oil leases in District 08/8A whose only completion API is a selected horizontal."""
+    """Oil leases whose only completion API is a selected horizontal permit."""
     text, header = _open_table(zf, "OG_WELL_COMPLETION_DATA_TABLE.dsv")
     needed = ["OIL_GAS_CODE", "DISTRICT_NO", "LEASE_NO", "API_COUNTY_CODE", "API_UNIQUE_NO", "COUNTY_NAME", "DISTRICT_NAME"]
     missing = [name for name in needed if name not in header]
@@ -257,7 +284,7 @@ def single_well_leases(zf, horizontal):
         if parts[header["OIL_GAS_CODE"]].strip().upper() != "O":
             continue
         district = _norm_district(parts[header["DISTRICT_NO"]])
-        if district not in PERMIAN_DISTRICTS:
+        if district not in PERMIAN_DISTRICTS and district not in EAGLE_FORD_DISTRICTS:
             continue
         lease = _norm_lease(parts[header["LEASE_NO"]])
         if lease is None:
@@ -271,12 +298,12 @@ def single_well_leases(zf, horizontal):
             slot = {
                 "apis": set(),
                 "county_name": parts[header["COUNTY_NAME"]].strip().upper(),
-                "district_name": parts[header["DISTRICT_NAME"]].strip() or DISTRICT_NAME[district],
+                "district_name": parts[header["DISTRICT_NAME"]].strip() or DISTRICT_NAME.get(district, district),
             }
             leases[key] = slot
         if api:
             slot["apis"].add(api)
-    print(f"  completion rows {rows}, permian oil leases {len(leases)}", flush=True)
+    print(f"  completion rows {rows}, candidate oil leases {len(leases)}", flush=True)
     selected = {}
     for key, slot in leases.items():
         apis = {api for api in slot["apis"] if api}
@@ -485,21 +512,73 @@ def _pick_play(pool, per_year, year_min, year_max):
     return picked
 
 
+def _pool_for(wells, play, min_months, year_min, year_max):
+    return [
+        well for well in wells
+        if well["play"] == play
+        and well["n_months"] >= min_months
+        and year_min <= well["first_year"] <= year_max
+    ]
+
+
+def _fill_to_target(pool, already, target, per_year, year_min, year_max):
+    """Keep ``already``, then add lowest APIs per year, then the longest histories.
+
+    A year that already holds more than ``per_year`` wells is left as it is.
+    The fill stops at ``target`` wells. ``pool`` is the eligible set, which
+    includes the wells already kept.
+    """
+    picked = list(already)
+    have = {well["api8"] for well in picked}
+    if len(picked) >= target:
+        return picked
+    by_year = defaultdict(list)
+    for well in pool:
+        by_year[well["first_year"]].append(well)
+    for year in range(year_min, year_max + 1):
+        have_year = sum(1 for well in picked if well["first_year"] == year)
+        room = per_year - have_year
+        if room <= 0:
+            continue
+        group = sorted(by_year[year], key=lambda well: well["api8"])
+        for well in group:
+            if well["api8"] in have:
+                continue
+            picked.append(well)
+            have.add(well["api8"])
+            room -= 1
+            if room <= 0 or len(picked) >= target:
+                break
+        if len(picked) >= target:
+            return picked
+    rest = sorted(
+        (well for well in pool if well["api8"] not in have),
+        key=lambda well: (-well["n_months"], well["api8"]),
+    )
+    for well in rest:
+        if len(picked) >= target:
+            break
+        picked.append(well)
+    return picked
+
+
 def choose_sample(wells):
-    """Deterministic vintage sample. Uses the strictest ladder step that fills both plays."""
+    """Core Permian ladder, kept, then a 36-month expansion on the same gates.
+
+    The core is the strictest ladder step that puts ``MIN_WELLS_PER_PLAY``
+    wells in both Wolfcamp and Bone Spring. Eagle Ford is cut with that same
+    step. Expansion adds other leases that already passed the 36-month
+    quality gates, up to ``TARGET_WELLS_PER_PLAY`` per play. Core wells are
+    not dropped.
+    """
     chosen_rule = None
-    chosen = []
+    core = []
     for min_months, per_year, year_min, year_max in SAMPLE_LADDER:
         picked = []
         counts = {}
         pools = {}
-        for play in ("wolfcamp", "bone_spring"):
-            pool = [
-                well for well in wells
-                if well["play"] == play
-                and well["n_months"] >= min_months
-                and year_min <= well["first_year"] <= year_max
-            ]
+        for play in SAMPLE_PLAYS:
+            pool = _pool_for(wells, play, min_months, year_min, year_max)
             pools[play] = len(pool)
             play_picked = _pick_play(pool, per_year, year_min, year_max)
             counts[play] = len(play_picked)
@@ -508,7 +587,7 @@ def choose_sample(wells):
             f"  ladder min_months={min_months} years={year_min}-{year_max} pool={pools} sample={counts}",
             flush=True,
         )
-        chosen = picked
+        core = picked
         chosen_rule = {
             "min_months": min_months,
             "per_year": per_year,
@@ -517,9 +596,44 @@ def choose_sample(wells):
             "pool": pools,
             "counts": counts,
         }
-        if all(counts.get(play, 0) >= MIN_WELLS_PER_PLAY for play in ("wolfcamp", "bone_spring")):
+        if all(counts.get(play, 0) >= MIN_WELLS_PER_PLAY for play in CORE_PLAYS):
             break
-    return chosen, chosen_rule
+    expanded = []
+    pools = {}
+    counts = {}
+    added = {}
+    for play in SAMPLE_PLAYS:
+        already = [well for well in core if well["play"] == play]
+        pool = _pool_for(wells, play, EXPANSION_MIN_MONTHS, EXPANSION_YEAR_MIN, EXPANSION_YEAR_MAX)
+        pools[play] = len(pool)
+        filled = _fill_to_target(
+            pool,
+            already,
+            TARGET_WELLS_PER_PLAY,
+            EXPANSION_PER_YEAR,
+            EXPANSION_YEAR_MIN,
+            EXPANSION_YEAR_MAX,
+        )
+        counts[play] = len(filled)
+        added[play] = len(filled) - len(already)
+        expanded.extend(filled)
+    print(
+        f"  expansion min_months={EXPANSION_MIN_MONTHS} years={EXPANSION_YEAR_MIN}-{EXPANSION_YEAR_MAX} "
+        f"pool={pools} sample={counts} added={added}",
+        flush=True,
+    )
+    rule = {
+        "min_months": EXPANSION_MIN_MONTHS,
+        "per_year": EXPANSION_PER_YEAR,
+        "first_year_min": EXPANSION_YEAR_MIN,
+        "first_year_max": EXPANSION_YEAR_MAX,
+        "target_per_play": TARGET_WELLS_PER_PLAY,
+        "pool": pools,
+        "counts": counts,
+        "added_beyond_core": added,
+        "core": chosen_rule,
+    }
+    return expanded, rule
 
 
 def write_cache(wells, source):
@@ -562,7 +676,12 @@ def write_cache(wells, source):
     source["production_csv"] = str(prod_path.relative_to(ROOT))
     source["n_wells"] = len(well_rows)
     source["n_production_rows"] = len(prod_rows)
-    (DATA_DIR / "source.json").write_text(json.dumps(source, indent=2) + "\n")
+    source_path = DATA_DIR / "source.json"
+    if source_path.exists():
+        existing = json.loads(source_path.read_text())
+        if "ndic" in existing and "ndic" not in source:
+            source["ndic"] = existing["ndic"]
+    source_path.write_text(json.dumps(source, indent=2) + "\n")
     print(f"wrote {wells_path} ({len(well_rows)} wells) and {prod_path} ({len(prod_rows)} rows)", flush=True)
 
 
@@ -609,15 +728,26 @@ def rebuild_rrc():
         "horizontal_permits_filename": "daf318",
         "horizontal_permits_bytes": permits_path.stat().st_size,
         "horizontal_permits_sha256": sha256(permits_path),
-        "allocation": "No allocation. An oil lease is kept only when OG_WELL_COMPLETION lists one API and the horizontal-permit file validates that same API to the same lease in Wolfcamp or Bone Spring.",
+        "allocation": (
+            "No allocation. An oil lease is kept only when OG_WELL_COMPLETION lists one API "
+            "and the horizontal-permit file validates that same API to the same lease in "
+            "Wolfcamp, Bone Spring, or Eagle Ford."
+        ),
         "sample_rule": rule,
         "counts_by_play": counts,
         "filters": {
-            "districts": "RRC internal 10 (District 08) and 11 (District 8A)",
+            "districts": (
+                "Wolfcamp and Bone Spring: RRC internal 10 (District 08) and 11 (District 8A). "
+                "Eagle Ford: internal 01, 02, 03, 04, and 05 (Districts 1, 2, 3, 4, and 5)."
+            ),
             "schedule": "oil leases only; gas-well condensate is not included",
             "min_first_6_months_oil_bbl": MIN_FIRST6_OIL_BBL,
             "max_single_month_oil_bbl": MAX_MONTH_OIL_BBL,
-            "excluded_field_names": "SPRABERRY and names that cite both Wolfcamp and Bone Spring",
+            "min_months": 36,
+            "excluded_field_names": (
+                "SPRABERRY, and any field name that cites more than one of "
+                "Wolfcamp, Bone Spring, and Eagle Ford"
+            ),
         },
     }
     write_cache(sample, source)
