@@ -426,6 +426,10 @@ def _score_stream(stream, production, streams):
                 folds.extend(play_folds)
     combined = pd.concat(errors, ignore_index=True)
     combined, ratio_rows = _attach_ratios(combined, shipped)
+    from backtest.flow_regime import attach_flow
+
+    play_wells = frame[["well_id", "play"]].drop_duplicates("well_id")
+    combined, _adopted, _full, _report = attach_flow(combined, play_wells, frame)
     combined.insert(0, "stream", stream)
     return combined, shipped, folds, ratio_rows
 
@@ -658,7 +662,7 @@ def stream_markdown():
     lines = [
         "## Gas and water",
         "",
-        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.",
+        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.",
         "",
         "Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.",
         "",
@@ -666,8 +670,15 @@ def stream_markdown():
         "",
     ]
     labels = {"gas": "Gas", "water": "Water", "36m": "36-month cum", "eur": "late-life EUR"}
-    models = ("current_app", "modified_arps", "duong", "sepd")
-    model_label = {"current_app": "current app", "modified_arps": "modified Arps", "duong": "Duong", "sepd": "SEPD"}
+    models = ("current_app", "modified_arps", "duong", "sepd", "flow_regime", "flow_blend")
+    model_label = {
+        "current_app": "current app",
+        "modified_arps": "modified Arps",
+        "duong": "Duong",
+        "sepd": "SEPD",
+        "flow_regime": "flow regime",
+        "flow_blend": "flow blend",
+    }
     for stream in STREAM_ORDER:
         part = streams[streams["stream"] == stream]
         if part.empty:
