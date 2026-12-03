@@ -350,6 +350,13 @@ def _rate_unit(case: ForecastCase) -> str:
 def parameter_text(case: ForecastCase) -> str:
     if not case.ok or case.qi is None or case.b is None or case.di is None:
         return ""
+    if case.method == "blended" and case.q1 is not None and case.a is not None and case.m is not None:
+        return (
+            f"90-day blend. qi {case.qi:,.1f} {_rate_unit(case)}, "
+            f"Di {case.di:.5f} /day, b {case.b:.3f}, plus Duong "
+            f"q1 {case.q1:,.1f}, a {case.a:.3f}, m {case.m:.2f}. "
+            f"{case.n_points} rates in the fit window.{_year_life(case)}"
+        )
     if case.method == "modified_duong" and case.q1 is not None and case.a is not None and case.m is not None:
         year = ""
         if case.first_year_decline is not None and np.isfinite(case.first_year_decline):
@@ -364,15 +371,18 @@ def parameter_text(case: ForecastCase) -> str:
         b_text = f"b {case.b:.3f} (at the {EURPredictor.b_max:.1f} cap)"
     else:
         b_text = f"b {case.b:.3f}"
-    year = ""
-    if case.first_year_decline is not None and np.isfinite(case.first_year_decline):
-        year = f" First-year decline {case.first_year_decline:.0%} on the forecast rate."
-    life = _life_text(case)
     return (
         f"qi {case.qi:,.1f} {_rate_unit(case)}, "
         f"Di {case.di:.5f} /day nominal, {b_text}. "
-        f"{case.n_points} rates in the fit window.{year}{life}"
+        f"{case.n_points} rates in the fit window.{_year_life(case)}"
     )
+
+
+def _year_life(case: ForecastCase) -> str:
+    year = ""
+    if case.first_year_decline is not None and np.isfinite(case.first_year_decline):
+        year = f" First-year decline {case.first_year_decline:.0%} on the forecast rate."
+    return year + _life_text(case)
 
 
 def _life_text(case: ForecastCase) -> str:
@@ -692,7 +702,14 @@ def make_pdf(case: ForecastCase, source_name: str) -> bytes:
     paragraphs = [band_summary(case)]
     if case.method == "type_curve_prior":
         paragraphs.append(case.reason)
-    if case.method == "modified_duong":
+    if case.method == "blended":
+        paragraphs.append(
+            "90-day Bone Spring blend of modified Duong and modified hyperbolic, "
+            "then the same 6% terminal decline and economic limit. "
+            "qi, di, and b are the hyperbolic fit. q1, a, and m are the Duong fit. "
+            "Not a reserves category. Hindcast writeup: BACKTEST.md."
+        )
+    elif case.method == "modified_duong":
         paragraphs.append(
             "Modified Duong. m is the play prior, not a fit on this well. "
             f"The curve switches to exponential at a {EURPredictor.dmin_effective_annual:.0%} "

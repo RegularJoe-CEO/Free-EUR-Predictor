@@ -99,10 +99,14 @@ def fit_current_app(days, rates, prior=None, play=None, early_uptime=1.0, early_
     return np.asarray(packed, dtype=float)
 
 
-def current_app_rate(t, p0, p1, p2, early_uptime=1.0, early_until=0.0, kind=0.0):
-    """Rate the app forecasts with for one packed parameter row."""
+def current_app_rate(t, p0, p1, p2, early_uptime=1.0, early_until=0.0, kind=0.0, *blend):
+    """Rate the app forecasts with for one packed parameter row.
+
+    A blend row carries four extra numbers after ``kind``: Duong q1, a, m,
+    and the Duong share. A Duong or hyperbolic row does not.
+    """
     return EURPredictor().curve(
-        t, p0, p1, p2, early_uptime=early_uptime, early_until=early_until, kind=kind
+        t, p0, p1, p2, early_uptime, early_until, kind, *blend
     )
 
 

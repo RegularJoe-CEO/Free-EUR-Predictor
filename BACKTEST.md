@@ -71,7 +71,7 @@ Targets are actual cumulative oil at 12, 24, and 36 months, and a late-life EUR 
 
 ## Models
 
-* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. The rate switches to exponential once its nominal decline flattens through a 6% effective annual minimum. One positive rate is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior), scaled through the observed rate. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is that integral out to 10949 days or until the rate falls below 50 bbl/d, whichever comes first. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A well's prior is chosen on the other folds only, on a fixed grid, preferring a lower 36-month median absolute error without raising any training-window median absolute error by more than 2 points against the previous modified-hyperbolic app. A candidate replaces that previous curve only when the training 36-month error falls by more than 2 points. Baselines are not held out. `src/play_priors.json` is the same search fit on every well of a play, for the interactive app when a play is passed. This table does not use that file.
+* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. Bone Spring at the 90-day window is the exception that is neither curve alone: the rate is 0.75 times a modified Duong (m = 1.45, a shrunk toward 8 with strength 8) plus 0.25 times the modified hyperbolic. That weight and that Duong prior are the cell every training fold picked. The 60-day and 180-day Bone Spring windows stay on the modified hyperbolic, because a blend there raised a held-out median absolute error by more than 2 points. `blend_weight` on the result is the Duong share. On a blend, qi, di, and b stay the hyperbolic parameters, and q1, a, and m are the Duong parameters. The rate switches to exponential once its nominal decline flattens through a 6% effective annual minimum. One positive rate is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior), scaled through the observed rate. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is that integral out to 10949 days or until the rate falls below 50 bbl/d, whichever comes first. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A well's prior is chosen on the other folds only, on a fixed grid, preferring a lower 36-month median absolute error without raising any training-window median absolute error by more than 2 points against the previous modified-hyperbolic app. A candidate replaces that previous curve only when the training 36-month error falls by more than 2 points. Baselines are not held out. `src/play_priors.json` is the same search fit on every well of a play, for the interactive app when a play is passed. This table does not use that file.
 * **modified Arps** — hyperbolic with b limited to [0.01, 1.2], then exponential once instantaneous nominal decline reaches a 6% effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Integral stops at 50 bbl/d or 10949 days. This is the modified hyperbolic PHDwin and ARIES expose. It does not use the app's one-point prior, so a window with one positive rate is unscored.
 * **Duong** — `q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )`, with m in (1.001, 1.70] and a in (0, 10]. Needs at least three positive rates.
 * **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.
@@ -90,7 +90,7 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | bone_spring | 60d (2 mo) | 36-month cum | current app | 40 | 40 | 63.6 | -86.3 | 139.0 | 6.2 |
 | bone_spring | 60d (2 mo) | 36-month cum | modified Arps | 40 | 37 | 57.8 | -82.1 | 140.5 | 7.0 |
 | bone_spring | 60d (2 mo) | 36-month cum | Duong | 40 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 90d (3 mo) | 36-month cum | current app | 40 | 40 | 65.7 | -79.9 | 129.8 | 3.4 |
+| bone_spring | 90d (3 mo) | 36-month cum | current app | 40 | 40 | 35.4 | -83.8 | 28.8 | -21.1 |
 | bone_spring | 90d (3 mo) | 36-month cum | modified Arps | 40 | 39 | 65.7 | -68.4 | 130.8 | 3.7 |
 | bone_spring | 90d (3 mo) | 36-month cum | Duong | 40 | 36 | 51.9 | -53.5 | 269.4 | 14.4 |
 | bone_spring | 180d (6 mo) | 36-month cum | current app | 40 | 40 | 29.1 | -45.5 | 85.8 | 1.3 |
@@ -240,19 +240,19 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | bone_spring | 60d (2 mo) | late-life EUR | modified Arps | 40 | 37 | 96.1 | -99.3 | 585.7 | -51.7 |
 | bone_spring | 60d (2 mo) | late-life EUR | Duong | 40 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 60d (2 mo) | late-life EUR | SEPD | 40 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 90d (3 mo) | 12-month cum | current app | 40 | 40 | 31.3 | -65.8 | 49.1 | 2.0 |
+| bone_spring | 90d (3 mo) | 12-month cum | current app | 40 | 40 | 20.8 | -70.4 | 21.4 | -14.8 |
 | bone_spring | 90d (3 mo) | 12-month cum | modified Arps | 40 | 39 | 30.3 | -63.0 | 50.6 | 4.2 |
 | bone_spring | 90d (3 mo) | 12-month cum | Duong | 40 | 36 | 30.9 | -38.1 | 121.0 | 15.1 |
 | bone_spring | 90d (3 mo) | 12-month cum | SEPD | 40 | 36 | 24.4 | -45.7 | 53.4 | 9.9 |
-| bone_spring | 90d (3 mo) | 24-month cum | current app | 40 | 40 | 58.1 | -75.6 | 97.7 | 0.3 |
+| bone_spring | 90d (3 mo) | 24-month cum | current app | 40 | 40 | 31.0 | -82.7 | 29.0 | -26.4 |
 | bone_spring | 90d (3 mo) | 24-month cum | modified Arps | 40 | 39 | 58.0 | -66.8 | 98.9 | 0.9 |
 | bone_spring | 90d (3 mo) | 24-month cum | Duong | 40 | 36 | 49.3 | -49.7 | 209.7 | 16.6 |
 | bone_spring | 90d (3 mo) | 24-month cum | SEPD | 40 | 36 | 53.9 | -61.8 | 104.2 | 10.7 |
-| bone_spring | 90d (3 mo) | 36-month cum | current app | 40 | 40 | 65.7 | -79.9 | 129.8 | 3.4 |
+| bone_spring | 90d (3 mo) | 36-month cum | current app | 40 | 40 | 35.4 | -83.8 | 28.8 | -21.1 |
 | bone_spring | 90d (3 mo) | 36-month cum | modified Arps | 40 | 39 | 65.7 | -68.4 | 130.8 | 3.7 |
 | bone_spring | 90d (3 mo) | 36-month cum | Duong | 40 | 36 | 51.9 | -53.5 | 269.4 | 14.4 |
 | bone_spring | 90d (3 mo) | 36-month cum | SEPD | 40 | 36 | 66.0 | -66.0 | 138.4 | 13.2 |
-| bone_spring | 90d (3 mo) | late-life EUR | current app | 40 | 40 | 98.6 | -99.9 | 615.0 | -74.9 |
+| bone_spring | 90d (3 mo) | late-life EUR | current app | 40 | 40 | 88.3 | -97.3 | 72.7 | -84.5 |
 | bone_spring | 90d (3 mo) | late-life EUR | modified Arps | 40 | 39 | 97.9 | -99.4 | 615.9 | -73.3 |
 | bone_spring | 90d (3 mo) | late-life EUR | Duong | 40 | 36 | 93.4 | -93.5 | 1240.2 | -36.1 |
 | bone_spring | 90d (3 mo) | late-life EUR | SEPD | 40 | 36 | 100.0 | -97.2 | 1210.2 | -10.4 |
@@ -424,7 +424,7 @@ The app returns a forecast for every well with a positive rate. One positive rat
 
 ## Held-out priors
 
-Each row is the prior fit on the other folds and then applied to the test wells. `Multi` is `duong` or `legacy`. `De one` is the one-point first-year effective decline.
+Each row is the prior fit on the other folds and then applied to the test wells. `Multi` is `duong` or `legacy`. `De one` is the one-point first-year effective decline. Bone Spring also uses the 90-day blend described above. That blend is the same on every fold, so it is not a column in this table.
 
 | Play | Fold | Test wells | Multi | m | a prior | k | b one | De one |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

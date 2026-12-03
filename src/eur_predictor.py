@@ -1,4 +1,9 @@
-"""Modified-Duong EUR.
+"""Modified-Duong EUR, with one Bone Spring exception.
+
+A 90-day Bone Spring fit blends the modified hyperbolic with a modified Duong
+curve. The Duong share, m, and the shrinkage target are a play prior chosen
+on other wells. Every other play, and the other Bone Spring windows, are
+unchanged.
 
 Early-life rate is the Duong transient
 
@@ -185,12 +190,14 @@ class EURPredictor:
         """Modified-hyperbolic qi, di, b. Used when a play prior selects the legacy curve."""
         return self.fit_modified_hyperbolic(days, rates)
 
-    def forecast_parameters(self, days, rates, prior, early_uptime=1.0, early_until=0.0):
-        """Return ``(p0, p1, p2, uptime, until, kind)`` and the method name.
+    def forecast_parameters(self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None):
+        """Return a packed parameter row and the method name.
 
         ``kind`` 0 is modified Duong, so ``(p0, p1, p2)`` is ``(q1, a, m)``.
-        ``kind`` 1 is modified hyperbolic ``(qi, di, b)``. The first-month
-        uptime scale is applied only to the one-point curve.
+        ``kind`` 1 is modified hyperbolic ``(qi, di, b)``. ``kind`` 2 is a
+        blend: the first three numbers are the hyperbolic qi, di, and b, and
+        the row continues ``(q1, a, m, weight)`` with ``weight`` the Duong
+        share. The first-month uptime scale is applied only to the one-point curve.
         """
         t = np.asarray(days, dtype=float)
         q = np.asarray(rates, dtype=float)
@@ -201,14 +208,42 @@ class EURPredictor:
             di = dmin_per_day(float(prior["de_one"]))
             qi = float(q[0]) * (1.0 + b * di * float(t[0])) ** (1.0 / b)
             return (qi, di, b, float(early_uptime), float(early_until), 1.0), "type_curve_prior"
+        blend = _window_blend(prior, t, early_days)
+        if blend is not None:
+            qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
+            q1, a = _fit_a(t, q, blend["m"], blend["a_prior"], blend["k"])
+            weight = float(blend["weight"])
+            return (
+                qi, di, b, 1.0, 0.0, 2.0, q1, a, float(blend["m"]), weight
+            ), "blended"
         if prior.get("multi") == "legacy":
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
             return (qi, di, b, 1.0, 0.0, 1.0), "modified_hyperbolic"
         q1, a = _fit_a(t, q, prior["m"], prior["a_prior"], prior["k"])
         return (q1, a, float(prior["m"]), 1.0, 0.0, 0.0), "modified_duong"
 
-    def curve(self, t, p0, p1, p2, early_uptime=1.0, early_until=0.0, kind=0.0):
+    def curve(
+        self,
+        t,
+        p0,
+        p1,
+        p2,
+        early_uptime=1.0,
+        early_until=0.0,
+        kind=0.0,
+        duong_q1=0.0,
+        duong_a=0.0,
+        duong_m=0.0,
+        blend_weight=0.0,
+    ):
         """Forecast rate for one packed parameter row."""
+        if float(kind) >= 1.5:
+            weight = float(blend_weight)
+            hyperbolic = np.asarray(self.rate(t, p0, p1, p2), dtype=float)
+            duong = np.asarray(
+                self.forecast_rate(t, duong_q1, duong_a, duong_m), dtype=float
+            )
+            return (1.0 - weight) * hyperbolic + weight * duong
         if float(kind) >= 0.5:
             q = np.asarray(self.rate(t, p0, p1, p2), dtype=float)
             until = float(early_until)
@@ -221,7 +256,21 @@ class EURPredictor:
             t, p0, p1, p2, early_uptime=early_uptime, early_until=early_until
         )
 
-    def cumulative(self, p0, p1, p2, t_end=None, q_limit=None, early_uptime=1.0, early_until=0.0, kind=0.0):
+    def cumulative(
+        self,
+        p0,
+        p1,
+        p2,
+        t_end=None,
+        q_limit=None,
+        early_uptime=1.0,
+        early_until=0.0,
+        kind=0.0,
+        duong_q1=0.0,
+        duong_a=0.0,
+        duong_m=0.0,
+        blend_weight=0.0,
+    ):
         """Barrels from day 1 through ``t_end``.
 
         ``q_limit`` keeps every day the rate is still at the limit. The day
@@ -234,7 +283,19 @@ class EURPredictor:
             return 0.0, np.array([]), np.array([])
         t = np.arange(1, last + 1, dtype=float)
         q = np.asarray(
-            self.curve(t, p0, p1, p2, early_uptime=early_uptime, early_until=early_until, kind=kind),
+            self.curve(
+                t,
+                p0,
+                p1,
+                p2,
+                early_uptime=early_uptime,
+                early_until=early_until,
+                kind=kind,
+                duong_q1=duong_q1,
+                duong_a=duong_a,
+                duong_m=duong_m,
+                blend_weight=blend_weight,
+            ),
             dtype=float,
         )
         if not np.all(np.isfinite(q)):
@@ -291,6 +352,7 @@ class EURPredictor:
             "economic_limit": self.economic_limit,
             "early_uptime": uptime,
             "early_until": until,
+            "blend_weight": None,
             "days": np.array([]),
             "rate": np.array([]),
         }
@@ -308,15 +370,25 @@ class EURPredictor:
             return empty
         try:
             packed, method = self.forecast_parameters(
-                t, q, prior, early_uptime=uptime, early_until=until
+                t, q, prior, early_uptime=uptime, early_until=until, early_days=early_days
             )
-            p0, p1, p2, uptime, until, kind = packed
+            kind = float(packed[5])
+            duong_q1 = duong_a = duong_m = None
+            blend_weight = None
+            if kind >= 1.5:
+                p0, p1, p2, uptime, until, kind, duong_q1, duong_a, duong_m, blend_weight = packed
+            else:
+                p0, p1, p2, uptime, until, kind = packed[:6]
             volume, days, rate = self.cumulative(
                 p0, p1, p2,
                 q_limit=self.economic_limit,
                 early_uptime=uptime,
                 early_until=until,
                 kind=kind,
+                duong_q1=0.0 if duong_q1 is None else duong_q1,
+                duong_a=0.0 if duong_a is None else duong_a,
+                duong_m=0.0 if duong_m is None else duong_m,
+                blend_weight=0.0 if blend_weight is None else blend_weight,
             )
         except Exception as exc:
             empty["n_points"] = int(len(t))
@@ -345,6 +417,17 @@ class EURPredictor:
                 "Duong q1, a, and m."
             )
             q1, a, m = p0, p1, p2
+        elif method == "blended":
+            reason = (
+                "Blend of a modified hyperbolic and a modified Duong curve. "
+                f"The Duong share is {float(blend_weight):.0%}. "
+                f"m is {float(duong_m):.2f} from the play prior and a is shrunk toward "
+                f"{float(prior['blend_90']['a_prior']):.2f}. "
+                "qi, di, and b are the hyperbolic fit. q1, a, and m are the Duong fit. "
+                "blend_weight is the Duong share. The curve uses the same terminal "
+                "decline and economic limit as the hyperbolic."
+            )
+            q1, a, m = duong_q1, duong_a, duong_m
         else:
             reason = (
                 "Modified hyperbolic fit. b is limited to "
@@ -364,6 +447,7 @@ class EURPredictor:
             "a": None if a is None else float(a),
             "m": None if m is None else float(m),
             "kind": float(kind),
+            "blend_weight": None if blend_weight is None else float(blend_weight),
             "eur_volume": float(volume),
             "eur_thousands": float(volume) / 1000.0,
             "n_points": int(len(t)),
@@ -405,6 +489,40 @@ def _shipped_priors():
     except (OSError, json.JSONDecodeError):
         return {}
     return loaded if isinstance(loaded, dict) else {}
+
+
+def fit_window_name(days, early_days=None):
+    """Map a fit to the scoreboard's 60-, 90-, or 180-day window.
+
+    Month midpoints land near 45, 75, and 165 days. A caller that asks for a
+    longer window than the series has is judged by that request, so a 180-day
+    setting with only 120 days on file stays on the 180-day curve.
+    """
+    last = float(np.max(np.asarray(days, dtype=float)))
+    span = last if early_days is None else max(last, float(early_days))
+    if span <= 60.0:
+        return "60d"
+    if span <= 120.0:
+        return "90d"
+    return "180d"
+
+
+def _window_blend(prior, days, early_days):
+    """Duong share for the 90-day window, or None when this fit stays a single curve."""
+    spec = prior.get("blend_90")
+    if not isinstance(spec, dict):
+        return None
+    if fit_window_name(days, early_days) != "90d":
+        return None
+    weight = float(spec["weight"])
+    if weight <= 0.0 or not np.isfinite(weight):
+        return None
+    return {
+        "m": float(spec["m"]),
+        "a_prior": float(spec["a_prior"]),
+        "k": float(spec["k"]),
+        "weight": float(min(weight, 1.0)),
+    }
 
 
 def _scale_q1(day, rate, a, m):

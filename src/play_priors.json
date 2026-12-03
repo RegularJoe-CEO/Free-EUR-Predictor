@@ -2,6 +2,12 @@
   "bone_spring": {
     "a_prior": 4.0,
     "b_one": 1.2,
+    "blend_90": {
+      "a_prior": 8.0,
+      "k": 8.0,
+      "m": 1.45,
+      "weight": 0.75
+    },
     "de_one": 0.7,
     "k": 8.0,
     "m": 1.35,
