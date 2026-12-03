@@ -669,7 +669,7 @@ def _cumulative(days: np.ndarray, rate: np.ndarray) -> np.ndarray:
 
 def _rate_unit(case: ForecastCase) -> str:
     if case.rate_col == "rate_bwpd":
-        return "BWPD"
+        return "bbl/d"
     return "BOPD" if case.is_oil else "Mscf/d"
 
 
