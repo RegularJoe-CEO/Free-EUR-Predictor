@@ -15,6 +15,8 @@ from ui.forecast import (
     arps_text,
     band_detail,
     compute_case,
+    displayed_eur,
+    forecast_csv,
     make_figure,
     make_pdf,
     parameter_text,
@@ -288,30 +290,29 @@ def _chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
 
 
 def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
-    arps_value = "Not fit"
-    if case.arps.ok and case.arps.eur_volume is not None:
-        arps_value = _amount(case.arps.eur_volume / 1000.0, case.unit)
+    eur = displayed_eur(case)
+    arps_value = "Not fit" if eur["arps"] is None else _amount(eur["arps"], case.unit)
     with st.container(border=True):
         if case.is_oil and case.band is not None:
             model, p90, p50, p10, arps = st.columns(5)
             model.metric(
                 "Model EUR",
-                _amount(case.eur_thousands, case.unit),
-                help=f"Integral of the model rate, before the hindcast correction. {format_volume(case.eur_thousands, case.unit)}.",
+                _amount(eur["model"], case.unit),
+                help=f"Integral of the model rate, before the hindcast correction. {format_volume(eur['model'], case.unit)}.",
             )
             p90.metric(
                 "P90",
-                _amount(case.band.p90, case.unit, low=case.band.p90_capped),
+                _amount(eur["p90"], case.unit, low=case.band.p90_capped),
                 help="Low case from the 90th percentile of signed hindcast error, capped at one fifth of P50.",
             )
             p50.metric(
                 "P50",
-                _amount(case.band.p50, case.unit),
+                _amount(eur["p50"], case.unit),
                 help="Bias-corrected median: model EUR / (1 + median signed error / 100).",
             )
             p10.metric(
                 "P10",
-                _amount(case.band.p10, case.unit, high=case.band.p10_capped),
+                _amount(eur["p10"], case.unit, high=case.band.p10_capped),
                 help="High case from the 10th percentile of signed hindcast error. Wider than 5 times P50 is shown as above that cap.",
             )
             arps.metric(
@@ -322,7 +323,7 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
             st.markdown("P50 is the model EUR bias-corrected from the held-out scoreboard.")
         else:
             model, arps = st.columns(2)
-            model.metric("Model EUR", _amount(case.eur_thousands, case.unit))
+            model.metric("Model EUR", _amount(eur["model"], case.unit))
             arps.metric(
                 "Arps EUR",
                 arps_value,
@@ -340,22 +341,26 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
     if baseline:
         st.markdown(baseline)
 
+    well_name = st.session_state.source_name or "well"
+    stem = Path(well_name).stem or "eur"
     csv_col, pdf_col, _clear = st.columns([1, 1, 0.42])
     with csv_col:
         st.download_button(
             "Download forecast CSV",
-            data=case.export_csv,
-            file_name="eur_forecast.csv",
+            data=forecast_csv(case, well_name),
+            file_name=f"{stem}_forecast.csv",
             mime="text/csv",
             width="stretch",
+            key="download_forecast_csv",
         )
     with pdf_col:
         st.download_button(
             "Download one-page PDF",
-            data=make_pdf(case, st.session_state.source_name or "well"),
-            file_name="eur_summary.pdf",
+            data=make_pdf(case, well_name, log_scale=log_scale, span=span),
+            file_name=f"{stem}_eur.pdf",
             mime="application/pdf",
             width="stretch",
+            key="download_forecast_pdf",
         )
 
 
