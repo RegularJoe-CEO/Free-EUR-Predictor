@@ -287,10 +287,15 @@ class EURPredictor:
         ``kind`` 1 is modified hyperbolic ``(qi, di, b)``. ``kind`` 2 is the
         90-day blend: the first three numbers are the hyperbolic qi, di, and b,
         and the row continues ``(q1, a, m, weight)`` with ``weight`` the Duong
-        share. ``kind`` 3 is the 60-day Bone Spring blend: ``(p0, p1, p2)`` is
-        the hyperbolic fit, the next three numbers are the anchor qi, di, and
-        b, and ``weight`` is the anchor share. The tail scale applies only to
-        the hyperbolic piece. ``kind`` 4 is the 180-day Bone Spring blend:
+        share.         ``kind`` 3 is the 60-day Bone Spring blend of a multi-point hyperbolic
+        with the 30-day anchor. ``(p0, p1, p2)`` is the hyperbolic fit, the
+        next three numbers are the anchor qi, di, and b, and ``weight`` is the
+        anchor share. The tail scale applies only to the hyperbolic piece.
+        First-month uptime scales the anchor, not the multi-point fit.
+        ``kind`` 5 and ``kind`` 6 are the same blend for one rate. ``weight``
+        is still the anchor share, stored on ``(p0, p1, p2)``. Kind 5's other
+        piece is the unanchored hyperbola. Kind 6's other piece is the Duong
+        profile. Uptime scales both pieces. ``kind`` 4 is the 180-day Bone Spring blend:
         ``(p0, p1, p2)`` is modified Duong, the next three numbers are an
         unconstrained Duong, and ``weight`` is that unconstrained share. The
         tail scale applies only to the modified piece. The first-month uptime
@@ -309,7 +314,9 @@ class EURPredictor:
             )
         scale, after = _tail_for(prior, t, early_days)
         window = fit_window_name(t, early_days)
-        if window == "60d" and prior.get("hyperbolic_60"):
+        # A 30-day request also lands in the 60-day bin of fit_window_name.
+        # The hyperbolic override and the anchor blend are the 60-day window only.
+        if window == "60d" and prior.get("hyperbolic_60") and _requested_sixty(early_days):
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
             anchor_share = _prior_weight(prior, "blend_60")
             if anchor_share is None or anchor_share <= 0.0:
@@ -380,6 +387,24 @@ class EURPredictor:
         """Forecast rate for one packed parameter row."""
         time = np.asarray(t, dtype=float)
         code = float(kind)
+        if code >= 5.5:
+            anchor = _with_uptime(time, self.rate(time, p0, p1, p2), early_uptime, early_until)
+            profile = np.asarray(
+                self.forecast_rate(
+                    time, duong_q1, duong_a, duong_m,
+                    early_uptime=early_uptime, early_until=early_until,
+                ),
+                dtype=float,
+            )
+            weight = float(blend_weight)
+            return weight * anchor + (1.0 - weight) * profile
+        if code >= 4.5:
+            anchor = _with_uptime(time, self.rate(time, p0, p1, p2), early_uptime, early_until)
+            other = _with_uptime(
+                time, self.rate(time, duong_q1, duong_a, duong_m), early_uptime, early_until
+            )
+            weight = float(blend_weight)
+            return weight * anchor + (1.0 - weight) * other
         if code >= 3.5:
             modified = np.asarray(self.forecast_rate(time, p0, p1, p2), dtype=float)
             modified = _apply_tail(time, modified, tail_scale, tail_after)
@@ -773,8 +798,33 @@ def _anchor_hyperbolic(day, rate, prior):
     return qi, di, b
 
 
+def _requested_sixty(early_days):
+    """True when the caller asked for the 60-day window, not a shorter one.
+
+    ``fit_window_name`` puts a 30-day request in the 60-day bin because one
+    month's midpoint is under 60 days. The anchor blend does not use that bin.
+    """
+    if early_days is None:
+        return True
+    return float(early_days) >= 60.0
+
+
+def _with_uptime(time, rate, early_uptime, early_until):
+    q = np.asarray(rate, dtype=float)
+    until = float(early_until)
+    uptime = float(early_uptime)
+    if until > 0.0 and uptime < 0.999:
+        return np.where(np.asarray(time, dtype=float) <= until, q * uptime, q)
+    return q
+
+
 def _one_point_parameters(t, q, prior, early_uptime, early_until, early_days):
-    """Type curve for one rate, optionally blended with the 30-day anchor at 60 days."""
+    """Type curve for one rate, optionally blended with the 30-day anchor at 60 days.
+
+    ``blend_weight`` on the packed row is the anchor share in both blend kinds.
+    Kind 5's other piece is the unanchored hyperbola. Kind 6's other piece is
+    the Duong profile. The curve applies first-month uptime to both pieces.
+    """
     spec = _one_rate_duong(prior, early_days)
     if spec is not None:
         q1 = _scale_q1(float(t[0]), float(q[0]), spec["a"], spec["m"])
@@ -789,7 +839,7 @@ def _one_point_parameters(t, q, prior, early_uptime, early_until, early_days):
         packed = _pack(qi, di, b, early_uptime, early_until, 1.0)
         family = "hyperbolic"
     anchor_share = None
-    if fit_window_name(t, early_days) == "60d":
+    if _requested_sixty(early_days) and fit_window_name(t, early_days) == "60d":
         anchor_share = _prior_weight(prior, "blend_60")
     if anchor_share is None or anchor_share <= 0.0:
         return packed, "type_curve_prior"
@@ -797,12 +847,12 @@ def _one_point_parameters(t, q, prior, early_uptime, early_until, early_days):
     if family == "duong":
         q1, a, m = packed[0], packed[1], packed[2]
         return _pack(
-            a_qi, a_di, a_b, early_uptime, early_until, 2.0,
-            q1, a, m, 1.0 - anchor_share,
+            a_qi, a_di, a_b, early_uptime, early_until, 6.0,
+            q1, a, m, anchor_share,
         ), "anchor_blend"
     return _pack(
-        packed[0], packed[1], packed[2], early_uptime, early_until, 3.0,
-        a_qi, a_di, a_b, anchor_share,
+        a_qi, a_di, a_b, early_uptime, early_until, 5.0,
+        packed[0], packed[1], packed[2], anchor_share,
     ), "anchor_blend"
 
 
