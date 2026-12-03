@@ -49,14 +49,20 @@ def legacy_params(days, rates):
     bounds = ([1e-3, 1e-6, B_MIN], [max(qi0 * 5.0, 1.0e4), 0.2, B_MAX])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", OptimizeWarning)
-        popt, _ = curve_fit(
-            arps_hyperbolic_rate,
-            t,
-            q,
-            p0=[qi0, di0, b0],
-            bounds=bounds,
-            maxfev=8000,
-        )
+        try:
+            popt, _ = curve_fit(
+                arps_hyperbolic_rate,
+                t,
+                q,
+                p0=[qi0, di0, b0],
+                bounds=bounds,
+                maxfev=8000,
+            )
+        except RuntimeError:
+            # A rising two-point window can exhaust the solver. The previous
+            # app then has nothing but the one-point prior. Successful fits
+            # are unchanged.
+            return legacy_prior(t[0], q[0])
     return np.asarray(popt, dtype=float)
 
 

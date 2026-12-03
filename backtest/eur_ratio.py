@@ -1,8 +1,9 @@
 """Held-out EUR as the 36-month forecast times a play ratio.
 
-The ratio is the median, on other wells, of reference EUR divided by actual
-36-month oil. It is shrunk toward the all-play median. k is chosen on the
-inner folds. The 12-, 24-, and 36-month forecasts are not changed.
+The ratio is the median, on other wells of the play, of reference EUR divided
+by actual 36-month oil. It is shrunk toward the median of the training wells
+in that play's own basin. k is chosen on those wells only. Adding a basin
+does not move another basin. The 12-, 24-, and 36-month forecasts are not changed.
 """
 
 import numpy as np
@@ -10,8 +11,23 @@ import pandas as pd
 
 from backtest.priors import SEED, assign_folds
 
-# Inner-fold search. A large k stays near the all-play median.
+# Inner-fold search. A large k stays near the basin median.
 K_GRID = (0.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 1024.0)
+# Fixed basins. A play that is not listed is its own basin, so a new play
+# cannot change the pool another play shrinks toward.
+REGION = {
+    "wolfcamp": "delaware",
+    "bone_spring": "delaware",
+    "eagle_ford": "eagle_ford",
+    "middle_bakken": "bakken",
+    "three_forks": "bakken",
+    "midland": "midland",
+    "dj_basin": "dj",
+}
+
+
+def play_region(play):
+    return REGION.get(str(play), str(play))
 
 
 def shrink_ratio(play_median, pool_median, n, k):
@@ -87,29 +103,36 @@ def _choose_k(rows, wells):
 def apply_eur_ratios(errors):
     """Replace current-app EUR forecasts with forecast_36 times the held-out ratio.
 
-    Returns the updated frame and one record per play and outer fold.
+    Returns the updated frame and one record per play and outer fold. Each
+    basin chooses its own k and its own pool, using only that basin's wells.
     """
     rows, wells = _well_frame(errors)
+    wells = wells.copy()
+    rows = rows.copy()
+    wells["region"] = wells["play"].map(play_region)
+    rows["region"] = rows["play"].map(play_region)
     assignments = {}
     report = []
-    for fold in range(5):
-        train = wells[wells["fold"] != fold]
-        if train.empty:
-            continue
-        k = _choose_k(rows[rows["fold"] != fold], train)
-        ratios, pool = _play_ratios(train, k)
-        test_wells = wells[wells["fold"] == fold]
-        for play, group in test_wells.groupby("play"):
-            ratio = float(ratios.get(play, pool))
-            report.append({
-                "play": play,
-                "fold": int(fold),
-                "k": k,
-                "ratio": ratio,
-                "n_test": int(len(group)),
-            })
-            for well_id in group["well_id"]:
-                assignments[str(well_id)] = ratio
+    for region, region_wells in wells.groupby("region"):
+        region_rows = rows[rows["region"] == region]
+        for fold in range(5):
+            train = region_wells[region_wells["fold"] != fold]
+            if train.empty:
+                continue
+            k = _choose_k(region_rows[region_rows["fold"] != fold], train)
+            ratios, pool = _play_ratios(train, k)
+            test_wells = region_wells[region_wells["fold"] == fold]
+            for play, group in test_wells.groupby("play"):
+                ratio = float(ratios.get(play, pool))
+                report.append({
+                    "play": play,
+                    "fold": int(fold),
+                    "k": k,
+                    "ratio": ratio,
+                    "n_test": int(len(group)),
+                })
+                for well_id in group["well_id"]:
+                    assignments[str(well_id)] = ratio
     updated = errors.copy()
     updated["well_id"] = updated["well_id"].astype(str)
     forecast_36 = rows.set_index(["well_id", "fit_window"])["forecast_36"]
@@ -134,8 +157,19 @@ def apply_eur_ratios(errors):
 
 
 def shipped_ratios(errors):
-    """One ratio per play, using every well and a k chosen on the five folds."""
+    """One ratio and one k per play, each chosen inside that play's basin."""
     rows, wells = _well_frame(errors)
-    k = _choose_k(rows, wells)
-    ratios, _pool = _play_ratios(wells, k)
-    return {play: float(ratio) for play, ratio in ratios.items()}, float(k)
+    wells = wells.copy()
+    rows = rows.copy()
+    wells["region"] = wells["play"].map(play_region)
+    rows["region"] = rows["play"].map(play_region)
+    ratios = {}
+    ks = {}
+    for region, region_wells in wells.groupby("region"):
+        region_rows = rows[rows["region"] == region]
+        k = _choose_k(region_rows, region_wells)
+        region_ratios, _pool = _play_ratios(region_wells, k)
+        for play, ratio in region_ratios.items():
+            ratios[str(play)] = float(ratio)
+            ks[str(play)] = float(k)
+    return ratios, ks

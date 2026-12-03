@@ -22,6 +22,12 @@ North Dakota is the free NDIC monthly workbook (one xlsx per month).
 ``python -m backtest.fetch_public --only ndic`` rebuilds the Bakken
 files and leaves the Texas CSVs in place. Workbooks land in
 ``$BACKTEST_RAW/ndic``.
+
+``--only midland`` reads the same PDQ dump and horizontal-permit file and
+writes ``midland_wells.csv`` and ``midland_production.csv``. It does not
+rewrite the Delaware CSVs. ``--only dj`` reads the free Colorado ECMC
+production reports, well spots, and directional bottom-hole file under
+``$BACKTEST_RAW/ecmc`` and writes ``dj_wells.csv`` and ``dj_production.csv``.
 """
 
 import calendar
@@ -491,8 +497,14 @@ def build_well_frames(selected, series):
     return wells
 
 
-def _pick_play(pool, per_year, year_min, year_max):
-    """Up to ``per_year`` wells per vintage, then the longest histories fill to the minimum."""
+def _pick_play(pool, per_year, year_min, year_max, target=None):
+    """Up to ``per_year`` wells per vintage, then the longest histories fill to the minimum.
+
+    ``target`` overrides the default floor of ``MIN_WELLS_PER_PLAY``. The
+    Delaware sample leaves it unset. A well needs an ``api8`` key for the
+    deterministic order.
+    """
+    limit = MIN_WELLS_PER_PLAY if target is None else int(target)
     by_year = defaultdict(list)
     for well in pool:
         by_year[well["first_year"]].append(well)
@@ -506,7 +518,7 @@ def _pick_play(pool, per_year, year_min, year_max):
         key=lambda well: (-well["n_months"], well["api8"]),
     )
     for well in rest:
-        if len(picked) >= MIN_WELLS_PER_PLAY:
+        if len(picked) >= limit:
             break
         picked.append(well)
     return picked
@@ -761,21 +773,37 @@ def rebuild_ndic():
     rebuild_ndic_cache(RAW_DIR / "ndic", DATA_DIR)
 
 
+def rebuild_midland():
+    from backtest.midland import rebuild_midland_cache
+
+    rebuild_midland_cache(RAW_DIR, DATA_DIR)
+
+
+def rebuild_dj():
+    from backtest.ecmc import rebuild_dj_cache
+
+    rebuild_dj_cache(RAW_DIR / "ecmc", DATA_DIR)
+
+
 def main(argv=None):
     import argparse
 
-    parser = argparse.ArgumentParser(description="Rebuild the backtest cache from public RRC and NDIC files.")
+    parser = argparse.ArgumentParser(description="Rebuild the backtest cache from public RRC, NDIC, and ECMC files.")
     parser.add_argument(
         "--only",
-        choices=("all", "rrc", "ndic"),
+        choices=("all", "rrc", "ndic", "midland", "dj"),
         default="all",
-        help="all rebuilds Texas and Bakken; ndic leaves the Texas CSVs in place",
+        help="all rebuilds every cache; ndic, midland, and dj leave the Delaware CSVs in place",
     )
     args = parser.parse_args(argv)
     if args.only in ("all", "rrc"):
         rebuild_rrc()
     if args.only in ("all", "ndic"):
         rebuild_ndic()
+    if args.only in ("all", "midland"):
+        rebuild_midland()
+    if args.only in ("all", "dj"):
+        rebuild_dj()
 
 
 if __name__ == "__main__":

@@ -57,8 +57,17 @@ TAIL_D_FLOOR_EFFECTIVE_ANNUAL = 0.06
 MAX_TAIL_YEARS = 40.0
 MODELS = ("current_app", "modified_arps", "duong", "sepd")
 # bone_spring then wolfcamp matches the original Texas scoreboard order.
-# Bakken benches follow so a regenerated file appends them.
-PLAY_ORDER = ("bone_spring", "wolfcamp", "eagle_ford", "middle_bakken", "three_forks")
+# Bakken benches follow so a regenerated file appends them. Midland and the
+# DJ Basin stay after the plays that were already on main.
+PLAY_ORDER = (
+    "bone_spring",
+    "wolfcamp",
+    "eagle_ford",
+    "middle_bakken",
+    "three_forks",
+    "midland",
+    "dj_basin",
+)
 
 
 def rate_day_count(days_produced, days_in_month):

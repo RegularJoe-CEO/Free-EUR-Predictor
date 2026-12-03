@@ -4,5 +4,6 @@ outputs/
 *.csv
 !backtest/data/*.csv
 !backtest/results/*.csv
+!tests/fixtures/*.csv
 .pytest_cache/
 *.pyc

@@ -1215,5 +1215,334 @@
     "production_csv": "backtest/data/ndic_production.csv",
     "n_wells": 115,
     "n_production_rows": 14322
+  },
+  "dj": {
+    "built_at": "2026-12-03T20:16:42Z",
+    "page_url": "https://ecmc.colorado.gov/data-maps-reports/downloadable-data-documents",
+    "wells_url": "https://ecmc.state.co.us/documents/data/downloads/gis/WELLS_SHP.ZIP",
+    "wells_bytes": 15768899,
+    "wells_sha256": "35064fbfe396755e999b0f2f22c6a57af3cfd7a62883591244052553d2487631",
+    "bottomhole_url": "https://ecmc.state.co.us/documents/data/downloads/gis/DIRECTIONAL_BOTTOMHOLE_LOCATIONS_SHP.ZIP",
+    "bottomhole_bytes": 1896334,
+    "bottomhole_sha256": "ab05c1bfbbcd9f5b8c599ed4cc1eb3203a51c47ad314f0d95c7f6d9da55e76bf",
+    "formation_list_url": "https://ecmc.state.co.us/documents/about/COGIS_Help/formation_list.pdf",
+    "production_files": [
+      {
+        "file": "2009_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2009_prod_reports.zip",
+        "bytes": 9828201,
+        "sha256": "d01e75ca3f1ba14057eb62342d0f9afd5f42a4048b005627d6e14ff3c00262c4"
+      },
+      {
+        "file": "2010_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2010_prod_reports.zip",
+        "bytes": 10539587,
+        "sha256": "aa52b0e7fdd77cb7fea981871a8c3cb86ec5f28c13c5edf998e78b6d4cb97828"
+      },
+      {
+        "file": "2011_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2011_prod_reports.zip",
+        "bytes": 11327889,
+        "sha256": "35fd1e31da927e52818029a8a7d1faa5484a4a195c4d47a02d76c76ab7756683"
+      },
+      {
+        "file": "2012_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2012_prod_reports.zip",
+        "bytes": 11970206,
+        "sha256": "b4d2f5f085cddd979d344043aff3fe4566ebee297efabf5ae5de9465beed286f"
+      },
+      {
+        "file": "2013_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2013_prod_reports.zip",
+        "bytes": 12332166,
+        "sha256": "ff562d7f9873f18d38ddb10cab953538e46a209c06b5a10ca90e0fb6e3af601c"
+      },
+      {
+        "file": "2014_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2014_prod_reports.zip",
+        "bytes": 12569827,
+        "sha256": "b181054a874b2d4ae79b1ec8d4e6fd7de2d7a25d7ac80a3c94bf3d4d80df4768"
+      },
+      {
+        "file": "2015_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2015_prod_reports.zip",
+        "bytes": 12931981,
+        "sha256": "65c9a97469fd56aa4f4273777ab96f106795a2c01fbaf9fcd4fabc3f82f2d014"
+      },
+      {
+        "file": "2016_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2016_prod_reports.zip",
+        "bytes": 12808757,
+        "sha256": "839ac5535e4e906057bd96cd4663b43bb8f8f591cbf588ea175337f7006e4c32"
+      },
+      {
+        "file": "2017_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2017_prod_reports.zip",
+        "bytes": 12155690,
+        "sha256": "29f87045adc085822bc921d4fe2793a3e8e26fe6d07901edb46c8c5c2dc37945"
+      },
+      {
+        "file": "2018_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2018_prod_reports.zip",
+        "bytes": 11783526,
+        "sha256": "34f2184149f3bbbde072e546f05e16bb775b7d6f3de45fc7e8965ac7d6ad7855"
+      },
+      {
+        "file": "2019_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2019_prod_reports.zip",
+        "bytes": 11597497,
+        "sha256": "14dae3c30fc7975eb4b111f3980ad911d8b9876452886f40228d021f0e836cb0"
+      },
+      {
+        "file": "2020_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2020_prod_reports.zip",
+        "bytes": 10898454,
+        "sha256": "3656df463515891c3b0dddc9e0b442a42ac77a6caa9197210aaf74cacacf3723"
+      },
+      {
+        "file": "2021_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2021_prod_reports.zip",
+        "bytes": 10684524,
+        "sha256": "37a348ba04f2d6ee842f80f534856c7102d9c998c22ea16172a05987da19130f"
+      },
+      {
+        "file": "2022_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2022_prod_reports.zip",
+        "bytes": 10458751,
+        "sha256": "4304f871f6a579f90f88ae8da71c9adda278c90e7f6f24388b42388971b626bf"
+      },
+      {
+        "file": "2023_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2023_prod_reports.zip",
+        "bytes": 10202320,
+        "sha256": "156098457e3fec27de171cba54425fd2655731fe5c46173c3ac58f890050bc4c"
+      },
+      {
+        "file": "2024_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2024_prod_reports.zip",
+        "bytes": 9995505,
+        "sha256": "c95967bd4d5df796fff4f647eb721acdbe22b918fde174f6fd62c897a65587b1"
+      },
+      {
+        "file": "2025_prod_reports.zip",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/2025_prod_reports.zip",
+        "bytes": 13551976,
+        "sha256": "0021f2002911c0f0d15e521f5297afc2b7398b2883e53b2adb635ac417e66744"
+      },
+      {
+        "file": "monthly_prod.csv",
+        "url": "https://ecmc.state.co.us/documents/data/downloads/production/monthly_prod.csv",
+        "bytes": 101007346,
+        "sha256": "6c4eb90b8127ef36385cf63d044eb9fc0e9ecdcc9625b59a48c999721fd484fc"
+      }
+    ],
+    "counties": [
+      "ADAMS",
+      "ARAPAHOE",
+      "BOULDER",
+      "BROOMFIELD",
+      "DENVER",
+      "ELBERT",
+      "LARIMER",
+      "LOGAN",
+      "MORGAN",
+      "WASHINGTON",
+      "WELD"
+    ],
+    "county_codes": [
+      "001",
+      "005",
+      "013",
+      "014",
+      "031",
+      "039",
+      "069",
+      "075",
+      "087",
+      "121",
+      "123"
+    ],
+    "formations": {
+      "NBRR": "NIOBRARA",
+      "CODL": "CODELL",
+      "NB-CD": "NIOBRARA-CODELL",
+      "NB-FH": "NIOBRARA-FT HAYS",
+      "NBFHC": "NIOBRARA-FT HAYS-CODELL",
+      "CD-FH": "CODELL-FORT HAYS",
+      "CD-CRL": "CODELL-CARLILE",
+      "CLCDFH": "CARLILE-CODELL-FORT HAYS",
+      "CLNBFH": "CARLILE-NIOBRARA-FORT HAYS",
+      "NFCC": "NIOBRARA-FORT HAYS-CODELL-CARLILE",
+      "NBCDCL": "NIOBRARA-CODELL-CARLILE",
+      "NB-SR": "NIOBRARA-SHARON SPRINGS",
+      "FTHYS": "FORT HAYS",
+      "NB-TM": "NIOBRARA-TIMPAS",
+      "N-T-C": "NIOBRARA-TIMPAS-CODELL"
+    },
+    "allocation": "No allocation. Each row is one API and sidetrack. Two Niobrara/Codell formation codes in the same month are added. Days on production are not added. A later AcceptedDate replaces an earlier filing of the same formation.",
+    "horizontal": "Directional bottom-hole locations whose Deviation is Horizontal and BH_Status is Actual.",
+    "oil_class": "Well spots Well_Class OW, joined on the 8-digit county and sequence.",
+    "rates": "Monthly oil divided by DaysProduced when that count is from 1 through the calendar length. Otherwise the calendar length.",
+    "left_censor": "First oil in 200901 is dropped. That is the first month of the 2009 production report, the earliest file read.",
+    "sample_rule": {
+      "min_months": 108,
+      "per_year": 20,
+      "first_year_min": 2012,
+      "first_year_max": 2017,
+      "target": 120,
+      "pool": 3959,
+      "pool_by_year": {
+        "2012": 268,
+        "2013": 556,
+        "2014": 936,
+        "2015": 858,
+        "2016": 543,
+        "2017": 798
+      },
+      "sampled": 120,
+      "by_formation": {
+        "codell": 15,
+        "niobrara": 96,
+        "niobrara_codell": 9
+      },
+      "by_county": {
+        "ADAMS": 8,
+        "ARAPAHOE": 23,
+        "LARIMER": 13,
+        "WELD": 76
+      },
+      "by_year": {
+        "2012": 20,
+        "2013": 20,
+        "2014": 20,
+        "2015": 20,
+        "2016": 20,
+        "2017": 20
+      },
+      "by_formation_code": {
+        "CD-FH": 4,
+        "CLCDFH": 2,
+        "CODL": 9,
+        "NB-FH": 1,
+        "NBFHC": 7,
+        "NBRR": 95,
+        "NFCC": 2
+      }
+    },
+    "counts_by_play": {
+      "dj_basin": 120
+    },
+    "drop_reasons": {
+      "mixed_formation": 192,
+      "shorter_than_min": 7074,
+      "gap": 173,
+      "no_eur_reference": 414,
+      "weak_start": 60,
+      "no_oil": 167,
+      "negative_oil": 4
+    },
+    "qualified_before_vintage": 4064,
+    "tail_floor_wells": 40,
+    "filters": {
+      "min_months": 108,
+      "min_first_6_months_oil_bbl": 8000.0,
+      "max_single_month_oil_bbl": 450000.0
+    },
+    "wells_csv": "backtest/data/dj_wells.csv",
+    "production_csv": "backtest/data/dj_production.csv",
+    "n_wells": 120,
+    "n_production_rows": 16169
+  },
+  "midland": {
+    "built_at": "2026-12-03T20:20:09Z",
+    "pdq_url": "https://mft.rrc.texas.gov/link/1f5ddb8d-329a-4459-b7f8-177b4f5ee60d",
+    "pdq_manual_url": "https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf",
+    "pdq_filename": "PDQ_DSV.zip",
+    "pdq_bytes": 3734056883,
+    "pdq_sha256": "08c4e2e2b5a3db94890b58714c7cf77ee21d61d3af6365a146d769996e7a2395",
+    "horizontal_permits_url": "https://mft.rrc.texas.gov/link/c725637f-6748-47b9-ad74-e0396879d88b",
+    "horizontal_permits_manual_url": "https://www.rrc.texas.gov/media/yi0p3f3j/horizontaldrillingpermits.pdf",
+    "horizontal_permits_filename": "daf318",
+    "horizontal_permits_bytes": 62712604,
+    "horizontal_permits_sha256": "e787fcbe25970428815943bbd9565d1c11c482184e9a273f9bfc059dd66a3102",
+    "counties": [
+      "MIDLAND",
+      "MARTIN",
+      "HOWARD",
+      "GLASSCOCK",
+      "UPTON",
+      "REAGAN"
+    ],
+    "county_codes": [
+      "329",
+      "317",
+      "227",
+      "173",
+      "461",
+      "383"
+    ],
+    "districts_scanned": "RRC internal 09 (District 7C), 10 (District 08), and 11 (District 8A)",
+    "allocation": "No allocation. An oil lease is kept only when OG_WELL_COMPLETION lists one API and the horizontal-permit file validates that same API to the same lease in a Spraberry or Wolfcamp field in Midland, Martin, Howard, Glasscock, Upton, or Reagan. Clear Fork field names are excluded. An API already in the Delaware cache is not repeated.",
+    "sample_rule": {
+      "min_months": 108,
+      "per_year": 20,
+      "first_year_min": 2012,
+      "first_year_max": 2017,
+      "target": 120,
+      "pool": 812,
+      "pool_by_year": {
+        "2012": 3,
+        "2013": 28,
+        "2014": 83,
+        "2015": 185,
+        "2016": 260,
+        "2017": 253
+      },
+      "sampled": 120,
+      "by_formation": {
+        "spraberry": 119,
+        "wolfcamp": 1
+      },
+      "by_county": {
+        "GLASSCOCK": 82,
+        "HOWARD": 6,
+        "MARTIN": 2,
+        "MIDLAND": 11,
+        "REAGAN": 6,
+        "UPTON": 13
+      },
+      "by_year": {
+        "2012": 3,
+        "2013": 26,
+        "2014": 31,
+        "2015": 20,
+        "2016": 20,
+        "2017": 20
+      }
+    },
+    "counts_by_play": {
+      "midland": 120
+    },
+    "drop_reasons": {
+      "shorter_than_min": 7036,
+      "no_eur_reference": 5,
+      "no_oil": 42,
+      "already_in_delaware_cache": 14,
+      "weak_start": 4,
+      "gap": 6
+    },
+    "qualified_before_vintage": 816,
+    "tail_floor_wells": 47,
+    "filters": {
+      "min_months": 108,
+      "min_first_6_months_oil_bbl": 8000.0,
+      "max_single_month_oil_bbl": 450000.0,
+      "excluded_field_names": "Clear Fork and Bone Spring. Names that cite Spraberry or Wolfcamp stay.",
+      "excluded_existing_delaware_apis": "well ids already in backtest/data/wells.csv"
+    },
+    "wells_csv": "backtest/data/midland_wells.csv",
+    "production_csv": "backtest/data/midland_production.csv",
+    "n_wells": 120,
+    "n_production_rows": 16650
   }
 }
