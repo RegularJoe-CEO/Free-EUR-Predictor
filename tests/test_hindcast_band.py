@@ -65,9 +65,11 @@ def test_displayed_band_is_monotonic_for_every_row():
         assert band.p90 + 1e-6 >= band.p50 / 5
 
 
-def test_wolfcamp_90_day_band_uses_36_month_oil():
+def test_wolfcamp_90_day_band_uses_the_eur_row():
+    # The late-life EUR tail for this row is inside the 5x cap, so the page
+    # uses that row. A wider tail falls back to 36-month oil.
     band = display_band(1000.0, "wolfcamp", 90)
-    assert band.target_label == "36-month cumulative oil"
+    assert band.target_label == "late-life EUR"
     assert band.p90 <= band.p50 <= band.p10
 
 

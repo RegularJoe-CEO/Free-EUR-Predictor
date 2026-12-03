@@ -13,10 +13,12 @@ scoreboard does not read that file.
 import hashlib
 import json
 import math
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import least_squares
 
 from backtest.hindcast import (
     HORIZON_MONTHS,
@@ -37,7 +39,12 @@ from src.eur_predictor import (
     K_GRID,
     M_GRID,
     EURPredictor,
+    _scale_q1,
 )
+
+# Months used to draw one play-level rate profile. The one-rate Duong shape
+# for windows of 60 days and longer is fit to the median of these ratios.
+PROFILE_MONTHS = (1, 2, 3, 6, 12, 24, 36)
 
 SEED = 4860
 N_FOLDS = 5
@@ -87,6 +94,12 @@ def build_cases(wells, production):
         actual["eur"] = None if reference is None else reference["eur_bbl"]
         hday = {name: horizon_day(frame, n) for name, n in HORIZON_MONTHS.items()}
         uptime, until = first_month_uptime(frame)
+        through = frame[(frame["month_index"] <= 36) & (frame["oil_bbl"] > 0)]
+        profile = {
+            "t": through["days_midpoint"].to_numpy(dtype=float),
+            "q": through["rate_bblpd"].to_numpy(dtype=float),
+            "month": through["month_index"].to_numpy(dtype=int),
+        }
         for window, n_months in WINDOW_MONTHS.items():
             producing = frame[(frame["month_index"] <= n_months) & (frame["oil_bbl"] > 0)]
             if producing.empty:
@@ -101,6 +114,7 @@ def build_cases(wells, production):
                 "hday": hday,
                 "early_uptime": uptime,
                 "early_until": until,
+                "profile": profile,
             })
     return cases
 
@@ -430,6 +444,87 @@ def _with_bone_spring_180(play, prior, cases):
     return out
 
 
+def _median_profile(profiles):
+    """Median time and median rate ratio at the profile months. Ratio is to month 1."""
+    bucket_t = {month: [] for month in PROFILE_MONTHS}
+    bucket_q = {month: [] for month in PROFILE_MONTHS}
+    for profile in profiles:
+        q = np.asarray(profile["q"], dtype=float)
+        if len(q) == 0 or q[0] <= 0:
+            continue
+        q1 = float(q[0])
+        for month, day, rate in zip(profile["month"], profile["t"], q):
+            month = int(month)
+            if month in bucket_q:
+                bucket_t[month].append(float(day))
+                bucket_q[month].append(float(rate) / q1)
+    rows = []
+    for month in PROFILE_MONTHS:
+        if len(bucket_q[month]) < 5:
+            continue
+        rows.append((float(np.median(bucket_t[month])), float(np.median(bucket_q[month]))))
+    return rows
+
+
+def _fit_duong_profile(rows):
+    """(a, m) of a modified Duong curve scaled through the first profile point."""
+    predictor = EURPredictor()
+    t1 = rows[0][0]
+    t = np.array([row[0] for row in rows], dtype=float)
+    ratio = np.array([row[1] for row in rows], dtype=float)
+
+    def residual(theta):
+        a, m = float(theta[0]), float(theta[1])
+        try:
+            q1 = _scale_q1(t1, ratio[0], a, m)
+            pred = predictor.duong_rate(t, q1, a, m)
+        except (ValueError, FloatingPointError, OverflowError):
+            return np.ones(len(t)) * 10.0
+        return np.log(np.maximum(pred, 1e-8)) - np.log(np.maximum(ratio, 1e-6))
+
+    best = None
+    for m0 in (1.10, 1.20, 1.35, 1.50, 1.70):
+        for a0 in (0.3, 1.0, 2.0, 4.0, 8.0):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                fit = least_squares(
+                    residual,
+                    np.array([a0, m0], dtype=float),
+                    bounds=([0.02, 1.01], [20.0, 2.2]),
+                    max_nfev=40,
+                )
+            if best is None or fit.cost < best[0]:
+                best = (float(fit.cost), float(fit.x[0]), float(fit.x[1]))
+    if best is None or not np.isfinite(best[1]) or not np.isfinite(best[2]):
+        return None
+    return {"a": best[1], "m": best[2]}
+
+
+def one_rate_duong_profile(cases):
+    """Play profile for one-rate windows of 60 days and longer.
+
+    One series per well, through month 36. The 30-day type curve does not use this.
+    """
+    profiles = {}
+    for case in cases:
+        profile = case.get("profile")
+        if profile is not None:
+            profiles[case["well_id"]] = profile
+    rows = _median_profile(profiles.values())
+    if len(rows) < 4:
+        return None
+    return _fit_duong_profile(rows)
+
+
+def _with_one_rate_profile(prior, cases):
+    spec = one_rate_duong_profile(cases)
+    if spec is None:
+        return prior
+    out = dict(prior)
+    out["one_duong"] = spec
+    return out
+
+
 def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
     """Map well id to the prior fit without that well.
 
@@ -454,17 +549,22 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
             prior = choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR)
             prior = _with_bone_spring_blend(play, prior)
             prior = _with_bone_spring_180(play, prior, train)
+            prior = _with_one_rate_profile(prior, train)
             for well_id in test_ids:
                 chosen[well_id] = prior
             spec = prior.get("duong_180") if isinstance(prior.get("duong_180"), dict) else None
+            one = prior.get("one_duong") if isinstance(prior.get("one_duong"), dict) else None
+            flat = {key: value for key, value in prior.items() if key != "one_duong"}
             report.append({
                 "play": play,
                 "fold": fold,
                 "n_test": len(test_ids),
-                **prior,
+                **flat,
                 "m_180": None if spec is None else spec["m"],
                 "a_180": None if spec is None else spec["a_prior"],
                 "k_180": None if spec is None else spec["k"],
+                "one_a": None if one is None else one["a"],
+                "one_m": None if one is None else one["m"],
             })
     return chosen, report
 
@@ -477,7 +577,8 @@ def full_sample_priors(cases, grids=None):
     table = {}
     for play, play_cases in by_play.items():
         prior = _with_bone_spring_blend(play, choose_prior(play_cases, grids=grids))
-        table[play] = _with_bone_spring_180(play, prior, play_cases)
+        prior = _with_bone_spring_180(play, prior, play_cases)
+        table[play] = _with_one_rate_profile(prior, play_cases)
     return table
 
 

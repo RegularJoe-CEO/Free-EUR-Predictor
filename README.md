@@ -4,7 +4,7 @@ EUR from the first 30 to 180 days of production. The web app and `run_eur.py` ca
 
 With two or more rates the decline is modified Duong. m comes from a play prior, and a is fit on the window and shrunk toward that prior. The curve switches to exponential at a 6% effective annual terminal decline and stops at 50 bbl/d or 30 years. EUR is the integral of that rate. For oil, that integral is barrels, and MBO is barrels / 1,000. Bone Spring stays on the modified hyperbolic at 60 days. At 90 days it is a fixed blend: 0.75 modified Duong (m = 1.45, a shrunk toward 8) and 0.25 modified hyperbolic. At 180 days it is modified Duong. The prior is chosen on that window alone, on the other wells of each fold. The prior shipped for the app, fit on every Bone Spring well, is m = 1.25 with a shrunk toward 4 at strength 8. One of the five scoreboard folds keeps the hyperbolic.
 
-One rate cannot identify the decline. The app then scales a type curve through that rate and says it is a prior, not a fit. On a partial first month, that month of the forecast is scaled by days on production. In the model result, `qi`, `di`, and `b` are Duong `q1`, `a`, and `m` when the fit is Duong. On the 90-day Bone Spring blend they stay the hyperbolic qi, di, and b, and `q1`, `a`, `m`, and `blend_weight` carry the Duong side. The app labels them that way.
+One rate cannot identify the decline. The app then scales a type curve through that rate and says it is a prior, not a fit. At 30 days the curve is the hyperbolic prior. At 60 days and longer it is the play's modified Duong profile: m and a come from the other wells, and only the rate level is scaled to the observed point. On a partial first month, that month of the forecast is scaled by days on production. In the model result, `qi`, `di`, and `b` are Duong `q1`, `a`, and `m` when the fit is Duong. On the 90-day Bone Spring blend they stay the hyperbolic qi, di, and b, and `q1`, `a`, `m`, and `blend_weight` carry the Duong side. The app labels them that way.
 
 The page plots actual rates, the model forecast, and the modified Arps baseline (the modified hyperbolic PHDwin and ARIES expose, without the play prior). For oil it also draws a P10/P90 band from the held-out error distribution for the play and fit window you select. P50 is the model EUR, unshifted. The band is only as wide as that scoreboard row. See [Error band](#error-band).
 
@@ -13,7 +13,7 @@ Held-out median absolute percent error on 36-month cumulative oil is in [BACKTES
 | Play | 30-day fit | 60-day fit | 90-day fit | 180-day fit |
 | --- | --- | --- | --- | --- |
 | Wolfcamp | 58.4% | 31.8% | 25.2% | 14.8% |
-| Bone Spring | 55.8% | 63.6% | 35.4% | 18.7% |
+| Bone Spring | 55.8% | 56.0% | 35.4% | 18.7% |
 | Middle Bakken | 53.2% | 34.4% | 24.6% | 20.4% |
 | Three Forks | 47.7% | 33.1% | 38.1% | 17.2% |
 

@@ -15,8 +15,9 @@ cannot pin a flat tail. Once the nominal decline flattens through a 6%
 effective annual minimum, the rate switches to exponential at that minimum
 and stops at an economic limit (default 50 bbl/d) or 30 years.
 
-One positive rate cannot identify q1, a, and m. That case scales a one-point
-prior through the observed rate. When the first calendar month has a days-on
+One positive rate cannot identify q1, a, and m. On a window of 60 days or
+longer, that case scales the play's modified Duong profile through the
+observed rate. A shorter window scales the hyperbolic one-point prior. When the first calendar month has a days-on
 count shorter than the month, the forecast rate during that month is multiplied
 by days-on / calendar days. Later months stay at full uptime. The fit itself
 still uses the producing-day rate.
@@ -204,6 +205,12 @@ class EURPredictor:
         if len(t) < 1:
             raise ValueError("need at least one positive rate")
         if len(t) < self.min_fit_points:
+            spec = _one_rate_duong(prior, early_days)
+            if spec is not None:
+                q1 = _scale_q1(float(t[0]), float(q[0]), spec["a"], spec["m"])
+                return (
+                    q1, spec["a"], spec["m"], float(early_uptime), float(early_until), 0.0
+                ), "type_curve_prior"
             b = float(prior["b_one"])
             di = dmin_per_day(float(prior["de_one"]))
             qi = float(q[0]) * (1.0 + b * di * float(t[0])) ** (1.0 / b)
@@ -401,19 +408,29 @@ class EURPredictor:
             empty["reason"] = f"Decline fit failed: {exc}"
             return empty
         if method == "type_curve_prior":
-            reason = (
-                "One positive rate cannot identify qi, di, and b. "
-                f"This is a type curve, not a fit: b={p2:.2f} and a "
-                f"{prior['de_one']:.0%} effective first-year decline, "
-                "scaled through the observed rate, then a "
-                f"{self.dmin_effective_annual:.0%} effective annual terminal decline."
-            )
+            if kind < 0.5:
+                reason = (
+                    "One positive rate cannot identify the decline. "
+                    f"This is a type curve, not a fit: modified Duong with m={p2:.2f} "
+                    f"and a={p1:.2f} from the play profile, scaled through the observed "
+                    "rate, then a "
+                    f"{self.dmin_effective_annual:.0%} effective annual terminal decline."
+                )
+                q1, a, m = p0, p1, p2
+            else:
+                reason = (
+                    "One positive rate cannot identify qi, di, and b. "
+                    f"This is a type curve, not a fit: b={p2:.2f} and a "
+                    f"{prior['de_one']:.0%} effective first-year decline, "
+                    "scaled through the observed rate, then a "
+                    f"{self.dmin_effective_annual:.0%} effective annual terminal decline."
+                )
+                q1 = a = m = None
             if until > 0.0 and uptime < 0.999:
                 reason += (
                     f" The first {until:.0f} days are scaled by {uptime:.0%} "
                     "because that month was not on production the whole time."
                 )
-            q1 = a = m = None
         elif method == "modified_duong":
             shrink_target = float(prior["a_prior"])
             window_duong = _window_duong(prior, t, early_days)
@@ -529,6 +546,21 @@ def _window_duong(prior, days, early_days):
         "a_prior": float(spec["a_prior"]),
         "k": float(spec["k"]),
     }
+
+
+def _one_rate_duong(prior, early_days):
+    """Modified Duong shape for one rate on a window of 60 days or longer.
+
+    The 30-day window keeps the hyperbolic type curve. ``early_days`` is the
+    nominal window the caller asked for. A single month has the same midpoint
+    either way, so the days array alone cannot tell the windows apart.
+    """
+    spec = prior.get("one_duong")
+    if not isinstance(spec, dict):
+        return None
+    if early_days is None or float(early_days) < 60.0:
+        return None
+    return {"a": float(spec["a"]), "m": float(spec["m"])}
 
 
 def _window_blend(prior, days, early_days):

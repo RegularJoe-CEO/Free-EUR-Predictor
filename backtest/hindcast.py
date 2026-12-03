@@ -36,6 +36,11 @@ HORIZON_MONTHS = {
     "24m": 24,
     "36m": 36,
 }
+NOMINAL_WINDOW_DAYS = {"30d": 30.0, "60d": 60.0, "90d": 90.0, "180d": 180.0}
+
+
+def _nominal_window_days(window):
+    return NOMINAL_WINDOW_DAYS[window]
 TAIL_MONTHS = 24
 MIN_TAIL_POSITIVE_MONTHS = 12
 # A fitted tail flatter than this (or still inclining) is replaced by the
@@ -265,7 +270,9 @@ def hindcast_well(frame, app_prior=None):
                         play=play,
                         early_uptime=early_uptime,
                         early_until=early_until,
-                        early_days=180.0 if window == "180d" else None,
+                        early_days=_nominal_window_days(window) if len(days) < 2 else (
+                            180.0 if window == "180d" else None
+                        ),
                     )
                 else:
                     params = FITTERS[model](days, rates)
