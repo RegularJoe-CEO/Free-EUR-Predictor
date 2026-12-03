@@ -751,7 +751,11 @@ class EURPredictor:
                     and len(days) > 1
                 ):
                     days, rate = blend_series(days, rate, flow_days, flow_rate, cell["weight"])
-                    volume = float(np.trapezoid(rate, days))
+                    # Same EUR the scoreboard gate uses: a volume blend of the two
+                    # component EURs. Each component already stopped at its own limit.
+                    # The drawn rate blend is the chart; this number is not a second
+                    # integral of that chart, and the ratio is not applied again.
+                    volume = (1.0 - float(cell["weight"])) * float(volume) + float(cell["weight"]) * float(_flow_volume)
                     eur_ratio = None
                     method = "flow_blend"
                     blend_weight = float(cell["weight"])

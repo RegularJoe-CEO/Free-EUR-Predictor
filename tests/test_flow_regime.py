@@ -13,6 +13,7 @@ from backtest.flow_regime import (
     fit_flow,
     flow_rate,
     forecast_curve,
+    prior_excluding,
     priors_for_folds,
     winning_model,
 )
@@ -63,6 +64,24 @@ def test_a_pure_half_slope_does_not_set_the_prior():
     days = 15.0 + 30.0 * np.arange(40)
     rates = 900.0 * np.power(days, -0.5)
     assert detect_break(days, rates) is None
+
+
+def test_blend_prior_excludes_the_outer_fold_and_the_training_fold():
+    breaks = {}
+    plays = {}
+    for index, t_elf in enumerate((300.0, 320.0, 340.0, 360.0, 900.0)):
+        well_id = f"w{index}"
+        days, rates = _series(t_elf=t_elf)
+        breaks[well_id] = detect_break(days, rates)
+        plays[well_id] = "wolfcamp"
+    folds = assign_folds(list(plays), n_folds=5, seed=4860)
+    held_out = [well_id for well_id, fold in folds.items() if fold == 0]
+    assert held_out
+    # A training well in some other fold. Its weight prior must not see fold 0.
+    training = [well_id for well_id, fold in folds.items() if fold != 0][0]
+    leaked = prior_excluding(breaks, plays, folds, "wolfcamp", set())
+    isolated = prior_excluding(breaks, plays, folds, "wolfcamp", {0, folds[training]})
+    assert isolated["n_breaks"] == leaked["n_breaks"] - 2
 
 
 def test_prior_leaves_the_test_well_out():
