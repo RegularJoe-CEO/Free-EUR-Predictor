@@ -51,8 +51,9 @@ PLAYS = ("wolfcamp", "bone_spring", "middle_bakken", "three_forks")
 # (seed 4860) the search picked this same cell: Duong weight 0.75, m=1.45,
 # a shrunk toward 8, k=8. It is the only window where that blend lowered
 # held-out 36-month error without raising another held-out cell by more than
-# 2 points. The 60-day window stays hyperbolic. The 180-day window is a
-# separate modified-Duong search, not this blend.
+# 2 points. The 60-day Bone Spring window is the modified Arps fit. One
+# rate on that window is unscored. The 180-day window is a separate
+# modified-Duong search.
 BONE_SPRING_90_BLEND = {
     "weight": 0.75,
     "m": 1.45,
@@ -389,11 +390,16 @@ def _pick(candidates, is_anchor=None):
 
 
 def _with_bone_spring_blend(play, prior):
-    """Attach the 90-day blend. Other plays and other windows ignore it."""
+    """Attach the 90-day blend and the 60-day Arps flag.
+
+    Other plays ignore both. The 60-day flag tells the fitter to use the
+    modified Arps curve and to leave a single rate unscored.
+    """
     if play != "bone_spring":
         return prior
     out = dict(prior)
     out["blend_90"] = dict(BONE_SPRING_90_BLEND)
+    out["arps_60"] = True
     return out
 
 

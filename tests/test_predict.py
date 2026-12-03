@@ -160,6 +160,33 @@ def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
         priors=switched,
     )
     assert still_hyperbolic["method"] == "modified_hyperbolic"
+    # The shipped Bone Spring prior uses modified Arps at 60 days. One rate
+    # is unscored. Thirty days stays the type curve. Two rates match the baseline.
+    one = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [800.0]}),
+        early_days=60,
+        play="bone_spring",
+    )
+    assert one["ok"] is False
+    thirty = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [800.0]}),
+        early_days=30,
+        play="bone_spring",
+    )
+    assert thirty["ok"] is True
+    assert thirty["method"] == "type_curve_prior"
+    two_days = np.array([15.0, 45.0])
+    two_rate = np.array([1200.0, 800.0])
+    two = predictor.predict(
+        pd.DataFrame({"days": two_days, "rate_bblpd": two_rate}),
+        early_days=60,
+        play="bone_spring",
+    )
+    baseline = fit_modified_arps(two_days, two_rate)
+    assert two["method"] == "modified_hyperbolic"
+    assert two["qi"] == pytest.approx(baseline[0])
+    assert two["di"] == pytest.approx(baseline[1])
+    assert two["b"] == pytest.approx(baseline[2])
     still_blend = predictor.predict(
         pd.DataFrame({"days": days, "rate_bblpd": rate}),
         early_days=90,

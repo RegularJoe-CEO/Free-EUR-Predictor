@@ -232,6 +232,20 @@ def _forecast_volumes(model, params, frame):
     return out
 
 
+def _app_early_days(window, app_prior):
+    """Nominal window the app fitter should see.
+
+    180 days keeps a short series on the 180-day curve. 60 days is passed
+    only for the Bone Spring modified-Arps window, so a single rate there is
+    unscored and a 30-day type curve is left alone.
+    """
+    if window == "180d":
+        return 180.0
+    if window == "60d" and isinstance(app_prior, dict) and app_prior.get("arps_60"):
+        return 60.0
+    return None
+
+
 def hindcast_well(frame, app_prior=None):
     """Fit every model at every window. Yields row dicts for one well.
 
@@ -265,7 +279,7 @@ def hindcast_well(frame, app_prior=None):
                         play=play,
                         early_uptime=early_uptime,
                         early_until=early_until,
-                        early_days=180.0 if window == "180d" else None,
+                        early_days=_app_early_days(window, app_prior),
                     )
                 else:
                     params = FITTERS[model](days, rates)

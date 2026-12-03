@@ -1,9 +1,12 @@
-"""Modified-Duong EUR, with two Bone Spring exceptions.
+"""Modified-Duong EUR, with Bone Spring exceptions by window.
 
 A 90-day Bone Spring fit blends the modified hyperbolic with a modified Duong
 curve. The Duong share, m, and the shrinkage target are a play prior chosen
 on other wells. A 180-day Bone Spring fit can be modified Duong on its own
-prior, chosen on that window alone. The 60-day window stays hyperbolic.
+prior, chosen on that window alone. A 60-day Bone Spring fit is the modified
+Arps baseline: the same hyperbolic with b in [0.01, 1.2] and the 6% terminal
+decline. One rate on that window is not a forecast. The 30-day window stays
+a type curve.
 
 Early-life rate is the Duong transient
 
@@ -203,6 +206,14 @@ class EURPredictor:
         q = np.asarray(rates, dtype=float)
         if len(t) < 1:
             raise ValueError("need at least one positive rate")
+        # Bone Spring at 60 days is the modified Arps fit, including its
+        # refusal to score a single rate. The 30-day window still uses the
+        # type curve, so this only runs when the caller asked for ~60 days.
+        if _uses_modified_arps(prior, early_days):
+            if len(t) < self.min_fit_points:
+                raise ValueError("modified Arps needs at least two rates")
+            qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
+            return (qi, di, b, 1.0, 0.0, 1.0), "modified_hyperbolic"
         if len(t) < self.min_fit_points:
             b = float(prior["b_one"])
             di = dmin_per_day(float(prior["de_one"]))
@@ -515,6 +526,20 @@ def fit_window_name(days, early_days=None):
     if span <= 120.0:
         return "90d"
     return "180d"
+
+
+def _uses_modified_arps(prior, early_days):
+    """True when this call is the Bone Spring 60-day window.
+
+    ``early_days`` of 60 is that window. 30 is the one-month type curve, and
+    a missing value is a caller that did not ask for the 60-day row.
+    """
+    if not prior.get("arps_60"):
+        return False
+    if early_days is None:
+        return False
+    asked = float(early_days)
+    return 50.0 <= asked <= 75.0
 
 
 def _window_duong(prior, days, early_days):

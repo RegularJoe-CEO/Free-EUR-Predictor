@@ -1,6 +1,6 @@
 sample,fit_window,n_wells,n_fit,fit_rate,n_prior,n_underdetermined,median_m
 texas,30d,112,112,1.0,112,112,1.2
-texas,60d,112,112,1.0,11,112,1.35
+texas,60d,112,109,0.9732142857142857,8,109,1.35
 texas,90d,112,112,1.0,6,13,1.35
 texas,180d,112,112,1.0,0,1,1.35
 bakken,30d,115,115,1.0,115,115,0.8

@@ -1,6 +1,7 @@
 {
   "bone_spring": {
     "a_prior": 4.0,
+    "arps_60": true,
     "b_one": 1.2,
     "blend_90": {
       "a_prior": 8.0,
