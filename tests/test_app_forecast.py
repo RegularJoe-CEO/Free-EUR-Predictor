@@ -466,6 +466,34 @@ def test_chart_note_states_the_sample_well_gap():
     assert "fix" not in note.lower()
 
 
+def test_fit_line_stops_when_the_forecast_ends_before_the_window():
+    import matplotlib.pyplot as plt
+
+    from ui.forecast import MONTH_DAYS, chart_note, endpoint_rates, make_figure
+
+    case = _sample_case()
+    case.band = None
+    case.is_oil = False
+    case.unit = "MMscf"
+    keep = case.forecast_days <= 40
+    case.forecast_days = case.forecast_days[keep]
+    case.forecast_rate = case.forecast_rate[keep]
+    last_rate = f"{float(case.forecast_rate[-1]):,.0f}"
+    model, actual = endpoint_rates(case)
+    assert model is None
+    assert actual == pytest.approx(1172, abs=1)
+    note = chart_note(case, "36 months", True)
+    assert "stops on day 40" in note
+    assert "no model rate on that day" in note
+    assert "end of the window is" not in note
+    assert last_rate not in note
+    fig = make_figure(case, log_scale=True, span="36 months")
+    fit = next(line for line in fig.axes[0].lines if line.get_label() == "Model fit")
+    assert float(max(fit.get_xdata())) == pytest.approx(40 / MONTH_DAYS, abs=0.02)
+    assert float(max(fit.get_xdata())) < case.fit_window / MONTH_DAYS - 1
+    plt.close(fig)
+
+
 def test_displayed_p50_is_not_the_raw_model_eur():
     case = _sample_case()
     assert format_volume(case.eur_thousands) != format_volume(case.band.p50)

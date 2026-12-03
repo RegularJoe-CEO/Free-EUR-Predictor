@@ -851,17 +851,32 @@ def _integral(days: np.ndarray, rate: np.ndarray) -> float:
     return float(np.sum(np.diff(days) * (rate[:-1] + rate[1:]) / 2.0))
 
 
+def _forecast_rate_on(case: ForecastCase, day: float) -> float | None:
+    """Rate on ``day`` only when that day sits inside the returned forecast.
+
+    ``numpy.interp`` repeats the end value outside the series. A gas forecast
+    can stop at the economic limit before the fit window, and that repeated
+    rate is not a model rate on the missing day.
+    """
+    if len(case.forecast_days) < 2:
+        return None
+    days = np.asarray(case.forecast_days, dtype=float)
+    if float(day) < float(days[0]) - 1e-6 or float(day) > float(days[-1]) + 1e-6:
+        return None
+    value = float(np.interp(float(day), days, case.forecast_rate))
+    if not np.isfinite(value):
+        return None
+    return value
+
+
 def endpoint_rates(case: ForecastCase) -> tuple[float | None, float | None]:
     """Model rate at the end of the fit, and the last measured rate in the window.
 
     The model number is the curve ``predict`` returned, read at the fit window.
-    The scoreboard ramp is still 1 there, so P50 starts on this rate.
+    It is omitted when the forecast stops before that day. The scoreboard ramp
+    is still 1 on a day the forecast does reach, so P50 starts on this rate.
     """
-    model = None
-    if len(case.forecast_days) >= 2:
-        model = float(np.interp(float(case.fit_window), case.forecast_days, case.forecast_rate))
-        if not np.isfinite(model):
-            model = None
+    model = _forecast_rate_on(case, float(case.fit_window))
     actual = None
     if len(case.history_days):
         days = np.asarray(case.history_days, dtype=float)
@@ -882,6 +897,7 @@ def chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
     """Say what the chart draws, including the fit rate against the last actual."""
     unit = _rate_unit(case)
     model, actual = endpoint_rates(case)
+    covers = model is not None
     if case.is_oil:
         cumulative = (
             "The lower panel is cumulative oil (MBO). "
@@ -892,7 +908,17 @@ def chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
             f"The lower panel is cumulative gas ({case.unit}). "
             "The forecast there starts from gas already produced."
         )
-    if case.band is None:
+    if not covers:
+        last = float(case.forecast_days[-1]) if len(case.forecast_days) else None
+        if last is None:
+            lead = "Points are the measured rates. This fit has no forecast rate to draw."
+        else:
+            lead = (
+                "Points are the measured rates. "
+                f"The model fit stops on day {last:.0f}, before the end of the fit window, "
+                "so there is no model rate on that day."
+            )
+    elif case.band is None:
         lead = (
             "Points are the measured rates. The line through the fit window is the model fit. "
             "The forecast and the dashed modified Arps line start at the end of that window."
@@ -1025,10 +1051,13 @@ def _plot_fit(ax, case: ForecastCase, x_max: float, *, log_scale: bool) -> list:
     rate = np.asarray(case.forecast_rate, dtype=float)
     shown = days <= end + 1e-6
     days, rate = days[shown], rate[shown]
-    if len(days) == 0 or float(days[-1]) < end - 0.51:
-        q_end = float(np.interp(end, case.forecast_days, case.forecast_rate))
+    # Add the window endpoint only when the returned series covers that day.
+    # A forecast that already ended keeps its last day. Extending it would
+    # draw a flat segment at the final rate across days the model did not return.
+    covered = _forecast_rate_on(case, end)
+    if covered is not None and (len(days) == 0 or float(days[-1]) < end - 1e-6):
         days = np.concatenate([days, [end]])
-        rate = np.concatenate([rate, [q_end]])
+        rate = np.concatenate([rate, [covered]])
     keep = (days <= x_max + 1e-6) & np.isfinite(rate)
     if log_scale:
         keep = keep & (rate > 0)
