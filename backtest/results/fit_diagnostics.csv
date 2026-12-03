@@ -1,6 +1,6 @@
 sample,fit_window,n_wells,n_fit,fit_rate,n_prior,n_underdetermined,median_m
 texas,30d,240,240,1.0,240,240,1.2
-texas,60d,240,240,1.0,17,240,1.35
+texas,60d,240,240,1.0,17,240,1.275
 texas,90d,240,240,1.0,8,21,1.2925918955065372
 texas,180d,240,240,1.0,0,1,1.35
 eagle_ford,30d,120,120,1.0,120,120,1.0

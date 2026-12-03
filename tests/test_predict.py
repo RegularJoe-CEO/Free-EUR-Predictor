@@ -147,11 +147,22 @@ def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
     pure_h = predictor.rate(np.array([30.0, 400.0]), result["qi"], result["di"], result["b"])
     pure_d = predictor.forecast_rate(np.array([30.0, 400.0]), result["q1"], result["a"], result["m"])
     np.testing.assert_allclose(blended, 0.25 * pure_h + 0.75 * pure_d)
-    # 60 days stays on the hyperbolic. 180 days uses that window's Duong prior.
+    # Without the 60- and 180-day blend weights, those windows stay single curves.
+    plain_bone = {
+        "multi": "legacy",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "hyperbolic_60": True,
+        "blend_90": {"weight": 0.75, "m": 1.45, "a_prior": 8.0, "k": 8.0},
+        "duong_180": {"m": 1.25, "a_prior": 4.0, "k": 8.0},
+    }
     short = predictor.predict(
         pd.DataFrame({"days": days[:2], "rate_bblpd": rate[:2]}),
         early_days=60,
-        play="bone_spring",
+        priors=plain_bone,
     )
     assert short["method"] == "modified_hyperbolic"
     assert short["blend_weight"] is None
@@ -160,7 +171,7 @@ def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
     long = predictor.predict(
         pd.DataFrame({"days": long_days, "rate_bblpd": long_rate}),
         early_days=180,
-        play="bone_spring",
+        priors=plain_bone,
     )
     assert long["method"] == "modified_duong"
     assert long["blend_weight"] is None
@@ -197,6 +208,79 @@ def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
     )
     assert still_blend["method"] == "blended"
     assert still_blend["m"] == pytest.approx(1.45)
+
+
+def test_bone_spring_60_and_180_blends_use_only_their_windows():
+    predictor = EURPredictor()
+    days = np.array([15.0, 45.0])
+    rate = np.array([80.0, 400.0])
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 2.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "hyperbolic_60": True,
+        "blend_60": {"weight": 0.4},
+        "one_anchor": {"q_med": 120.0, "s": 1.2, "w": 0.5},
+        "tail_scales": {"60d": 1.1, "90d": 1.0, "180d": 1.0},
+        "duong_180": {"m": 1.15, "a_prior": 1.0, "k": 8.0},
+        "blend_180": {"weight": 0.25},
+    }
+    blended = predictor.predict(pd.DataFrame({"days": days, "rate_bblpd": rate}), early_days=60, priors=prior)
+    assert blended["method"] == "anchor_blend"
+    assert blended["blend_weight"] == pytest.approx(0.4)
+    hyperbolic = predictor.fit_modified_hyperbolic(days, rate)
+    assert blended["qi"] == pytest.approx(hyperbolic[0])
+    assert blended["b"] == pytest.approx(hyperbolic[2])
+    # Duong would have stored m on b. The 60-day window ignores multi=duong.
+    assert blended["b"] <= predictor.b_max + 1e-9
+    bare = dict(prior)
+    bare["blend_60"] = {"weight": 0.0}
+    pure = predictor.predict(pd.DataFrame({"days": days, "rate_bblpd": rate}), early_days=60, priors=bare)
+    anchor = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [80.0]}),
+        early_days=30,
+        priors=prior,
+    )
+    grid = np.array([20.0, 45.0, 46.0, 200.0])
+    mixed = predictor.curve(
+        grid,
+        pure["qi"], pure["di"], pure["b"],
+        kind=3,
+        duong_q1=anchor["qi"], duong_a=anchor["di"], duong_m=anchor["b"],
+        blend_weight=0.4,
+        tail_scale=pure["tail_scale"],
+        tail_after=45.0,
+    )
+    got = predictor.curve(*([grid] + list(predictor.forecast_parameters(days, rate, prior, early_days=60)[0])))
+    np.testing.assert_allclose(got, mixed, rtol=1e-6, atol=1e-6)
+    # The tail scale lifts only the hyperbolic piece, so the blend moves less than the pure curve.
+    assert got[3] < float(predictor.curve(np.array([200.0]), pure["qi"], pure["di"], pure["b"], kind=1, tail_scale=1.1, tail_after=45.0)[0])
+    # 90 days ignores both new weights.
+    ninety = np.array([15.0, 45.0, 75.0])
+    ninety_rate = predictor.arps_hyperbolic(ninety, 500.0, 0.005, 0.8)
+    ninety_prior = dict(prior)
+    ninety_prior["blend_90"] = {"weight": 0.75, "m": 1.45, "a_prior": 8.0, "k": 8.0}
+    at_ninety = predictor.predict(
+        pd.DataFrame({"days": ninety, "rate_bblpd": ninety_rate}),
+        early_days=90,
+        priors=ninety_prior,
+    )
+    assert at_ninety["method"] == "blended"
+    assert at_ninety["blend_weight"] == pytest.approx(0.75)
+    long_days = np.array([15.0, 45.0, 75.0, 105.0, 135.0, 165.0])
+    long_rate = np.array([800.0, 600.0, 450.0, 360.0, 300.0, 250.0])
+    at_180 = predictor.predict(
+        pd.DataFrame({"days": long_days, "rate_bblpd": long_rate}),
+        early_days=180,
+        priors=prior,
+    )
+    assert at_180["method"] == "duong_blend"
+    assert at_180["blend_weight"] == pytest.approx(0.25)
+    assert at_180["qi"] == pytest.approx(at_180["q1"])
+    assert at_180["m"] == pytest.approx(1.15)
 
 
 def test_short_window_uses_the_prior_m_and_stays_finite():

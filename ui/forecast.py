@@ -109,7 +109,9 @@ class ForecastCase:
     coverage: FitCoverage | None
     arps: ArpsResult
     export_csv: str
+
     history_dates: np.ndarray | None = None
+    blend_weight: float | None = None
 
 
 def compute_case(
@@ -119,6 +121,7 @@ def compute_case(
     play: str,
     rate_col: str,
     economic_limit: float,
+    priors=None,
 ) -> ForecastCase:
     frame = parsed.frame
     is_oil = rate_col == "rate_bblpd"
@@ -131,7 +134,7 @@ def compute_case(
     try:
         result = EURPredictor(economic_limit=economic_limit).predict(
             frame, early_days=float(fit_window), rate_col=rate_col, play=play,
-            use_eur_ratio=is_oil,
+            priors=priors, use_eur_ratio=is_oil,
         )
     except Exception as exc:
         result = {"ok": False, "reason": str(exc), "method": "not_enough_data", "n_points": 0}
@@ -198,7 +201,7 @@ def compute_case(
         and forecast_rate[-1] > economic_limit * 1.001
     )
     # qi/di/b are q1/a/m on a Duong fit. The b cap is a hyperbolic limit.
-    b_at_cap = method != "modified_duong" and b >= EURPredictor.b_max - 1e-3
+    b_at_cap = method not in ("modified_duong", "duong_blend") and b >= EURPredictor.b_max - 1e-3
     if method == "modified_hyperbolic" and arps.ok and arps.qi is not None:
         arps.matches_model = bool(
             np.allclose([qi, di, b], [arps.qi, arps.di, arps.b], rtol=1e-4, atol=1e-5)
@@ -242,6 +245,7 @@ def compute_case(
         coverage=fit_coverage(int(fit_window), play),
         arps=arps,
         export_csv="",
+        blend_weight=_optional_float(result.get("blend_weight")),
     )
     case.history_dates = _history_dates(frame, rate_col)
     case.export_csv = forecast_csv(case)
@@ -627,6 +631,30 @@ def _rate_unit(case: ForecastCase) -> str:
 def parameter_text(case: ForecastCase) -> str:
     if not case.ok or case.qi is None or case.b is None or case.di is None:
         return ""
+    if case.method == "anchor_blend":
+        share = ""
+        if case.blend_weight is not None:
+            share = f" Anchor share {case.blend_weight:.0%}."
+        if case.b_at_cap:
+            b_text = f"b {case.b:.3f} (at the {EURPredictor.b_max:.1f} cap)"
+        else:
+            b_text = f"b {case.b:.3f}"
+        return (
+            f"60-day blend. qi {case.qi:,.1f} {_rate_unit(case)}, "
+            f"Di {case.di:.5f} /day, {b_text}.{share} "
+            f"The rest is the 30-day anchored type curve on the first rate. "
+            f"{case.n_points} rates in the fit window.{_year_life(case)}"
+        )
+    if case.method == "duong_blend" and case.q1 is not None and case.a is not None and case.m is not None:
+        share = ""
+        if case.blend_weight is not None:
+            share = f" Unconstrained share {case.blend_weight:.0%}."
+        return (
+            f"q1 {case.q1:,.1f} {_rate_unit(case)}, a {case.a:.3f}, "
+            f"m {case.m:.2f} from the play prior.{share} "
+            f"The rest is an unconstrained Duong fit on this window. "
+            f"{case.n_points} rates in the fit window.{_year_life(case)}"
+        )
     if case.method == "blended" and case.q1 is not None and case.a is not None and case.m is not None:
         return (
             f"90-day blend. qi {case.qi:,.1f} {_rate_unit(case)}, "
@@ -1143,6 +1171,16 @@ def method_note(case: ForecastCase) -> str:
             "Bone Spring 90-day blend of modified Duong and modified hyperbolic, "
             f"then the same terminal decline, stop at {limit}."
         )
+    if case.method == "anchor_blend":
+        return (
+            "60-day Bone Spring blend of the modified hyperbolic and the 30-day "
+            f"anchored type curve. The anchor share is chosen on other wells, stop at {limit}."
+        )
+    if case.method == "duong_blend":
+        return (
+            "180-day Bone Spring blend of modified Duong and an unconstrained Duong "
+            f"fit on this window, stop at {limit}."
+        )
     if case.method == "type_curve_prior":
         return "One rate only, so this is a type-curve prior scaled through that rate, not a fitted decline."
     return f"Modified hyperbolic, exponential at a 6% effective annual decline, stop at {limit}."
@@ -1186,6 +1224,7 @@ def make_pdf(
         color=MUTED,
         fontname="DejaVu Sans",
     )
+
     buffer = io.BytesIO()
     fig.savefig(buffer, format="pdf")
     plt.close(fig)

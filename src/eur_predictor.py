@@ -1,9 +1,13 @@
-"""Modified-Duong EUR, with two Bone Spring exceptions.
+"""Modified-Duong EUR, with Bone Spring window exceptions.
 
 A 90-day Bone Spring fit blends the modified hyperbolic with a modified Duong
 curve. The Duong share, m, and the shrinkage target are a play prior chosen
-on other wells. A 180-day Bone Spring fit can be modified Duong on its own
-prior, chosen on that window alone. The 60-day window stays hyperbolic.
+on other wells. A 60-day Bone Spring fit stays on the modified hyperbolic
+even when the play prior is Duong, then blends that fit with the 30-day
+anchored type curve. The anchor share is chosen on other wells. A 180-day
+Bone Spring fit can be modified Duong on its own prior, then blended with an
+unconstrained Duong fit on the same window. That share is also chosen on
+other wells.
 
 Early-life rate is the Duong transient
 
@@ -280,10 +284,17 @@ class EURPredictor:
         """Return a packed parameter row and the method name.
 
         ``kind`` 0 is modified Duong, so ``(p0, p1, p2)`` is ``(q1, a, m)``.
-        ``kind`` 1 is modified hyperbolic ``(qi, di, b)``. ``kind`` 2 is a
-        blend: the first three numbers are the hyperbolic qi, di, and b, and
-        the row continues ``(q1, a, m, weight)`` with ``weight`` the Duong
-        share. The first-month uptime scale is applied only to the one-point curve.
+        ``kind`` 1 is modified hyperbolic ``(qi, di, b)``. ``kind`` 2 is the
+        90-day blend: the first three numbers are the hyperbolic qi, di, and b,
+        and the row continues ``(q1, a, m, weight)`` with ``weight`` the Duong
+        share. ``kind`` 3 is the 60-day Bone Spring blend: ``(p0, p1, p2)`` is
+        the hyperbolic fit, the next three numbers are the anchor qi, di, and
+        b, and ``weight`` is the anchor share. The tail scale applies only to
+        the hyperbolic piece. ``kind`` 4 is the 180-day Bone Spring blend:
+        ``(p0, p1, p2)`` is modified Duong, the next three numbers are an
+        unconstrained Duong, and ``weight`` is that unconstrained share. The
+        tail scale applies only to the modified piece. The first-month uptime
+        scale is applied to a one-point curve and to the 60-day anchor piece.
         Every row ends with ``tail_scale`` and ``tail_after``. ``tail_scale`` is 1
         on a one-point prior. On a multi-point fit it is the play-window scale,
         and ``tail_after`` is the last fitted day.
@@ -293,22 +304,43 @@ class EURPredictor:
         if len(t) < 1:
             raise ValueError("need at least one positive rate")
         if len(t) < self.min_fit_points:
-            spec = _one_rate_duong(prior, early_days)
-            if spec is not None:
-                q1 = _scale_q1(float(t[0]), float(q[0]), spec["a"], spec["m"])
-                return _pack(
-                    q1, spec["a"], spec["m"], float(early_uptime), float(early_until), 0.0
-                ), "type_curve_prior"
-            b = float(prior["b_one"])
-            di = dmin_per_day(float(prior["de_one"]))
-            qi = float(q[0]) * (1.0 + b * di * float(t[0])) ** (1.0 / b)
-            # 60 days and longer has already taken the Duong branch above.
-            # A shorter one-rate window is the 30-day type curve. Move the
-            # rate toward the play median before anchoring the hyperbola.
-            if early_days is not None and float(early_days) < 60.0:
-                qi *= anchor_scale(float(q[0]), prior.get("one_anchor"))
-            return _pack(qi, di, b, early_uptime, early_until, 1.0), "type_curve_prior"
+            return _one_point_parameters(
+                t, q, prior, early_uptime, early_until, early_days
+            )
         scale, after = _tail_for(prior, t, early_days)
+        window = fit_window_name(t, early_days)
+        if window == "60d" and prior.get("hyperbolic_60"):
+            qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
+            anchor_share = _prior_weight(prior, "blend_60")
+            if anchor_share is None or anchor_share <= 0.0:
+                return _pack(
+                    qi, di, b, 1.0, 0.0, 1.0, tail_scale=scale, tail_after=after
+                ), "modified_hyperbolic"
+            a_qi, a_di, a_b = _anchor_hyperbolic(float(t[0]), float(q[0]), prior)
+            return _pack(
+                qi, di, b, early_uptime, early_until, 3.0,
+                a_qi, a_di, a_b, anchor_share, scale, after,
+            ), "anchor_blend"
+        if window == "180d":
+            free_share = _prior_weight(prior, "blend_180")
+            duong_spec = _window_duong(prior, t, early_days)
+            play_duong = prior.get("multi") != "legacy"
+            if free_share is not None and free_share > 0.0 and (duong_spec is not None or play_duong) and len(t) >= 3:
+                if duong_spec is not None:
+                    q1, a = _fit_a(t, q, duong_spec["m"], duong_spec["a_prior"], duong_spec["k"])
+                    m = float(duong_spec["m"])
+                else:
+                    q1, a = _fit_a(t, q, prior["m"], prior["a_prior"], prior["k"])
+                    m = float(prior["m"])
+                try:
+                    free = _fit_free_duong(t, q)
+                except (ValueError, RuntimeError, FloatingPointError):
+                    free = None
+                if free is not None:
+                    return _pack(
+                        q1, a, m, 1.0, 0.0, 4.0,
+                        free[0], free[1], free[2], free_share, scale, after,
+                    ), "duong_blend"
         blend = _window_blend(prior, t, early_days)
         if blend is not None:
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
@@ -347,7 +379,24 @@ class EURPredictor:
     ):
         """Forecast rate for one packed parameter row."""
         time = np.asarray(t, dtype=float)
-        if float(kind) >= 1.5:
+        code = float(kind)
+        if code >= 3.5:
+            modified = np.asarray(self.forecast_rate(time, p0, p1, p2), dtype=float)
+            modified = _apply_tail(time, modified, tail_scale, tail_after)
+            free = np.asarray(self.duong_rate(time, duong_q1, duong_a, duong_m), dtype=float)
+            weight = float(blend_weight)
+            return (1.0 - weight) * modified + weight * free
+        if code >= 2.5:
+            fitted = np.asarray(self.rate(time, p0, p1, p2), dtype=float)
+            fitted = _apply_tail(time, fitted, tail_scale, tail_after)
+            anchor = np.asarray(self.rate(time, duong_q1, duong_a, duong_m), dtype=float)
+            until = float(early_until)
+            uptime = float(early_uptime)
+            if until > 0.0 and uptime < 0.999:
+                anchor = np.where(time <= until, anchor * uptime, anchor)
+            weight = float(blend_weight)
+            return (1.0 - weight) * fitted + weight * anchor
+        if code >= 1.5:
             weight = float(blend_weight)
             hyperbolic = np.asarray(self.rate(time, p0, p1, p2), dtype=float)
             duong = np.asarray(
@@ -570,6 +619,29 @@ class EURPredictor:
                 "decline and economic limit as the hyperbolic."
             )
             q1, a, m = duong_q1, duong_a, duong_m
+        elif method == "anchor_blend":
+            if len(t) < self.min_fit_points:
+                reason = (
+                    "One positive rate. This blends the 30-day anchored type curve "
+                    f"with the 60-day play profile. The anchor share is {float(blend_weight):.0%}. "
+                    "qi, di, and b are the anchored hyperbola."
+                )
+            else:
+                reason = (
+                    "Blend of the modified hyperbolic fit and the 30-day anchored type curve. "
+                    f"The anchor share is {float(blend_weight):.0%}. "
+                    "The anchor uses the first rate, moved toward the median first-month rate "
+                    "of the other wells. qi, di, and b are the hyperbolic fit."
+                )
+            q1 = a = m = None
+        elif method == "duong_blend":
+            reason = (
+                "Blend of the play's modified Duong and an unconstrained Duong fit on this "
+                f"window. The unconstrained share is {float(blend_weight):.0%}. "
+                "qi, di, and b, and q1, a, and m, are the modified Duong parameters. "
+                "The unconstrained fit uses the scoreboard Duong bounds and has no terminal decline."
+            )
+            q1, a, m = p0, p1, p2
         else:
             reason = (
                 "Modified hyperbolic fit. b is limited to "
@@ -579,8 +651,13 @@ class EURPredictor:
             )
             q1 = a = m = None
         if abs(float(tail_scale) - 1.0) > 1e-6:
+            piece = "the rate"
+            if method == "anchor_blend":
+                piece = "the hyperbolic piece"
+            elif method == "duong_blend":
+                piece = "the modified Duong piece"
             reason += (
-                f" After day {float(tail_after):.0f} the rate is multiplied by "
+                f" After day {float(tail_after):.0f} {piece} is multiplied by "
                 f"{float(tail_scale):.3f}, a scale fit on other wells of this play and window."
             )
         eur_ratio = None
@@ -671,6 +748,82 @@ def _shipped_priors():
     except (OSError, json.JSONDecodeError):
         return {}
     return loaded if isinstance(loaded, dict) else {}
+
+
+def _prior_weight(prior, key):
+    """Blend share stored on ``prior[key]['weight']``, or None when unset."""
+    spec = prior.get(key)
+    if not isinstance(spec, dict) or "weight" not in spec:
+        return None
+    try:
+        weight = float(spec["weight"])
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(weight):
+        return None
+    return float(min(max(weight, 0.0), 1.0))
+
+
+def _anchor_hyperbolic(day, rate, prior):
+    """30-day type curve through one rate, including the play anchor when present."""
+    b = float(prior["b_one"])
+    di = dmin_per_day(float(prior["de_one"]))
+    qi = float(rate) * (1.0 + b * di * float(day)) ** (1.0 / b)
+    qi *= anchor_scale(float(rate), prior.get("one_anchor"))
+    return qi, di, b
+
+
+def _one_point_parameters(t, q, prior, early_uptime, early_until, early_days):
+    """Type curve for one rate, optionally blended with the 30-day anchor at 60 days."""
+    spec = _one_rate_duong(prior, early_days)
+    if spec is not None:
+        q1 = _scale_q1(float(t[0]), float(q[0]), spec["a"], spec["m"])
+        packed = _pack(q1, spec["a"], spec["m"], float(early_uptime), float(early_until), 0.0)
+        family = "duong"
+    else:
+        b = float(prior["b_one"])
+        di = dmin_per_day(float(prior["de_one"]))
+        qi = float(q[0]) * (1.0 + b * di * float(t[0])) ** (1.0 / b)
+        if early_days is not None and float(early_days) < 60.0:
+            qi *= anchor_scale(float(q[0]), prior.get("one_anchor"))
+        packed = _pack(qi, di, b, early_uptime, early_until, 1.0)
+        family = "hyperbolic"
+    anchor_share = None
+    if fit_window_name(t, early_days) == "60d":
+        anchor_share = _prior_weight(prior, "blend_60")
+    if anchor_share is None or anchor_share <= 0.0:
+        return packed, "type_curve_prior"
+    a_qi, a_di, a_b = _anchor_hyperbolic(float(t[0]), float(q[0]), prior)
+    if family == "duong":
+        q1, a, m = packed[0], packed[1], packed[2]
+        return _pack(
+            a_qi, a_di, a_b, early_uptime, early_until, 2.0,
+            q1, a, m, 1.0 - anchor_share,
+        ), "anchor_blend"
+    return _pack(
+        packed[0], packed[1], packed[2], early_uptime, early_until, 3.0,
+        a_qi, a_di, a_b, anchor_share,
+    ), "anchor_blend"
+
+
+def _fit_free_duong(t, q):
+    """Unconstrained Duong. Same bounds as the scoreboard baseline."""
+    t = np.asarray(t, dtype=float)
+    q = np.asarray(q, dtype=float)
+    q1_0 = float(max(float(q[0]), 1.0))
+    bounds = ([1e-3, 1e-4, 1.001], [max(q1_0 * 50.0, 1.0e5), 10.0, 1.70])
+
+    def fn(time, q1, a, m):
+        return q1 * np.power(np.maximum(time, 1e-6), -m) * np.exp(
+            (a / (1.0 - m)) * (np.power(np.maximum(time, 1e-6), 1.0 - m) - 1.0)
+        )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", OptimizeWarning)
+        popt, _ = curve_fit(fn, t, q, p0=[q1_0, 0.5, 1.15], bounds=bounds, maxfev=12000)
+    if not np.all(np.isfinite(popt)):
+        raise ValueError("free Duong fit is not finite")
+    return float(popt[0]), float(popt[1]), float(popt[2])
 
 
 def _pack(
