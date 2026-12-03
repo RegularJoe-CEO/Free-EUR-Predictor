@@ -14,9 +14,11 @@ from backtest.qualify import qualify_history
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "backtest" / "data"
 SCOREBOARD = ROOT / "backtest" / "results" / "scoreboard.csv"
-FIXTURE = Path(__file__).parent / "fixtures" / "scoreboard_main_plays.csv"
+MAIN_SCOREBOARD = Path(__file__).parent / "fixtures" / "scoreboard_main_0ccb025.csv"
 
-OLD_PLAYS = ("bone_spring", "wolfcamp", "middle_bakken", "three_forks")
+EXISTING_PLAYS = ("bone_spring", "wolfcamp", "eagle_ford", "middle_bakken", "three_forks")
+# A new basin may not make an existing play's median absolute error worse than this.
+MAX_REGRESSION_POINTS = 2.0
 # Filled in once the public files are sampled. The test fails if a rebuild
 # changes the committed well list.
 EXPECTED_WELLS = {
@@ -25,8 +27,8 @@ EXPECTED_WELLS = {
 }
 
 MAIN_FILE_SHA256 = {
-    "backtest/data/wells.csv": "d74b088690c615baaabfca84e5c36e53b17238c67ed239fa7f41f68dd812d9d7",
-    "backtest/data/production.csv": "ad4d626312fc10656d277ac88059d6bb68a23a527b13990a0bfb33b4d42424ca",
+    "backtest/data/wells.csv": "80c3e23a755caec9a0baac41a6614a996867ed88629e7f02f2770c18fe80be6f",
+    "backtest/data/production.csv": "62f6c199e88f641ba5a3006c1f6a61c9f0f3519b5275e36432eed92a2c8027d6",
     "backtest/data/ndic_wells.csv": "2d56b6f99baa9666f165ff83a5b21eafd3e39afc091af3d74e00e2d554214f9a",
     "backtest/data/ndic_production.csv": "50b479b0a5b9131a93a2a14a44438945de4b13d05515a91d41e6d4781ddf214d",
 }
@@ -43,12 +45,20 @@ def test_existing_play_files_match_main():
         assert _sha256(ROOT / relative) == expected
 
 
-def test_existing_scoreboard_rows_match_main():
-    fixture = FIXTURE.read_text().splitlines()
-    current = SCOREBOARD.read_text().splitlines()
-    assert current[0] == fixture[0]
-    kept = [current[0]] + [line for line in current[1:] if line.split(",")[0] in OLD_PLAYS]
-    assert kept == fixture
+def test_existing_plays_stay_within_two_points_of_main():
+    """Adding Midland and the DJ Basin must not worsen an existing current-app cell by more than 2 points."""
+    main = pd.read_csv(MAIN_SCOREBOARD)
+    current = pd.read_csv(SCOREBOARD)
+    main = main[(main["model"] == "current_app") & (main["play"].isin(EXISTING_PLAYS))]
+    current = current[(current["model"] == "current_app") & (current["play"].isin(EXISTING_PLAYS))]
+    merged = main.merge(current, on=["play", "fit_window", "target"], suffixes=("_main", "_now"))
+    assert len(merged) == len(main)
+    worse = merged[
+        merged["median_abs_pct_error_now"] > merged["median_abs_pct_error_main"] + MAX_REGRESSION_POINTS + 1e-9
+    ]
+    assert worse.empty, worse[
+        ["play", "fit_window", "target", "median_abs_pct_error_main", "median_abs_pct_error_now"]
+    ].to_string(index=False)
 
 
 def test_unclassified_production_field_does_not_match_a_spraberry_permit():

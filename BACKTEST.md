@@ -12,7 +12,7 @@ Rebuild the cache from the public RRC and NDIC files with:
 python -m backtest.fetch_public
 ```
 
-The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_RAW` (default `/tmp/rrc`), and the NDIC monthly workbooks into `$BACKTEST_RAW/ndic`. Those archives are not committed. The scoreboard command reads only `backtest/data/`. `python -m backtest.fetch_public --only ndic` rebuilds the Bakken files and leaves the Texas CSVs in place.
+The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_RAW` (default `/tmp/rrc`), and the NDIC monthly workbooks into `$BACKTEST_RAW/ndic`. Those archives are not committed. The scoreboard command reads only `backtest/data/`. `python -m backtest.fetch_public --only ndic` rebuilds the Bakken files and leaves the Texas CSVs in place. `python -m backtest.fetch_public --only midland` rebuilds the Midland files from that same PDQ dump. `python -m backtest.fetch_public --only dj` rebuilds the DJ Basin files from the ECMC downloads in `$BACKTEST_RAW/ecmc`.
 
 ## Sample
 
@@ -30,6 +30,13 @@ Middle Bakken 68, Three Forks 47 horizontal wells from NDIC file numbers. The Ba
 | --- | --- |
 | Middle Bakken | 68 |
 | Three Forks | 47 |
+
+Midland is 120 Spraberry and Wolfcamp single-well leases in six Midland Basin counties. DJ Basin is 120 horizontal Niobrara and Codell wells from the free Colorado ECMC downloads. Both keep at least 108 continuous months from first oil in 2012-2017. The file hashes are `midland` and `dj` in `backtest/data/source.json`.
+
+| Play | Wells |
+| --- | --- |
+| Midland | 120 |
+| DJ Basin | 120 |
 
 ## Where the data comes from
 
@@ -66,7 +73,7 @@ Months are counted from the first month with oil greater than zero. Nominal day 
 | 90 days | 3 | three calendar months |
 | 180 days | 6 | six calendar months |
 
-Each producing month is placed at its calendar midpoint, in days since the start of the first producing month. Shut-in months (oil = 0) stay on that calendar so later midpoints keep the gap, and they are left out of the rate fit. Actual cumulative oil is the sum of reported monthly oil, including zeros. When a month reports days on production between 1 and the calendar length, the rate is monthly oil divided by that count. A missing count, a zero, or a longer count uses the calendar length. NDIC supplies that count. RRC does not, so RRC rates use the calendar length.
+Each producing month is placed at its calendar midpoint, in days since the start of the first producing month. Shut-in months (oil = 0) stay on that calendar so later midpoints keep the gap, and they are left out of the rate fit. Actual cumulative oil is the sum of reported monthly oil, including zeros. When a month reports days on production between 1 and the calendar length, the rate is monthly oil divided by that count. A missing count, a zero, or a longer count uses the calendar length. NDIC and the Colorado ECMC production reports supply that count. RRC does not, so RRC and Midland rates use the calendar length.
 
 Targets are actual cumulative oil at 12, 24, and 36 months, and a late-life EUR reference. The reference is cumulative oil through the last reported month plus the remaining oil from an exponential decline fit to the last 24 months (at least 12 of them producing). The exponential stops at 50 bbl/d or 40 years. If the fitted tail is flatter than a 6% effective annual decline, or is still rising, the tail is replaced by that 6% floor. Across 360 Texas wells the median share of the late-life EUR reference already produced is 100.0% (P10 99.2%, P90 100.0%). 88.6% of the wells are already at or below 50 bbl/d, so for those wells the reference is the measured cumulative and the tail adds nothing. The 6% tail floor was applied on 36.1% of wells. This reference is not measured ultimate recovery. On a shale well that is still in transient flow, the floor cuts the tail and the exponential ignores a hyperbolic b, so the reference can sit below a real EUR.
 
@@ -84,7 +91,7 @@ Percent error is `(forecast - actual) / actual * 100`. Positive means the foreca
 
 ## Late-life EUR
 
-The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the all-play median by n/(n+k), where n is the number of training wells in the play. k is chosen on the inner folds of that training set (seed 4860), by the lowest EUR median absolute error. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
+The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland and the DJ Basin each use only their own wells. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
 
 | Play | Fold | k | Ratio | Test wells |
 | --- | --- | --- | --- | --- |
@@ -93,6 +100,11 @@ The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do n
 | bone_spring | 2 | 1024 | 1.651 | 24 |
 | bone_spring | 3 | 256 | 1.633 | 24 |
 | bone_spring | 4 | 16 | 1.804 | 24 |
+| dj_basin | 0 | 0 | 1.440 | 24 |
+| dj_basin | 1 | 0 | 1.435 | 24 |
+| dj_basin | 2 | 0 | 1.429 | 24 |
+| dj_basin | 3 | 0 | 1.429 | 24 |
+| dj_basin | 4 | 0 | 1.433 | 24 |
 | eagle_ford | 0 | 128 | 1.608 | 24 |
 | eagle_ford | 1 | 128 | 1.601 | 24 |
 | eagle_ford | 2 | 1024 | 1.629 | 24 |
@@ -103,6 +115,11 @@ The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do n
 | middle_bakken | 2 | 1024 | 1.630 | 14 |
 | middle_bakken | 3 | 256 | 1.617 | 13 |
 | middle_bakken | 4 | 16 | 1.567 | 13 |
+| midland | 0 | 0 | 1.506 | 24 |
+| midland | 1 | 0 | 1.544 | 24 |
+| midland | 2 | 0 | 1.544 | 24 |
+| midland | 3 | 0 | 1.555 | 24 |
+| midland | 4 | 0 | 1.511 | 24 |
 | three_forks | 0 | 128 | 1.613 | 10 |
 | three_forks | 1 | 128 | 1.605 | 10 |
 | three_forks | 2 | 1024 | 1.632 | 9 |
@@ -181,8 +198,33 @@ Current app (held out) against modified Arps and Duong. Median absolute percent 
 | three_forks | 180d (6 mo) | 36-month cum | current app | 47 | 47 | 18.3 | -37.1 | 35.6 | -1.6 |
 | three_forks | 180d (6 mo) | 36-month cum | modified Arps | 47 | 47 | 41.4 | -29.8 | 123.2 | 28.7 |
 | three_forks | 180d (6 mo) | 36-month cum | Duong | 47 | 47 | 31.9 | -15.7 | 168.1 | 27.7 |
+| midland | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 30.4 | -52.2 | 53.5 | -11.6 |
+| midland | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 24.6 | -56.6 | 36.8 | -9.9 |
+| midland | 60d (2 mo) | 36-month cum | modified Arps | 120 | 119 | 134.0 | -36.6 | 277.7 | 134.0 |
+| midland | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 90d (3 mo) | 36-month cum | current app | 120 | 120 | 21.2 | -39.5 | 30.4 | -0.7 |
+| midland | 90d (3 mo) | 36-month cum | modified Arps | 120 | 120 | 132.5 | -39.0 | 242.9 | 132.5 |
+| midland | 90d (3 mo) | 36-month cum | Duong | 120 | 119 | 41.8 | -28.9 | 407.8 | 37.1 |
+| midland | 180d (6 mo) | 36-month cum | current app | 120 | 120 | 12.1 | -20.5 | 22.1 | 2.3 |
+| midland | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 31.2 | -29.7 | 126.4 | 10.3 |
+| midland | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 15.2 | -18.5 | 53.8 | 4.5 |
+| dj_basin | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 39.5 | -56.0 | 95.5 | -15.5 |
+| dj_basin | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 30.2 | -54.0 | 45.3 | -11.4 |
+| dj_basin | 60d (2 mo) | 36-month cum | modified Arps | 120 | 120 | 101.6 | -10.4 | 261.8 | 101.6 |
+| dj_basin | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 90d (3 mo) | 36-month cum | current app | 120 | 120 | 18.4 | -29.7 | 38.8 | 0.7 |
+| dj_basin | 90d (3 mo) | 36-month cum | modified Arps | 120 | 120 | 113.9 | -7.2 | 232.1 | 113.9 |
+| dj_basin | 90d (3 mo) | 36-month cum | Duong | 120 | 120 | 67.2 | -17.0 | 520.6 | 67.2 |
+| dj_basin | 180d (6 mo) | 36-month cum | current app | 120 | 120 | 18.0 | -12.3 | 35.3 | 14.9 |
+| dj_basin | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 66.3 | -15.8 | 155.2 | 66.3 |
+| dj_basin | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 31.8 | -4.0 | 95.1 | 31.8 |
 
 The current app does not beat every baseline in every cell. Three Forks at the 90d window on 12-month cum loses to Duong: the app is 25.3% against 21.0%.
+
 
 ## Full scoreboard
 
@@ -531,6 +573,144 @@ The current app does not beat every baseline in every cell. Three Forks at the 9
 | three_forks | 180d (6 mo) | late-life EUR | Duong | 47 | 47 | 67.2 | -62.6 | 1346.6 | 21.7 |
 | three_forks | 180d (6 mo) | late-life EUR | SEPD | 47 | 47 | 82.7 | -61.9 | 1234.5 | 3.9 |
 
+### Midland
+
+| Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| midland | 30d (1 mo) | 12-month cum | current app | 120 | 120 | 34.1 | -58.8 | 37.1 | -25.1 |
+| midland | 30d (1 mo) | 12-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | 12-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | 12-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | 24-month cum | current app | 120 | 120 | 31.4 | -55.1 | 49.1 | -13.9 |
+| midland | 30d (1 mo) | 24-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | 24-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | 24-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 30.4 | -52.2 | 53.5 | -11.6 |
+| midland | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 24.8 | -52.0 | 37.7 | -11.9 |
+| midland | 30d (1 mo) | late-life EUR | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 30d (1 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 60d (2 mo) | 12-month cum | current app | 120 | 120 | 20.2 | -62.9 | 21.1 | -9.6 |
+| midland | 60d (2 mo) | 12-month cum | modified Arps | 120 | 119 | 46.8 | -43.9 | 96.3 | 35.1 |
+| midland | 60d (2 mo) | 12-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 60d (2 mo) | 12-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 60d (2 mo) | 24-month cum | current app | 120 | 120 | 24.2 | -58.4 | 27.4 | -7.7 |
+| midland | 60d (2 mo) | 24-month cum | modified Arps | 120 | 119 | 89.1 | -36.0 | 190.0 | 89.1 |
+| midland | 60d (2 mo) | 24-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 60d (2 mo) | 24-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 24.6 | -56.6 | 36.8 | -9.9 |
+| midland | 60d (2 mo) | 36-month cum | modified Arps | 120 | 119 | 134.0 | -36.6 | 277.7 | 134.0 |
+| midland | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 60d (2 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 31.1 | -64.0 | 48.2 | -13.0 |
+| midland | 60d (2 mo) | late-life EUR | modified Arps | 120 | 119 | 602.4 | -61.4 | 1188.5 | 602.4 |
+| midland | 60d (2 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 60d (2 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| midland | 90d (3 mo) | 12-month cum | current app | 120 | 120 | 12.6 | -42.9 | 18.4 | -2.7 |
+| midland | 90d (3 mo) | 12-month cum | modified Arps | 120 | 120 | 45.1 | -19.6 | 81.6 | 40.9 |
+| midland | 90d (3 mo) | 12-month cum | Duong | 120 | 119 | 28.4 | -19.2 | 134.5 | 25.5 |
+| midland | 90d (3 mo) | 12-month cum | SEPD | 120 | 119 | 43.9 | -17.8 | 84.5 | 40.7 |
+| midland | 90d (3 mo) | 24-month cum | current app | 120 | 120 | 17.5 | -40.1 | 27.4 | -0.9 |
+| midland | 90d (3 mo) | 24-month cum | modified Arps | 120 | 120 | 89.5 | -30.5 | 173.0 | 89.5 |
+| midland | 90d (3 mo) | 24-month cum | Duong | 120 | 119 | 38.8 | -21.2 | 262.9 | 35.6 |
+| midland | 90d (3 mo) | 24-month cum | SEPD | 120 | 119 | 93.3 | -31.2 | 176.3 | 93.3 |
+| midland | 90d (3 mo) | 36-month cum | current app | 120 | 120 | 21.2 | -39.5 | 30.4 | -0.7 |
+| midland | 90d (3 mo) | 36-month cum | modified Arps | 120 | 120 | 132.5 | -39.0 | 242.9 | 132.5 |
+| midland | 90d (3 mo) | 36-month cum | Duong | 120 | 119 | 41.8 | -28.9 | 407.8 | 37.1 |
+| midland | 90d (3 mo) | 36-month cum | SEPD | 120 | 119 | 141.2 | -40.2 | 264.4 | 141.2 |
+| midland | 90d (3 mo) | late-life EUR | current app | 120 | 120 | 32.7 | -46.8 | 51.4 | -3.2 |
+| midland | 90d (3 mo) | late-life EUR | modified Arps | 120 | 120 | 550.1 | -67.2 | 1154.1 | 550.1 |
+| midland | 90d (3 mo) | late-life EUR | Duong | 120 | 119 | 59.2 | -61.7 | 2736.1 | 11.3 |
+| midland | 90d (3 mo) | late-life EUR | SEPD | 120 | 119 | 1179.4 | -67.4 | 2183.2 | 1179.4 |
+| midland | 180d (6 mo) | 12-month cum | current app | 120 | 120 | 5.8 | -19.6 | 6.8 | -3.9 |
+| midland | 180d (6 mo) | 12-month cum | modified Arps | 120 | 120 | 12.4 | -6.6 | 33.3 | 9.7 |
+| midland | 180d (6 mo) | 12-month cum | Duong | 120 | 120 | 8.0 | -7.0 | 28.2 | 5.5 |
+| midland | 180d (6 mo) | 12-month cum | SEPD | 120 | 120 | 12.3 | -7.5 | 34.9 | 9.1 |
+| midland | 180d (6 mo) | 24-month cum | current app | 120 | 120 | 9.4 | -18.2 | 16.6 | 1.3 |
+| midland | 180d (6 mo) | 24-month cum | modified Arps | 120 | 120 | 26.2 | -20.1 | 86.7 | 15.3 |
+| midland | 180d (6 mo) | 24-month cum | Duong | 120 | 120 | 12.4 | -12.5 | 51.9 | 7.0 |
+| midland | 180d (6 mo) | 24-month cum | SEPD | 120 | 120 | 26.2 | -21.4 | 90.2 | 14.1 |
+| midland | 180d (6 mo) | 36-month cum | current app | 120 | 120 | 12.1 | -20.5 | 22.1 | 2.3 |
+| midland | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 31.2 | -29.7 | 126.4 | 10.3 |
+| midland | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 15.2 | -18.5 | 53.8 | 4.5 |
+| midland | 180d (6 mo) | 36-month cum | SEPD | 120 | 120 | 32.2 | -31.9 | 138.4 | 9.7 |
+| midland | 180d (6 mo) | late-life EUR | current app | 120 | 120 | 19.9 | -39.3 | 45.1 | -1.9 |
+| midland | 180d (6 mo) | late-life EUR | modified Arps | 120 | 120 | 58.7 | -63.6 | 541.9 | -27.8 |
+| midland | 180d (6 mo) | late-life EUR | Duong | 120 | 120 | 41.9 | -62.3 | 72.1 | -28.6 |
+| midland | 180d (6 mo) | late-life EUR | SEPD | 120 | 120 | 59.7 | -63.8 | 1192.7 | -29.2 |
+
+### DJ Basin
+
+| Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| dj_basin | 30d (1 mo) | 12-month cum | current app | 120 | 120 | 42.8 | -63.8 | 68.0 | -28.2 |
+| dj_basin | 30d (1 mo) | 12-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | 12-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | 12-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | 24-month cum | current app | 120 | 120 | 39.3 | -57.4 | 83.2 | -22.4 |
+| dj_basin | 30d (1 mo) | 24-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | 24-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | 24-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | 36-month cum | current app | 120 | 120 | 39.5 | -56.0 | 95.5 | -15.5 |
+| dj_basin | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | late-life EUR | current app | 120 | 120 | 38.2 | -58.2 | 98.1 | -18.1 |
+| dj_basin | 30d (1 mo) | late-life EUR | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 30d (1 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 60d (2 mo) | 12-month cum | current app | 120 | 120 | 29.8 | -55.9 | 32.0 | -13.2 |
+| dj_basin | 60d (2 mo) | 12-month cum | modified Arps | 120 | 120 | 34.4 | -29.3 | 100.5 | 21.3 |
+| dj_basin | 60d (2 mo) | 12-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 60d (2 mo) | 12-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 60d (2 mo) | 24-month cum | current app | 120 | 120 | 29.3 | -54.1 | 35.5 | -11.5 |
+| dj_basin | 60d (2 mo) | 24-month cum | modified Arps | 120 | 120 | 61.1 | -14.5 | 171.6 | 61.1 |
+| dj_basin | 60d (2 mo) | 24-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 60d (2 mo) | 24-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 30.2 | -54.0 | 45.3 | -11.4 |
+| dj_basin | 60d (2 mo) | 36-month cum | modified Arps | 120 | 120 | 101.6 | -10.4 | 261.8 | 101.6 |
+| dj_basin | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 60d (2 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 31.6 | -53.3 | 54.5 | -11.8 |
+| dj_basin | 60d (2 mo) | late-life EUR | modified Arps | 120 | 120 | 500.2 | -44.4 | 1194.0 | 500.2 |
+| dj_basin | 60d (2 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 60d (2 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
+| dj_basin | 90d (3 mo) | 12-month cum | current app | 120 | 120 | 17.4 | -34.7 | 27.5 | -5.5 |
+| dj_basin | 90d (3 mo) | 12-month cum | modified Arps | 120 | 120 | 30.3 | -8.2 | 80.1 | 30.3 |
+| dj_basin | 90d (3 mo) | 12-month cum | Duong | 120 | 120 | 45.5 | -7.3 | 127.7 | 45.5 |
+| dj_basin | 90d (3 mo) | 12-month cum | SEPD | 120 | 120 | 30.0 | -9.2 | 84.7 | 30.0 |
+| dj_basin | 90d (3 mo) | 24-month cum | current app | 120 | 120 | 17.3 | -34.2 | 31.5 | -2.0 |
+| dj_basin | 90d (3 mo) | 24-month cum | modified Arps | 120 | 120 | 70.5 | -6.8 | 152.0 | 70.5 |
+| dj_basin | 90d (3 mo) | 24-month cum | Duong | 120 | 120 | 60.8 | -12.8 | 314.6 | 60.8 |
+| dj_basin | 90d (3 mo) | 24-month cum | SEPD | 120 | 120 | 73.6 | -14.9 | 163.5 | 73.6 |
+| dj_basin | 90d (3 mo) | 36-month cum | current app | 120 | 120 | 18.4 | -29.7 | 38.8 | 0.7 |
+| dj_basin | 90d (3 mo) | 36-month cum | modified Arps | 120 | 120 | 113.9 | -7.2 | 232.1 | 113.9 |
+| dj_basin | 90d (3 mo) | 36-month cum | Duong | 120 | 120 | 67.2 | -17.0 | 520.6 | 67.2 |
+| dj_basin | 90d (3 mo) | 36-month cum | SEPD | 120 | 120 | 121.4 | -24.6 | 256.5 | 121.4 |
+| dj_basin | 90d (3 mo) | late-life EUR | current app | 120 | 120 | 18.6 | -31.3 | 47.3 | -2.1 |
+| dj_basin | 90d (3 mo) | late-life EUR | modified Arps | 120 | 120 | 601.8 | -49.5 | 1035.5 | 601.8 |
+| dj_basin | 90d (3 mo) | late-life EUR | Duong | 120 | 120 | 62.3 | -54.4 | 9556.8 | 20.5 |
+| dj_basin | 90d (3 mo) | late-life EUR | SEPD | 120 | 120 | 1250.1 | -52.1 | 2026.3 | 1250.1 |
+| dj_basin | 180d (6 mo) | 12-month cum | current app | 120 | 120 | 8.5 | -9.9 | 20.8 | 5.1 |
+| dj_basin | 180d (6 mo) | 12-month cum | modified Arps | 120 | 120 | 22.8 | 2.1 | 52.4 | 22.8 |
+| dj_basin | 180d (6 mo) | 12-month cum | Duong | 120 | 120 | 17.2 | -1.6 | 45.1 | 17.2 |
+| dj_basin | 180d (6 mo) | 12-month cum | SEPD | 120 | 120 | 23.6 | 1.2 | 52.4 | 23.6 |
+| dj_basin | 180d (6 mo) | 24-month cum | current app | 120 | 120 | 12.8 | -10.6 | 33.2 | 11.2 |
+| dj_basin | 180d (6 mo) | 24-month cum | modified Arps | 120 | 120 | 48.2 | -6.5 | 103.6 | 48.2 |
+| dj_basin | 180d (6 mo) | 24-month cum | Duong | 120 | 120 | 27.5 | -2.1 | 77.5 | 27.5 |
+| dj_basin | 180d (6 mo) | 24-month cum | SEPD | 120 | 120 | 51.4 | -7.8 | 111.3 | 51.4 |
+| dj_basin | 180d (6 mo) | 36-month cum | current app | 120 | 120 | 18.0 | -12.3 | 35.3 | 14.9 |
+| dj_basin | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 66.3 | -15.8 | 155.2 | 66.3 |
+| dj_basin | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 31.8 | -4.0 | 95.1 | 31.8 |
+| dj_basin | 180d (6 mo) | 36-month cum | SEPD | 120 | 120 | 79.5 | -18.0 | 175.2 | 79.5 |
+| dj_basin | 180d (6 mo) | late-life EUR | current app | 120 | 120 | 16.5 | -10.3 | 50.3 | 13.7 |
+| dj_basin | 180d (6 mo) | late-life EUR | modified Arps | 120 | 120 | 78.9 | -52.6 | 775.1 | 71.2 |
+| dj_basin | 180d (6 mo) | late-life EUR | Duong | 120 | 120 | 41.2 | -50.8 | 163.6 | -11.7 |
+| dj_basin | 180d (6 mo) | late-life EUR | SEPD | 120 | 120 | 169.8 | -55.1 | 1685.4 | 169.8 |
+
 ## Current app fit coverage
 
 The app returns a forecast for every well with a positive rate. One positive rate is the type-curve prior and is counted below as prior and as underdetermined (`n_fit_points` < 3). `Median m or b` is the median of the value stored as `b`: Duong m on a multi-point fit or on a 60-day-and-longer one-point profile, or the hyperbolic b on a 30-day one-point prior. Duong and SEPD are not fit on fewer than three positive rates. Modified Arps is not fit on fewer than two and does not use the prior.
@@ -563,6 +743,11 @@ On that same 227-well cache, refitting b and the first-year decline on a wider g
 | eagle_ford | 2 | 24 | duong | 1.45 | 8.0 | 8 | 0.8 | 0.80 | n/a | n/a | n/a | 7.30 | 1.42 | 1.004 | 1.000 | 1.069 | 2.00 | 0.70 | 132.8 | n/a | n/a |
 | eagle_ford | 3 | 24 | duong | 1.45 | 8.0 | 8 | 1.0 | 0.90 | n/a | n/a | n/a | 6.57 | 1.40 | 1.000 | 1.000 | 1.043 | 2.00 | 0.70 | 132.8 | n/a | n/a |
 | eagle_ford | 4 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.90 | n/a | n/a | n/a | 7.75 | 1.42 | 1.040 | 1.055 | 1.043 | 1.60 | 0.70 | 118.9 | n/a | n/a |
+| dj_basin | 0 | 24 | duong | 1.35 | 4.0 | 8 | 1.0 | 0.80 | n/a | n/a | n/a | 9.97 | 1.50 | 1.024 | 1.000 | 1.000 | 1.10 | 0.50 | 192.2 | n/a | n/a |
+| dj_basin | 1 | 24 | duong | 1.35 | 4.0 | 8 | 0.8 | 0.80 | n/a | n/a | n/a | 9.27 | 1.48 | 1.036 | 1.000 | 1.000 | 1.80 | 0.80 | 185.8 | n/a | n/a |
+| dj_basin | 2 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.90 | n/a | n/a | n/a | 8.63 | 1.46 | 1.040 | 1.000 | 1.000 | 1.20 | 0.50 | 192.2 | n/a | n/a |
+| dj_basin | 3 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 8.31 | 1.46 | 1.024 | 1.000 | 0.983 | 0.90 | 0.50 | 185.5 | n/a | n/a |
+| dj_basin | 4 | 24 | duong | 1.35 | 4.0 | 8 | 1.0 | 0.80 | n/a | n/a | n/a | 9.22 | 1.47 | 1.040 | 1.000 | 1.000 | 1.60 | 0.70 | 176.1 | n/a | n/a |
 | bone_spring | 0 | 24 | duong | 1.35 | 4.0 | 2 | 0.8 | 0.80 | 1.15 | 1.00 | 8 | 5.59 | 1.35 | 0.980 | 1.011 | 1.009 | 1.60 | 0.50 | 132.3 | 0.35 | 0.40 |
 | bone_spring | 1 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.15 | 1.00 | 8 | 3.80 | 1.28 | 0.992 | 1.011 | 1.017 | 1.10 | 0.50 | 132.3 | 0.35 | 0.35 |
 | bone_spring | 2 | 24 | legacy | 1.35 | 4.0 | 8 | 1.2 | 0.70 | 1.35 | 8.00 | 2 | 4.11 | 1.29 | 0.980 | 1.000 | 0.957 | 1.30 | 0.40 | 104.5 | 0.65 | 0.20 |
@@ -573,6 +758,11 @@ On that same 227-well cache, refitting b and the first-year decline on a wider g
 | wolfcamp | 2 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 8.55 | 1.43 | 1.020 | 1.022 | 1.086 | 2.00 | 0.80 | 144.0 | n/a | n/a |
 | wolfcamp | 3 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 6.57 | 1.38 | 1.000 | 1.038 | 1.086 | 1.80 | 0.80 | 152.4 | n/a | n/a |
 | wolfcamp | 4 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 8.70 | 1.44 | 1.024 | 1.005 | 1.086 | 2.00 | 0.80 | 140.1 | n/a | n/a |
+| midland | 0 | 24 | duong | 1.35 | 4.0 | 8 | 1.5 | 0.90 | n/a | n/a | n/a | 10.73 | 1.51 | 1.000 | 1.000 | 1.000 | 1.20 | 0.80 | 263.9 | n/a | n/a |
+| midland | 1 | 24 | duong | 1.35 | 4.0 | 8 | 1.0 | 0.90 | n/a | n/a | n/a | 9.31 | 1.48 | 1.008 | 1.000 | 1.009 | 1.40 | 0.80 | 273.0 | n/a | n/a |
+| midland | 2 | 24 | duong | 1.35 | 4.0 | 8 | 1.5 | 0.90 | n/a | n/a | n/a | 9.81 | 1.49 | 1.020 | 1.005 | 1.000 | 1.20 | 0.80 | 262.0 | n/a | n/a |
+| midland | 3 | 24 | duong | 1.35 | 4.0 | 8 | 1.0 | 0.90 | n/a | n/a | n/a | 9.01 | 1.47 | 1.016 | 1.005 | 1.000 | 1.40 | 0.70 | 253.7 | n/a | n/a |
+| midland | 4 | 24 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | 9.58 | 1.48 | 1.016 | 1.005 | 1.000 | 1.20 | 0.80 | 242.6 | n/a | n/a |
 | middle_bakken | 0 | 14 | duong | 1.35 | 4.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 3.19 | 1.27 | 1.004 | 1.000 | 1.043 | 1.30 | 0.70 | 368.2 | n/a | n/a |
 | middle_bakken | 1 | 14 | duong | 1.35 | 4.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 2.62 | 1.23 | 1.040 | 1.005 | 1.026 | 1.40 | 0.70 | 302.4 | n/a | n/a |
 | middle_bakken | 2 | 14 | duong | 1.45 | 8.0 | 2 | 0.8 | 0.55 | n/a | n/a | n/a | 2.61 | 1.23 | 1.004 | 1.000 | 1.017 | 0.80 | 0.60 | 386.1 | n/a | n/a |

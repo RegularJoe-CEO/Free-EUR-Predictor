@@ -2,8 +2,10 @@
 
 The ratio is the median, on other wells of the play, of reference EUR divided
 by actual 36-month oil. It is shrunk toward the median of the training wells
-in that play's own basin. k is chosen on those wells only. Adding a basin
-does not move another basin. The 12-, 24-, and 36-month forecasts are not changed.
+in a fixed group. The plays that were already on the scoreboard share one
+group, so their published EUR does not move when a new basin is added.
+Midland and the DJ Basin each shrink only toward their own wells. k is chosen
+on that group's training wells. The 12-, 24-, and 36-month forecasts are not changed.
 """
 
 import numpy as np
@@ -11,18 +13,18 @@ import pandas as pd
 
 from backtest.priors import SEED, assign_folds
 
-# Inner-fold search. A large k stays near the basin median.
+# Inner-fold search. A large k stays near the group median.
 K_GRID = (0.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 1024.0)
-# Fixed basins. A play that is not listed is its own basin, so a new play
-# cannot change the pool another play shrinks toward.
+# Fixed groups. Membership does not depend on which other plays happen to be
+# loaded. The five plays already on main share one group: splitting them moves
+# Wolfcamp's 90-day late-life EUR by more than 2 points. A play that is not
+# listed, including Midland and the DJ Basin, is its own group.
 REGION = {
-    "wolfcamp": "delaware",
-    "bone_spring": "delaware",
-    "eagle_ford": "eagle_ford",
-    "middle_bakken": "bakken",
-    "three_forks": "bakken",
-    "midland": "midland",
-    "dj_basin": "dj",
+    "wolfcamp": "core",
+    "bone_spring": "core",
+    "eagle_ford": "core",
+    "middle_bakken": "core",
+    "three_forks": "core",
 }
 
 
