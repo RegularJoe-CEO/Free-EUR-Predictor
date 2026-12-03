@@ -25,6 +25,7 @@ from ui.hindcast_band import (
     FIT_WINDOWS,
     PLAYS,
     default_fit_window,
+    format_edge,
     format_number,
     format_volume,
     headline_180,
@@ -48,35 +49,40 @@ st.markdown(
     """
     <style>
       [data-testid="stMainBlockContainer"], .block-container {
-        padding-top: 1.35rem;
-        padding-bottom: 2.4rem;
+        padding-top: 0.7rem;
+        padding-bottom: 1rem;
         max-width: 1080px;
       }
       [data-testid="stToolbar"], footer, [data-testid="stDecoration"] { display: none; }
       header[data-testid="stHeader"] { background: transparent; }
+      h1 { margin-bottom: 0.15rem; }
       .eyebrow {
         font-size: 0.72rem;
         letter-spacing: 0.14em;
         text-transform: uppercase;
-        color: #5e584e;
+        color: #1f1c18;
         font-weight: 600;
-        margin: 0 0 0.15rem 0;
+        margin: 0 0 0.1rem 0;
       }
       .side-label {
         font-size: 0.72rem;
         letter-spacing: 0.12em;
         text-transform: uppercase;
-        color: #5e584e;
+        color: #1f1c18;
         font-weight: 600;
-        margin: 0.85rem 0 0.25rem 0;
+        margin: 0.7rem 0 0.2rem 0;
       }
       div[data-testid="stMetric"] {
         background: #faf9f6;
         border: 1px solid #d4cfc3;
         border-top: 3px solid #1e3a4c;
-        padding: 0.55rem 0.75rem 0.4rem;
+        padding: 0.35rem 0.7rem 0.25rem;
       }
-      div[data-testid="stCaptionContainer"] p { color: #3f3a34; }
+      div[data-testid="stCaptionContainer"] p,
+      [data-testid="stWidgetLabel"] p,
+      [data-testid="stTooltipHoverTarget"] {
+        color: #1f1c18;
+      }
     </style>
     """,
     unsafe_allow_html=True,
@@ -164,12 +170,32 @@ def _settings(parsed: ParseResult | None):
                 f"The model default is {EURPredictor.economic_limit_default:.0f}."
             ),
         )
-    return {"play": play, "fit_window": int(fit_window), "stream": stream, "limit": float(limit)}
+        st.markdown('<p class="side-label">Chart</p>', unsafe_allow_html=True)
+        if "log_rate" not in st.session_state:
+            st.session_state.log_rate = True
+        if "chart_span" not in st.session_state:
+            st.session_state.chart_span = "36 months"
+        log_scale = st.checkbox("Log rate", key="log_rate")
+        span = st.selectbox("Chart range", options=list(SPAN_DAYS), key="chart_span")
+    return {
+        "play": play,
+        "fit_window": int(fit_window),
+        "stream": stream,
+        "limit": float(limit),
+        "log_scale": bool(log_scale),
+        "span": str(span),
+    }
 
 
 def _header(compact: bool):
     st.markdown('<p class="eyebrow">Free EUR Predictor</p>', unsafe_allow_html=True)
     st.title("Early-life oil EUR")
+    if compact:
+        st.markdown(
+            "Modified Duong from the first 30 to 180 days. Bone Spring stays modified hyperbolic. "
+            f"[BACKTEST.md]({BACKTEST_URL})."
+        )
+        return
     st.markdown(
         "Early-life oil EUR from the first 30 to 180 days. "
         "Two or more rates use modified Duong, with m from the play you select. "
@@ -178,8 +204,6 @@ def _header(compact: bool):
         f"[BACKTEST.md]({BACKTEST_URL})."
     )
     st.caption(headline_180())
-    if compact:
-        return
     st.caption(
         "Median absolute percent error on 36-month cumulative oil, read from the scoreboard. "
         "The 30-day column is one month, so it is the type-curve prior. "
@@ -258,40 +282,29 @@ if _case.is_oil and _case.band is not None:
     _p90, _p50, _p10 = st.columns(3)
     _p90.metric(
         f"P90 low ({_case.unit})",
-        format_number(_case.band.p90),
-        help="Low case. Model EUR divided by (1 + the 90th percentile of signed percent error / 100).",
+        format_edge(_case.band.p90, capped_low=_case.band.p90_capped),
+        help="Low case from the 90th percentile of signed hindcast error, capped at one fifth of P50.",
         border=True,
     )
     _p50.metric(
-        f"P50 forecast ({_case.unit})",
+        f"P50 ({_case.unit})",
         format_number(_case.band.p50),
-        help="Model EUR. Integral of the fitted rate to the economic limit or 30 years. Not shifted for hindcast bias.",
+        help="Bias-corrected median outcome: model EUR / (1 + median signed error / 100).",
         border=True,
     )
     _p10.metric(
         f"P10 high ({_case.unit})",
-        format_number(_case.band.p10),
-        help="High case. Model EUR divided by (1 + the 10th percentile of signed percent error / 100). Not bounded when that error is -100%.",
+        format_edge(_case.band.p10, capped_high=_case.band.p10_capped),
+        help="High case from the 10th percentile of signed hindcast error. Wider than 5 times P50 is shown as above that cap.",
         border=True,
     )
+    st.caption(f"Model EUR {format_volume(_case.eur_thousands, _case.unit)}, before the hindcast bias correction.")
 else:
     st.metric(f"EUR ({_case.unit})", format_number(_case.eur_thousands), border=True)
 
-st.caption(parameter_text(_case))
-st.caption(arps_text(_case))
-st.caption(band_summary(_case))
-
-if "log_rate" not in st.session_state:
-    st.session_state.log_rate = True
-if "chart_span" not in st.session_state:
-    st.session_state.chart_span = "36 months"
-_control_log, _control_span = st.columns([1, 2])
-with _control_log:
-    _log_scale = st.checkbox("Log rate", key="log_rate")
-with _control_span:
-    _span = st.selectbox("Chart range", options=list(SPAN_DAYS), key="chart_span")
-
-_figure = make_figure(_case, log_scale=bool(_log_scale), span=str(_span))
+_log_scale = _settings_now["log_scale"]
+_span = _settings_now["span"]
+_figure = make_figure(_case, log_scale=_log_scale, span=_span)
 st.pyplot(_figure, clear_figure=True, width="stretch")
 _chart_note = "Dashed vertical line: end of the fit window."
 if _log_scale:
@@ -302,6 +315,9 @@ if _span != "Economic limit" and _case.life_days is not None:
         f"{_case.life_days / 365.25:.1f} years."
     )
 st.caption(_chart_note)
+st.caption(parameter_text(_case))
+st.caption(arps_text(_case))
+st.caption(band_summary(_case))
 
 _csv_col, _pdf_col = st.columns(2)
 with _csv_col:

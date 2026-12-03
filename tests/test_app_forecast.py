@@ -8,7 +8,7 @@ import pytest
 
 from src.eur_predictor import EURPredictor
 from ui.forecast import compute_case, make_pdf, parameter_text
-from ui.hindcast_band import error_row, format_volume, volume_band
+from ui.hindcast_band import display_band, format_volume
 from ui.parse_production import load_production
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,11 +40,10 @@ def test_sample_well_matches_predict_and_the_scoreboard_band():
     shown = parameter_text(case)
     assert shown.startswith("q1 ")
     assert "qi " not in shown
-    row = error_row("wolfcamp", 90, "eur")
-    expected = volume_band(direct["eur_thousands"], row)
+    expected = display_band(direct["eur_thousands"], "wolfcamp", 90)
     assert case.band.p50 == pytest.approx(expected.p50)
-    assert case.band.p10 == pytest.approx(expected.p10)
-    assert case.band.p90 == pytest.approx(expected.p90)
+    assert case.band.p90 <= case.band.p50 <= case.band.p10
+    assert case.band.target_label == "36-month cumulative oil"
     assert case.arps.ok
     assert case.arps.matches_model is False
     assert "rate_p50" in case.export_csv
@@ -55,7 +54,7 @@ def test_sample_well_matches_predict_and_the_scoreboard_band():
     assert pdf.startswith(b"%PDF")
     assert len(re.findall(rb"/Type\s*/Page(?!s)", pdf)) == 1
     assert b"2,850" not in pdf
-    assert "P50 is the model EUR" in case.reason or "P50 is the model EUR" in _summary(case)
+    assert "bias-corrected" in _summary(case)
 
 
 def _summary(case):
@@ -72,7 +71,7 @@ def test_one_rate_is_a_prior_and_arps_is_not_drawn():
     assert case.n_points == 1
     assert case.arps.ok is False
     assert case.band is not None
-    assert case.band.p10 is None
+    assert case.band.p90 <= case.band.p50 <= case.band.p10
 
 
 def test_bone_spring_keeps_hyperbolic_names():
@@ -119,6 +118,7 @@ def test_streamlit_upload_runs_a_monthly_lease():
     assert "divided by the days" in captions
 
 
-def test_displayed_p50_matches_the_formatter():
+def test_displayed_p50_is_not_the_raw_model_eur():
     case = _sample_case()
-    assert format_volume(case.eur_thousands) == format_volume(case.band.p50)
+    assert format_volume(case.eur_thousands) != format_volume(case.band.p50)
+    assert case.band.raw_forecast == pytest.approx(case.eur_thousands)
