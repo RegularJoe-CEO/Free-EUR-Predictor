@@ -24,9 +24,9 @@ baseRadius = "none"
 buttonRadius = "none"
 font = "Source Sans"
 headingFont = "Source Serif"
-headingFontSizes = ["1.7rem", "1.25rem", "1.05rem"]
+headingFontSizes = ["2rem", "1.35rem", "1.12rem"]
 headingFontWeights = [600, 600, 600]
-metricValueFontSize = "1.45rem"
+metricValueFontSize = "1.6rem"
 metricValueFontWeight = 600
 
 [theme.sidebar]

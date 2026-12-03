@@ -127,15 +127,7 @@ def test_streamlit_upload_runs_a_monthly_lease():
     assert "divided by the days" in captions
 
 
-def test_forecast_lines_start_where_the_fit_window_ends():
-    import matplotlib.pyplot as plt
-
-    from ui.forecast import MONTH_DAYS, make_figure
-
-    case = _sample_case()
-    fig = make_figure(case, log_scale=True, span="36 months")
-    ax = fig.axes[0]
-    start = case.fit_window / MONTH_DAYS
+def _assert_forecast_panel(ax, start: float) -> None:
     for line in ax.lines:
         label = line.get_label()
         if label.startswith("_"):
@@ -146,13 +138,71 @@ def test_forecast_lines_start_where_the_fit_window_ends():
         if len(xs) <= 2 and abs(float(min(xs)) - start) < 0.05 and abs(float(max(xs)) - start) < 0.05:
             continue
         assert float(min(xs)) >= start - 0.02, label
-    bands = [coll for coll in ax.collections if coll.get_label() == "P10 to P90"]
+    bands = [coll for coll in ax.collections if coll.get_label() == "P90 to P10"]
     assert bands
     assert float(bands[0].get_paths()[0].vertices[:, 0].min()) >= start - 0.02
     actuals = [coll for coll in ax.collections if coll.get_label() == "Actuals"]
     assert actuals
     assert float(actuals[0].get_offsets()[:, 0].min()) < start
+    assert any(label == "P50" for label in (line.get_label() for line in ax.lines))
+    assert any("Arps" in line.get_label() and line.get_linestyle() == "--" for line in ax.lines)
+    assert any(line.get_label() == "_end_of_fit" for line in ax.lines)
+
+
+def test_forecast_lines_start_where_the_fit_window_ends():
+    import matplotlib.pyplot as plt
+
+    from ui.forecast import MONTH_DAYS, make_figure
+
+    case = _sample_case()
+    fig = make_figure(case, log_scale=True, span="36 months")
+    start = case.fit_window / MONTH_DAYS
+    assert len(fig.axes) == 2
+    rate, cumulative = fig.axes
+    _assert_forecast_panel(rate, start)
+    _assert_forecast_panel(cumulative, start)
+    assert rate.yaxis.label.get_text() == "Oil rate (BOPD)"
+    assert rate.yaxis.label.get_size() >= 14
+    assert cumulative.yaxis.label.get_text() == "Cumulative oil (MBO)"
+    assert cumulative.yaxis.label.get_size() >= 14
+    assert cumulative.xaxis.label.get_size() >= 14
     plt.close(fig)
+
+
+def test_streamlit_sample_well_runs_end_to_end():
+    from streamlit.testing.v1 import AppTest
+
+    from ui.forecast import scoreboard_line
+
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90)
+    app.run()
+    assert not app.exception
+    app.sidebar.button(key="run_sample").click().run()
+    assert not app.exception
+    shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
+    assert "Model EUR" in shown
+    assert "P90" in shown
+    assert "P50" in shown
+    assert "P10" in shown
+    assert "Arps EUR" in shown
+    assert "MBO" in shown
+    text = " ".join(block.value for block in app.markdown)
+    assert "sample_well.csv" in text
+    assert "P50 is the model EUR bias-corrected from the held-out scoreboard." in text
+    assert scoreboard_line(_sample_case()) in text
+
+
+def test_scoreboard_line_names_the_band_row():
+    from ui.forecast import scoreboard_line
+    from ui.hindcast_band import format_pct
+
+    case = _sample_case()
+    text = scoreboard_line(case)
+    assert "Wolfcamp" in text
+    assert "90-day window" in text
+    assert f"{case.band.row.n_wells} wells" in text
+    assert format_pct(case.band.row.median_abs_pct) in text
+    assert case.band.target_label in text
 
 
 def test_displayed_p50_is_not_the_raw_model_eur():
