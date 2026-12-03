@@ -360,6 +360,11 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     assert "P90" in shown and "P50" in shown and "P10" in shown
     text = _app_text(app)
     assert "118 wells" in text
+    assert "3,966 Mscf/d" in text
+    assert "5,613 Mscf/d" in text
+    assert "cumulative gas (MMscf)" in text
+    assert "949 BOPD" not in text
+    assert "cumulative oil (MBO)" not in text
     app.selectbox(key="play").set_value("middle_bakken").run()
     water = next(box for box in app.selectbox if box.label == "Stream")
     assert water.options == ["Oil (BOPD)", "Gas (Mscf/d)", "Water (BWPD)"]
@@ -367,7 +372,12 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     assert not app.exception
     shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
     assert "Mbbl" in shown
-    assert "68 wells" in text or "68 wells" in _app_text(app)
+    water_text = _app_text(app)
+    assert "68 wells" in text or "68 wells" in water_text
+    assert "bbl/d" in water_text
+    assert "cumulative water (Mbbl)" in water_text
+    assert "949 BOPD" not in water_text
+    assert "cumulative oil (MBO)" not in water_text
 
 
 def test_scoreboard_line_names_the_band_row():
@@ -486,6 +496,34 @@ def test_dated_months_follow_the_calendar():
     assert exported.loc[0, "actual_oil_cum_bbl"] == pytest.approx(1700)
     assert exported.loc[1, "date"] == "2015-02"
     assert exported.loc[1, "actual_oil_cum_bbl"] == pytest.approx(4000)
+
+
+def test_chart_note_uses_the_selected_stream():
+    from ui.forecast import chart_note, endpoint_rates
+
+    parsed = load_production((ROOT / "sample_well.csv").read_bytes())
+    gas = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_mscfd", economic_limit=50)
+    note = chart_note(gas, "36 months", True)
+    model, actual = endpoint_rates(gas)
+    assert f"{model:,.0f} Mscf/d" in note
+    assert f"{actual:,.0f} Mscf/d" in note
+    assert "cumulative gas (MMscf)" in note
+    assert "949" not in note
+    assert "1,172" not in note
+    assert "BOPD" not in note
+    assert "cumulative oil" not in note
+
+    water = compute_case(
+        parsed, fit_window=90, play="middle_bakken", rate_col="rate_bwpd", economic_limit=50
+    )
+    note = chart_note(water, "36 months", True)
+    model, actual = endpoint_rates(water)
+    assert f"{model:,.0f} bbl/d" in note
+    assert f"{actual:,.0f} bbl/d" in note
+    assert "cumulative water (Mbbl)" in note
+    assert "BOPD" not in note
+    assert "cumulative oil" not in note
+    assert "Mscf" not in note
 
 
 def test_chart_note_states_the_sample_well_gap():
