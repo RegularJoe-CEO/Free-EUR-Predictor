@@ -125,7 +125,8 @@ def compute_case(
 
     try:
         result = EURPredictor(economic_limit=economic_limit).predict(
-            frame, early_days=float(fit_window), rate_col=rate_col, play=play
+            frame, early_days=float(fit_window), rate_col=rate_col, play=play,
+            use_eur_ratio=is_oil,
         )
     except Exception as exc:
         result = {"ok": False, "reason": str(exc), "method": "not_enough_data", "n_points": 0}
@@ -433,6 +434,12 @@ def _year_life(case: ForecastCase) -> str:
 def _life_text(case: ForecastCase) -> str:
     if case.life_days is None:
         return ""
+    if "36-month forecast times" in case.reason:
+        return (
+            " EUR is the 36-month forecast times the play ratio of late-life EUR "
+            "to actual 36-month oil. The tail after month 36 starts at that rate "
+            "and is extended so the integral matches the EUR."
+        )
     years = case.life_days / 365.25
     if case.hit_time_cap:
         return (

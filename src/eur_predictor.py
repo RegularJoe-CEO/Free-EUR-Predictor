@@ -50,6 +50,77 @@ def dmin_per_day(effective_annual=0.06):
     return -float(np.log(1.0 - effective_annual)) / 365.0
 
 
+def extend_curve(days, rate, target_volume, max_day, terminal_decline):
+    """Keep ``days`` and append a tail so the trapezoid reaches ``target_volume``.
+
+    The first new day starts one day after the last point, at the last rate
+    times one day of exponential decline, so the series stays continuous.
+    The decline is the terminal 6% when that reaches the target inside
+    ``max_day``. Otherwise it is slower, down to a flat rate at the last value.
+    """
+    days = np.asarray(days, dtype=float)
+    rate = np.asarray(rate, dtype=float)
+    if len(days) < 2 or len(rate) != len(days):
+        return days, rate, 0.0
+    base = float(np.trapezoid(rate, days))
+    if not np.isfinite(target_volume) or target_volume <= base * (1.0 + 1e-9):
+        return days, rate, base
+    q_last = float(rate[-1])
+    if not np.isfinite(q_last) or q_last <= 0.0:
+        return days, rate, base
+    room = float(max_day) - float(days[-1])
+    if room < 1.0:
+        return days, rate, base
+
+    def _joined(length, decline):
+        n = int(np.floor(length))
+        if n < 1:
+            return days, rate
+        extra_days = days[-1] + np.arange(1, n + 1, dtype=float)
+        extra_days = extra_days[extra_days <= float(max_day) + 1e-9]
+        if len(extra_days) == 0:
+            return days, rate
+        if decline <= 0.0:
+            extra_rate = np.full(len(extra_days), q_last)
+        else:
+            extra_rate = q_last * np.exp(-decline * (extra_days - days[-1]))
+        return (
+            np.concatenate([days, extra_days]),
+            np.concatenate([rate, extra_rate]),
+        )
+
+    def _volume(length, decline):
+        joined_days, joined_rate = _joined(length, decline)
+        if len(joined_days) < 2:
+            return base
+        return float(np.trapezoid(joined_rate, joined_days))
+
+    full = _volume(room, terminal_decline)
+    if full >= target_volume:
+        lo, hi = 1.0, room
+        for _ in range(48):
+            mid = 0.5 * (lo + hi)
+            if _volume(mid, terminal_decline) < target_volume:
+                lo = mid
+            else:
+                hi = mid
+        joined_days, joined_rate = _joined(hi, terminal_decline)
+        return joined_days, joined_rate, float(np.trapezoid(joined_rate, joined_days))
+    flat = _volume(room, 0.0)
+    if flat <= target_volume:
+        joined_days, joined_rate = _joined(room, 0.0)
+        return joined_days, joined_rate, float(np.trapezoid(joined_rate, joined_days))
+    lo, hi = 0.0, float(terminal_decline)
+    for _ in range(48):
+        mid = 0.5 * (lo + hi)
+        if _volume(room, mid) < target_volume:
+            hi = mid
+        else:
+            lo = mid
+    joined_days, joined_rate = _joined(room, lo)
+    return joined_days, joined_rate, float(np.trapezoid(joined_rate, joined_days))
+
+
 # Coarse grids. Held-out scoring picks one cell per play from these; it does
 # not fit a continuous parameter on the well being forecast.
 M_GRID = (1.15, 1.25, 1.35, 1.45)
@@ -59,6 +130,8 @@ B_ONE_GRID = (0.8, 1.0, 1.2, 1.5)
 DE_ONE_GRID = (0.55, 0.70, 0.80, 0.90)
 A_MIN = 0.15
 A_MAX = 12.0
+# Day the 36-month cumulative is read off a daily forecast. 3 * 365.25.
+CUM36_DAYS = 1095.75
 # 30-day one-rate anchor. Held-out scoring picks one (s, w) per play from
 # these grids. The factor s * (q_median / q) ** w is clipped to this cap so a
 # few barrels in the first month cannot be multiplied without limit.
@@ -366,6 +439,7 @@ class EURPredictor:
         play=None,
         early_uptime=1.0,
         early_until=0.0,
+        use_eur_ratio=True,
     ):
         """Forecast from ``days`` and ``rate_col`` inside ``early_days``.
 
@@ -397,6 +471,7 @@ class EURPredictor:
             "early_uptime": uptime,
             "early_until": until,
             "blend_weight": None,
+            "eur_ratio": None,
             "days": np.array([]),
             "rate": np.array([]),
         }
@@ -508,6 +583,38 @@ class EURPredictor:
                 f" After day {float(tail_after):.0f} the rate is multiplied by "
                 f"{float(tail_scale):.3f}, a scale fit on other wells of this play and window."
             )
+        eur_ratio = None
+        raw_ratio = prior.get("eur_ratio")
+        if use_eur_ratio and raw_ratio is not None:
+            try:
+                eur_ratio = float(raw_ratio)
+            except (TypeError, ValueError):
+                eur_ratio = None
+        if eur_ratio is not None and np.isfinite(eur_ratio) and eur_ratio > 0.0:
+            last = int(np.floor(CUM36_DAYS))
+            month_days = np.arange(1, last + 1, dtype=float)
+            month_rate = np.asarray(
+                self.curve(
+                    month_days, p0, p1, p2,
+                    early_uptime=uptime, early_until=until, kind=kind,
+                    duong_q1=duong_q1, duong_a=duong_a, duong_m=duong_m,
+                    blend_weight=blend_weight, tail_scale=tail_scale, tail_after=tail_after,
+                ),
+                dtype=float,
+            )
+            cum36 = float(np.trapezoid(month_rate, month_days))
+            days, rate, volume = extend_curve(
+                month_days, month_rate, cum36 * eur_ratio,
+                float(self.forecast_days), dmin_per_day(self.dmin_effective_annual),
+            )
+            reason += (
+                f" EUR is the 36-month forecast times {eur_ratio:.3f}, the held-out "
+                "play ratio of late-life EUR to actual 36-month oil. The curve through "
+                "month 36 is unchanged. After that the tail starts at the month-36 rate "
+                "and is extended so the integral matches that EUR."
+            )
+        else:
+            eur_ratio = None
         return {
             "ok": True,
             "method": method,
@@ -522,6 +629,7 @@ class EURPredictor:
             "blend_weight": None if kind < 1.5 else float(blend_weight),
             "tail_scale": float(tail_scale),
             "rate_scale": float(rate_scale),
+            "eur_ratio": eur_ratio,
             "eur_volume": float(volume),
             "eur_thousands": float(volume) / 1000.0,
             "n_points": int(len(t)),
