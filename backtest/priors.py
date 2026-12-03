@@ -968,10 +968,39 @@ def choose_blend_60(cases, prior):
     return _best_blend_weight(prepared, ratio, "sum")
 
 
+def _one_eighty_is_modified_duong(cases, prior):
+    """True when a multi-point 180-day forecast uses modified Duong.
+
+    The forecast applies ``blend_180`` only on that curve. A fold that kept
+    the hyperbolic has no second component to blend, so the search stays at 0.
+    """
+    predictor = EURPredictor()
+    bare = dict(prior)
+    bare.pop("blend_180", None)
+    for case in cases:
+        if len(np.asarray(case["t"])) < EURPredictor.min_fit_points:
+            continue
+        try:
+            _packed, method = predictor.forecast_parameters(
+                case["t"],
+                case["q"],
+                bare,
+                early_uptime=case["early_uptime"],
+                early_until=case["early_until"],
+                early_days=180.0,
+            )
+        except (ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            continue
+        return method == "modified_duong"
+    return False
+
+
 def choose_blend_180(cases, prior):
     """Unconstrained-Duong share for the Bone Spring 180-day window."""
     bare = dict(prior)
     bare.pop("blend_180", None)
+    if not _one_eighty_is_modified_duong(cases, bare):
+        return 0.0
     ratio = _eur_ratio(cases)
     predictor = EURPredictor()
     prepared = []

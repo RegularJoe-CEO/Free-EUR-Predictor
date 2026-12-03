@@ -283,6 +283,109 @@ def test_bone_spring_60_and_180_blends_use_only_their_windows():
     assert at_180["m"] == pytest.approx(1.15)
 
 
+def test_thirty_day_request_keeps_its_curve_when_the_sixty_day_blend_is_set():
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "hyperbolic_60": True,
+        "blend_60": {"weight": 0.35},
+        "one_anchor": {"q_med": 200.0, "s": 1.3, "w": 0.5},
+        "one_duong": {"a": 1.6, "m": 1.12},
+    }
+    bare = {key: value for key, value in prior.items() if key not in ("blend_60", "hyperbolic_60")}
+    predictor = EURPredictor()
+    frame = pd.DataFrame({"days": [15.0], "rate_bblpd": [80.0]})
+    short = predictor.predict(frame, early_days=30, priors=prior, early_uptime=0.4, early_until=30.0)
+    plain = predictor.predict(frame, early_days=30, priors=bare, early_uptime=0.4, early_until=30.0)
+    assert short["method"] == "type_curve_prior"
+    assert short["blend_weight"] is None
+    np.testing.assert_allclose(short["rate"], plain["rate"])
+    two = predictor.predict(
+        pd.DataFrame({"days": [10.0, 20.0], "rate_bblpd": [100.0, 80.0]}),
+        early_days=30,
+        priors=prior,
+    )
+    assert two["method"] == "modified_duong"
+
+
+@pytest.mark.parametrize("one_duong", [{"a": 1.6, "m": 1.12}, None, "absent"])
+def test_one_rate_sixty_day_blend_reports_the_anchor_share(one_duong):
+    prior = {
+        "multi": "legacy",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "hyperbolic_60": True,
+        "blend_60": {"weight": 0.35},
+        "one_anchor": {"q_med": 200.0, "s": 1.2, "w": 0.0},
+    }
+    if one_duong != "absent":
+        prior["one_duong"] = one_duong
+    predictor = EURPredictor()
+    bare = dict(prior)
+    bare["blend_60"] = {"weight": 0.0}
+    frame = pd.DataFrame({"days": [15.0], "rate_bblpd": [80.0]})
+    blended = predictor.predict(frame, early_days=60, priors=prior, early_uptime=0.4, early_until=30.0)
+    assert blended["method"] == "anchor_blend"
+    assert blended["blend_weight"] == pytest.approx(0.35)
+    assert "anchor share is 35%" in blended["reason"]
+    grid = np.array([10.0, 30.0, 45.0])
+    profile, _method = predictor.forecast_parameters(
+        [15.0], [80.0], bare, early_uptime=0.4, early_until=30.0, early_days=60.0
+    )
+    anchor, _method = predictor.forecast_parameters(
+        [15.0], [80.0], bare, early_uptime=0.4, early_until=30.0, early_days=30.0
+    )
+    expected = 0.35 * predictor.curve(grid, *anchor) + 0.65 * predictor.curve(grid, *profile)
+    packed, _method = predictor.forecast_parameters(
+        [15.0], [80.0], prior, early_uptime=0.4, early_until=30.0, early_days=60.0
+    )
+    # Kind 6 is the Duong profile. Kind 5 is the unanchored hyperbola.
+    # Both store the anchor in the first three numbers and the anchor share as the weight.
+    assert packed[5] == pytest.approx(6.0 if isinstance(one_duong, dict) else 5.0)
+    np.testing.assert_allclose(packed[:3], anchor[:3])
+    np.testing.assert_allclose(packed[6:9], profile[:3])
+    assert packed[9] == pytest.approx(0.35)
+    got = predictor.curve(grid, *packed)
+    np.testing.assert_allclose(got, expected)
+    unscaled_anchor, _method = predictor.forecast_parameters(
+        [15.0], [80.0], bare, early_days=30.0
+    )
+    assert got[0] < predictor.curve(grid[:1], *unscaled_anchor)[0]
+
+
+def test_legacy_180_day_does_not_keep_an_unused_blend_weight():
+    from backtest.priors import choose_blend_180
+
+    case = {
+        "well_id": "w",
+        "window": "180d",
+        "t": np.array([15.0, 45.0, 75.0, 105.0, 135.0, 165.0]),
+        "q": np.array([800.0, 600.0, 450.0, 360.0, 300.0, 250.0]),
+        "actual": {"12m": 1.0e5, "24m": 1.5e5, "36m": 1.8e5, "eur": 2.0e5},
+        "hday": {"12m": 365.0, "24m": 730.0, "36m": 1095.0},
+        "early_uptime": 1.0,
+        "early_until": 0.0,
+    }
+    prior = {"multi": "legacy", "m": 1.35, "a_prior": 4.0, "k": 8.0, "b_one": 1.2, "de_one": 0.70}
+    assert choose_blend_180([case], prior) == 0.0
+    stray = dict(prior)
+    stray["blend_180"] = {"weight": 0.4}
+    result = EURPredictor().predict(
+        pd.DataFrame({"days": case["t"], "rate_bblpd": case["q"]}),
+        early_days=180,
+        priors=stray,
+    )
+    assert result["method"] == "modified_hyperbolic"
+    assert result["blend_weight"] is None
+
+
 def test_short_window_uses_the_prior_m_and_stays_finite():
     # Three early rates of a b=1.8 hyperbola. A free b would follow that
     # curve. The app keeps the play prior's m and still stops at the limit.
