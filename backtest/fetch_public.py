@@ -691,7 +691,9 @@ def rebuild_rrc():
     permits_path = RAW_DIR / "daf318"
     download_godrive_file(HORIZONTAL_PAGE, permits_path)
     download_godrive_file(PDQ_PAGE, pdq_path)
-    extract_path = RAW_DIR / "extract.pkl"
+    # v1 of this pickle was Permian-only. A newer PDQ file does not mean the
+    # pickle includes Eagle Ford, so the name changes with the selection.
+    extract_path = RAW_DIR / "extract_v2.pkl"
     if extract_path.exists() and extract_path.stat().st_mtime >= pdq_path.stat().st_mtime:
         print(f"loading {extract_path}", flush=True)
         with extract_path.open("rb") as handle:
