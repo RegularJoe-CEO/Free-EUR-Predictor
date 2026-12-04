@@ -580,6 +580,54 @@ def test_missing_play_cases_keep_the_shipped_relevel():
     assert kept["relevel"]["end_day"] == 365.0
 
 
+def test_year_level_matches_the_last_rate_and_returns_the_barrels_by_day_730():
+    predictor = EURPredictor()
+    days = np.array([15.0, 45.0])
+    rates = np.array([1600.0, 250.0])
+    prior = {
+        "multi": "legacy",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.7,
+        "hyperbolic_60": True,
+        "blend_60": {"weight": 0.4},
+        "one_anchor": {"q_med": 400.0, "s": 1.3, "w": 0.5},
+        "year_level": {"hold_day": 365.0, "pay_day": 730.0, "floor": 0.05},
+    }
+    bare = {k: v for k, v in prior.items() if k != "year_level"}
+    plain, _method = predictor.forecast_parameters(days, rates, bare, early_days=60.0)
+    leveled, _method = predictor.forecast_parameters(days, rates, prior, early_days=60.0)
+    assert len(leveled) == len(plain) + 5
+    # The anchor blend does not pass through the last rate, so the re-anchor has work to do.
+    assert abs(leveled[-5] - 1.0) > 0.05
+    grid = np.arange(1, 1101, dtype=float)
+    base = np.asarray(predictor.curve(grid, *plain), dtype=float)
+    adjusted = np.asarray(predictor.curve(grid, *leveled), dtype=float)
+    # The anchor day is the second fit point. The rate there is the observed rate.
+    anchor = float(days[-1])
+    at_anchor = float(np.interp(anchor, grid, adjusted))
+    assert at_anchor == pytest.approx(float(rates[-1]), rel=0.02)
+    # Day 730 is where the extra barrels have been given back.
+    assert float(np.trapezoid(adjusted[:730], grid[:730])) == pytest.approx(
+        float(np.trapezoid(base[:730], grid[:730])), rel=1e-6
+    )
+    assert float(np.trapezoid(adjusted[:1096], grid[:1096])) == pytest.approx(
+        float(np.trapezoid(base[:1096], grid[:1096])), rel=1e-6
+    )
+    # The first year does move, and the rate stays at least the floor.
+    assert float(np.trapezoid(adjusted[:365], grid[:365])) != pytest.approx(
+        float(np.trapezoid(base[:365], grid[:365])), rel=1e-4
+    )
+    assert np.min(adjusted[:730] / np.maximum(base[:730], 1e-9)) >= 0.05 - 1e-8
+    # A 90-day window does not pick up the 60-day re-anchor.
+    longer = np.array([15.0, 45.0, 75.0])
+    longer_rate = np.array([900.0, 500.0, 320.0])
+    ninety, _method = predictor.forecast_parameters(longer, longer_rate, prior, early_days=90.0)
+    assert len(ninety) == 12
+
+
 def test_relevel_matches_the_last_rate_and_leaves_the_tail():
     predictor = EURPredictor()
     days = np.array([20.0, 50.0])

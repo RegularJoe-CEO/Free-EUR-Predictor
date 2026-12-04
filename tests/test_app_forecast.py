@@ -331,7 +331,7 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert 'target="_blank"' in text
     assert "Three Forks" in text
     assert "31.7%" in text
-    assert "29.9%" in text
+    assert "at or below" in text
 
     app.button(key="try_sample").click().run()
     assert not app.exception

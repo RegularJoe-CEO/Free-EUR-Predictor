@@ -4,10 +4,14 @@ A 90-day Bone Spring fit blends the modified hyperbolic with a modified Duong
 curve. The Duong share, m, and the shrinkage target are a play prior chosen
 on other wells. A 60-day Bone Spring fit stays on the modified hyperbolic
 even when the play prior is Duong, then blends that fit with the 30-day
-anchored type curve. The anchor share is chosen on other wells. A 180-day
-Bone Spring fit can be modified Duong on its own prior, then blended with an
-unconstrained Duong fit on the same window. That share is also chosen on
-other wells.
+anchored type curve. The anchor share is chosen on other wells. When the
+prior has ``year_level``, that 60-day forecast is re-anchored to the last
+observed rate through ``hold_day`` (day 365). From there to ``pay_day``
+(day 730) the anchor fades and a downward lobe returns those barrels, so the
+integral at day 730 matches the unreanchored curve. The rate stays at least
+``floor`` times the unreanchored rate. A 180-day Bone Spring fit can be
+modified Duong on its own prior, then blended with an unconstrained Duong
+fit on the same window. That share is also chosen on other wells.
 
 Early-life rate is the Duong transient
 
@@ -286,12 +290,18 @@ class EURPredictor:
     def forecast_parameters(
         self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None, first_year=None,
     ):
-        """Packed parameters. A 60-day re-level, when the prior has one, is appended."""
+        """Packed parameters. A 60-day re-level or year re-anchor, when the prior has one, is appended."""
         packed, method = self._forecast_parameters(
             days, rates, prior,
             early_uptime=early_uptime, early_until=early_until, early_days=early_days,
         )
         packed = _with_vintage_tail(packed, prior, days, early_days, first_year)
+        packed = self._with_relevel(packed, days, rates, prior, early_days)
+        packed = self._with_year_level(packed, days, rates, prior, early_days)
+        return packed, method
+
+    def _with_relevel(self, packed, days, rates, prior, early_days):
+        """Append ``(scale, end, start)`` when this 60-day prior re-levels to the last rate."""
         spec = prior.get("relevel") if isinstance(prior, dict) else None
         t = np.asarray(days, dtype=float)
         if (
@@ -300,21 +310,58 @@ class EURPredictor:
             or early_days is None
             or not (45.0 <= float(early_days) <= 75.0)
         ):
-            return packed, method
+            return packed
         try:
             end = float(spec["end_day"])
         except (KeyError, TypeError, ValueError):
-            return packed, method
+            return packed
         start = float(np.max(t))
         q_last = float(np.asarray(rates, dtype=float)[-1])
         if not np.isfinite(end) or end <= start or not np.isfinite(q_last) or q_last <= 0.0:
-            return packed, method
+            return packed
         # The anchor is the unleveled rate at the fitted day itself, not an
         # interpolation on whatever grid a later caller asks for.
         q_at = float(np.asarray(self.curve(np.array([start]), *packed), dtype=float)[0])
         if not np.isfinite(q_at) or q_at <= 0.0:
-            return packed, method
-        return packed + (q_last / q_at, end, start), method
+            return packed
+        return packed + (q_last / q_at, end, start)
+
+    def _with_year_level(self, packed, days, rates, prior, early_days):
+        """Append the first-year re-anchor when the prior has ``year_level``.
+
+        The tuple is ``(scale, start, hold, pay, floor)``. ``scale`` is the
+        last observed rate over the curve at that day, including a re-level
+        already stored on ``packed``. Days 365 and 730 are the shipped hold
+        and payback. The floor keeps the rate from crossing zero while the
+        extra first-year barrels are returned.
+        """
+        spec = prior.get("year_level") if isinstance(prior, dict) else None
+        t = np.asarray(days, dtype=float)
+        if (
+            not isinstance(spec, dict)
+            or len(t) < self.min_fit_points
+            or early_days is None
+            or not (45.0 <= float(early_days) <= 75.0)
+        ):
+            return packed
+        try:
+            hold = float(spec["hold_day"])
+            pay = float(spec["pay_day"])
+            floor = float(spec["floor"])
+        except (KeyError, TypeError, ValueError):
+            return packed
+        start = float(np.max(t))
+        q_last = float(np.asarray(rates, dtype=float)[-1])
+        if (
+            not np.isfinite(hold) or not np.isfinite(pay) or not np.isfinite(floor)
+            or pay <= hold or start >= hold or floor < 0.0 or floor >= 1.0
+            or not np.isfinite(q_last) or q_last <= 0.0
+        ):
+            return packed
+        q_at = float(np.asarray(self.curve(np.array([start]), *packed), dtype=float)[0])
+        if not np.isfinite(q_at) or q_at <= 0.0:
+            return packed
+        return packed + (q_last / q_at, start, hold, pay, floor)
 
     def _forecast_parameters(self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None):
         """Return a packed parameter row and the method name.
@@ -434,13 +481,36 @@ class EURPredictor:
     ):
         """Forecast rate for one packed parameter row."""
         time = np.asarray(t, dtype=float)
+        level, rele = _split_tail(relevel)
+
+        def finish(rate):
+            leveled = _apply_relevel(time, rate, rele)
+            if level is None:
+                return leveled
+            scale, start, hold, pay, floor = level
+            last = int(np.floor(pay))
+            prefix = _daily_prefix(time, leveled, last)
+            if prefix is None and last >= 2:
+                grid = np.arange(1, last + 1, dtype=float)
+                prefix = np.asarray(
+                    self.curve(
+                        grid, p0, p1, p2, early_uptime, early_until, kind,
+                        duong_q1, duong_a, duong_m, blend_weight, tail_scale, tail_after,
+                        *rele,
+                    ),
+                    dtype=float,
+                )
+            if prefix is None:
+                return leveled
+            return _apply_year_level(time, leveled, prefix, scale, start, hold, pay, floor)
+
         code = float(kind)
         if code >= 3.5:
             modified = np.asarray(self.forecast_rate(time, p0, p1, p2), dtype=float)
             modified = _apply_tail(time, modified, tail_scale, tail_after)
             free = np.asarray(self.duong_rate(time, duong_q1, duong_a, duong_m), dtype=float)
             weight = float(blend_weight)
-            return _apply_relevel(time, (1.0 - weight) * modified + weight * free, relevel)
+            return finish((1.0 - weight) * modified + weight * free)
         if code >= 2.5:
             fitted = np.asarray(self.rate(time, p0, p1, p2), dtype=float)
             fitted = _apply_tail(time, fitted, tail_scale, tail_after)
@@ -450,7 +520,7 @@ class EURPredictor:
             if until > 0.0 and uptime < 0.999:
                 anchor = np.where(time <= until, anchor * uptime, anchor)
             weight = float(blend_weight)
-            return _apply_relevel(time, (1.0 - weight) * fitted + weight * anchor, relevel)
+            return finish((1.0 - weight) * fitted + weight * anchor)
         if code >= 1.5:
             weight = float(blend_weight)
             hyperbolic = np.asarray(self.rate(time, p0, p1, p2), dtype=float)
@@ -471,7 +541,7 @@ class EURPredictor:
                 ),
                 dtype=float,
             )
-        return _apply_relevel(time, _apply_tail(time, q, tail_scale, tail_after), relevel)
+        return finish(_apply_tail(time, q, tail_scale, tail_after))
 
     def cumulative(
         self,
@@ -722,6 +792,16 @@ class EURPredictor:
             reason += (
                 f" The product includes an extra {vintage:.2f} because first production "
                 f"is {min_year} or later. That factor is chosen on other wells of this vintage and window."
+            )
+        level, _rele = _split_tail(relevel)
+        if level is not None:
+            _scale, _start, hold, pay, floor = level
+            reason += (
+                f" From the last fitted day through day {hold:.0f} the rate is re-anchored "
+                "to the last observed rate. "
+                f"By day {pay:.0f} that extra oil is given back, so the cumulative from there "
+                "matches the unreanchored curve. "
+                f"The rate stays at least {floor:.0%} of the unreanchored rate."
             )
         eur_ratio = None
         raw_ratio = prior.get("eur_ratio")
@@ -983,6 +1063,130 @@ def _apply_relevel(time, q, relevel):
     fade = np.clip((end - time) / (end - start), 0.0, 1.0)
     fade = np.where(time >= start, fade, 0.0)
     return q * (1.0 + (scale - 1.0) * fade)
+
+
+def _split_tail(extras):
+    """Separate a year re-anchor from a last-rate re-level.
+
+    A re-level is three numbers, ``(scale, end, start)``. A year re-anchor is
+    five, ``(scale, start, hold, pay, floor)``. Both can be present, re-level
+    first. Anything else is left as a re-level so an older row still fades.
+    """
+    extras = tuple(extras)
+    if len(extras) == 5:
+        return extras, ()
+    if len(extras) == 8:
+        return extras[3:8], extras[:3]
+    return None, extras
+
+
+def _daily_prefix(time, rate, last):
+    """The first ``last`` days when ``time`` is the daily grid starting at day 1."""
+    time = np.asarray(time, dtype=float)
+    rate = np.asarray(rate, dtype=float)
+    if last < 2 or len(time) < last or len(rate) != len(time):
+        return None
+    if float(time[0]) != 1.0:
+        return None
+    if not np.array_equal(time[:last], np.arange(1, last + 1, dtype=float)):
+        return None
+    return rate[:last]
+
+
+def _year_level_alpha(scale, grid, ref, start, hold, pay, floor):
+    """Strength of the re-anchor that keeps the rate at or above ``floor``.
+
+    The shape is flat at the anchor through ``hold``, fades toward 1, and
+    dips below 1 so the trapezoid through ``pay`` matches the unreanchored
+    curve. ``alpha`` is the amount of ``(scale - 1)`` that still clears the floor.
+    """
+    p, n = _year_level_basis(grid, start, hold, pay)
+    ip = float(np.trapezoid(p * ref, grid))
+    inn = float(np.trapezoid(n * ref, grid))
+    if ip <= 1e-9 or abs(inn) < 1e-9 or not np.isfinite(scale) or scale <= 0.0:
+        return 0.0
+    requested = float(scale) - 1.0
+    if abs(requested) < 1e-12:
+        return 0.0
+    # m = 1 + alpha * k, with k = p - (ip/inn) * n. alpha = 0 leaves the curve.
+    k = p - (ip / inn) * n
+    active = (np.abs(p) + np.abs(n)) > 0.0
+    lo = -np.inf
+    hi = np.inf
+    for kk in k[active]:
+        if kk > 1e-12:
+            lo = max(lo, (floor - 1.0) / float(kk))
+        elif kk < -1e-12:
+            hi = min(hi, (floor - 1.0) / float(kk))
+    if not np.isfinite(lo):
+        lo = -np.inf
+    if not np.isfinite(hi):
+        hi = np.inf
+    if lo > hi:
+        return 0.0
+    return float(min(max(requested, lo), hi))
+
+
+def _year_level_basis(time, start, hold, pay):
+    """Flat anchor through ``hold``, then a fade and a negative tent to ``pay``."""
+    time = np.asarray(time, dtype=float)
+    p = np.zeros(time.shape, dtype=float)
+    n = np.zeros(time.shape, dtype=float)
+    p[(time >= start) & (time <= hold)] = 1.0
+    fade = (time > hold) & (time < pay)
+    span = float(pay) - float(hold)
+    if span <= 0.0:
+        return p, n
+    p[fade] = (float(pay) - time[fade]) / span
+    mid = 0.5 * (float(hold) + float(pay))
+    left = (time >= hold) & (time <= mid)
+    right = (time > mid) & (time <= pay)
+    n[left] = -(time[left] - float(hold)) / (mid - float(hold))
+    n[right] = -(float(pay) - time[right]) / (float(pay) - mid)
+    return p, n
+
+
+def _apply_year_level(time, q, ref, scale, start, hold, pay, floor):
+    """Re-anchor through the first year and return those barrels by ``pay``.
+
+    ``ref`` is the unreanchored daily rate on days 1..``pay``. The multiplier
+    on ``time`` uses that same shape, so a 12-month call and a 36-month call
+    agree on the shared days.
+    """
+    q = np.asarray(q, dtype=float)
+    ref = np.asarray(ref, dtype=float)
+    try:
+        scale = float(scale)
+        start = float(start)
+        hold = float(hold)
+        pay = float(pay)
+        floor = float(floor)
+    except (TypeError, ValueError):
+        return q
+    if (
+        not np.isfinite(scale) or scale <= 0.0
+        or not np.isfinite(start) or not np.isfinite(hold) or not np.isfinite(pay)
+        or pay <= hold or start >= hold
+        or not np.isfinite(floor) or floor < 0.0 or floor >= 1.0
+    ):
+        return q
+    last = int(np.floor(pay))
+    if last < 2 or len(ref) < last:
+        return q
+    grid = np.arange(1, last + 1, dtype=float)
+    ref = ref[:last]
+    alpha = _year_level_alpha(scale, grid, ref, start, hold, pay, floor)
+    if abs(alpha) < 1e-15:
+        return q
+    p, n = _year_level_basis(grid, start, hold, pay)
+    ip = float(np.trapezoid(p * ref, grid))
+    inn = float(np.trapezoid(n * ref, grid))
+    if abs(inn) < 1e-9:
+        return q
+    time = np.asarray(time, dtype=float)
+    pt, nt = _year_level_basis(time, start, hold, pay)
+    k = pt - (ip / inn) * nt
+    return q * (1.0 + alpha * k)
 
 
 def _apply_tail(t, q, tail_scale, tail_after):

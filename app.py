@@ -396,8 +396,9 @@ def _behind(behind, stream: str) -> None:
 def _how() -> None:
     st.markdown(
         "**Method.** Two or more rates are fit with modified Duong. "
-        "m comes from the play you select. The curve is fit to the whole window, "
-        "so it is not pinned to the last rate. "
+        "m comes from the play you select. The curve is fit to the whole window. "
+        "Bone Spring at 60 days is then re-anchored to the last observed rate through day 365, "
+        "and the barrels that adds are given back by day 730, so the later cumulative is unchanged. "
         "Bone Spring stays modified hyperbolic. "
         "One rate cannot identify a decline, so that case is a type curve through the rate you have, "
         "and the page says so. "

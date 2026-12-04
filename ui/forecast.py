@@ -999,8 +999,14 @@ def chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
         lead += (
             f" The fit at the end of the window is {_fmt_rate(model)} {unit},"
             f" and the last measured rate in the window is {_fmt_rate(actual)} {unit}."
-            " The curve is fit to the whole window, so it is not pinned to the last day."
         )
+        if case.is_oil and case.play == "bone_spring" and int(case.fit_window) == 60:
+            lead += (
+                " The 60-day Bone Spring forecast is re-anchored to the last observed rate "
+                "through day 365, and those extra barrels are given back by day 730."
+            )
+        else:
+            lead += " The curve is fit to the whole window, so it is not pinned to the last day."
     parts = [lead, cumulative]
     if log_scale:
         parts.append("Zero rates are omitted on the log scale.")

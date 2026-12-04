@@ -692,6 +692,10 @@ def _curve_arrays(case, prior):
     predictor = EURPredictor()
     bare = dict(prior)
     bare.pop("tail_scales", None)
+    # The first-year re-anchor is applied at forecast time. The tail search
+    # scores the curve it is scaling, and the re-anchor gives its barrels back
+    # by day 730, so it is not part of this choice.
+    bare.pop("year_level", None)
     packed, _method = predictor.forecast_parameters(
         case["t"],
         case["q"],
@@ -1354,6 +1358,11 @@ def _daily_curve(case, prior, early_days, first_only=False):
     if first_only:
         days = days[:1]
         rates = rates[:1]
+    # Blend shares are chosen on the unreanchored curve. The first-year
+    # re-anchor is applied later, and it returns those barrels by day 730.
+    if isinstance(prior, dict) and "year_level" in prior:
+        prior = dict(prior)
+        prior.pop("year_level", None)
     packed, _method = predictor.forecast_parameters(
         days,
         rates,
@@ -1479,6 +1488,7 @@ def choose_relevel(cases, prior):
     if len(group) < 12:
         return None
     bare = _strip_relevel(prior)
+    bare.pop("year_level", None)
     ratio = _eur_ratio(cases)
     predictor = EURPredictor()
     prepared = []

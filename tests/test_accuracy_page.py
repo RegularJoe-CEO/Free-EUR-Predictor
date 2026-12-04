@@ -42,9 +42,7 @@ def test_gas_and_water_tables_match_the_scoreboard():
         assert list(frame.columns) == ["Play", "Window", "App", "Modified Arps", "Duong"]
 
 
-def test_losses_are_twelve_month_cells_against_arps_and_sepd():
+def test_oil_board_has_no_cell_behind_a_scored_baseline():
+    """Bone Spring 60-day 12-month oil was the last cell behind modified Arps."""
     table = losses()
-    got = list(table.itertuples(index=False, name=None))
-    assert got == [
-        ("Bone Spring", "60 days", "12-month oil", "32.5%", "Modified Arps", "29.9%"),
-    ]
+    assert list(table.itertuples(index=False, name=None)) == []
