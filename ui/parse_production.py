@@ -996,8 +996,12 @@ def _anchor_at_first_oil(
     dropped = start > 0 or stop < len(frame)
     if not dropped and len(collapsed) == len(trimmed):
         return frame, None
-    if start > 0:
-        _reanchor_days(collapsed, origin, from_dates=clock_from_dates)
+    # A days column already numbers the clock. Main only shifts a column that
+    # starts at 0, and that shift already happened. Dropping a leading zero
+    # leaves those day numbers where the file put them. A clock built from
+    # the dates is counted again from the first month with oil.
+    if start > 0 and clock_from_dates:
+        _reanchor_days(collapsed, origin, from_dates=True)
     collapsed = collapsed.sort_values("days", kind="mergesort").reset_index(drop=True)
     note = None
     if dropped:

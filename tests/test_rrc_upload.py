@@ -186,7 +186,7 @@ def test_trailing_zero_month_is_left_out_and_a_shut_in_stays():
 
 def test_days_only_leading_zero_month_restarts_the_clock():
     parsed = load_production("days,Oil\n15,0\n45,3100\n75,2800\n")
-    assert parsed.frame["days"].tolist() == pytest.approx([15, 45])
+    assert parsed.frame["days"].tolist() == pytest.approx([45, 75])
     assert parsed.frame["rate_bblpd"].tolist() == pytest.approx([3100 / 30, 2800 / 30])
 
 
@@ -210,9 +210,10 @@ Jan 2019,3100,3100
 Feb 2019,2800,5900
 """
     parsed = load_production(text)
-    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(3100 / 31)
-    assert parsed.frame.iloc[1]["rate_bblpd"] == pytest.approx(2800 / 28)
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(100)
+    assert parsed.frame.iloc[1]["rate_bblpd"] == pytest.approx(100)
     assert parsed.frame.iloc[1]["oil_bbl_month"] == pytest.approx(2800)
+    assert parsed.frame.iloc[1]["rate_bblpd"] != pytest.approx(5900 / 28)
 
 
 def test_one_dated_day_keeps_the_supplied_daily_clock():
@@ -231,7 +232,10 @@ def test_supplied_day_clock_keeps_its_spacing_after_a_leading_zero():
     parsed = load_production(
         "days,Date,BOPD\n15,2019-01-15,0\n50,2019-02-15,600\n85,2019-03-15,420\n"
     )
-    assert parsed.frame["days"].tolist() == pytest.approx([15, 50])
+    # The zero month is left out. The day numbers the file supplied stay put.
+    # Rewriting them to calendar midpoints would put March at day 43.5 and
+    # pull that rate into a 45-day fit.
+    assert parsed.frame["days"].tolist() == pytest.approx([50, 85])
     assert parsed.frame["rate_bblpd"].tolist() == pytest.approx([600, 420])
     assert list(parsed.frame["date"]) == ["2019-02-15", "2019-03-15"]
 
