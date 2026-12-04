@@ -419,8 +419,9 @@ def fit_coverage(window_days: int, play: str | None = None, path: Path | None = 
     sample = PLAY_SAMPLE.get(play or "", "")
     if sample and "sample" in matched.columns:
         narrowed = matched[matched["sample"] == sample]
-        if not narrowed.empty:
-            matched = narrowed
+        if narrowed.empty:
+            return None
+        matched = narrowed
     if matched.empty:
         return None
     record = matched.iloc[0]

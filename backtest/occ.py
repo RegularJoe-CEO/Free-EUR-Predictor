@@ -142,11 +142,13 @@ def net_filing_rows(rows):
 
     The export repeats each filing: one row with the producer and purchaser
     names blank, and one row with those names filled. The volumes match.
-    Named rows are kept. A filing that has no named twin is kept from the
-    blank row. Different purchaser lines in the same month are summed, and so
-    are amendment rows (a negative reversal plus the replacement). Product 1
-    is oil. Product 5 is gas. Reclaimed oil and natural-gas liquids are not
-    either stream.
+    Each filing is exported twice, once with names and once without. The
+    larger of those two counts is kept, so a blank-only filing that shares a
+    volume with a different named filing is not dropped, and a named row is
+    not added to its blank twin. Different purchaser lines in the same month
+    are summed, and so are amendment rows (a negative reversal plus the
+    replacement). Product 1 is oil. Product 5 is gas. Reclaimed oil and
+    natural-gas liquids are not either stream.
     """
     counts = defaultdict(lambda: [0, 0])
     for row in rows:
@@ -168,7 +170,7 @@ def net_filing_rows(rows):
             slot[1] += 1
     totals = defaultdict(lambda: {"oil": 0.0, "gas": 0.0})
     for (digits, ym, stream, vol_key, _producer, _purchaser), (named, blank) in counts.items():
-        keep = named if named else blank
+        keep = max(named, blank)
         if keep:
             totals[(digits, ym)][stream] += keep * float(vol_key)
     return totals

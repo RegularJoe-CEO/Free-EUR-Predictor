@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from backtest.priors import SEED, assign_folds
+from backtest.priors import SEED, UNTUNED_PLAYS, assign_folds
 
 EUR_K_PATH = Path(__file__).resolve().parent / "eur_k.json"
 
@@ -148,6 +148,14 @@ def _choose_k(rows, wells, incumbent=None):
     return best
 
 
+def _without_untuned(rows, wells):
+    """Plays with no shipped prior stay on the curve EUR and out of the search."""
+    keep = ~wells["play"].astype(str).isin(UNTUNED_PLAYS)
+    wells = wells.loc[keep].copy()
+    rows = rows.loc[~rows["play"].astype(str).isin(UNTUNED_PLAYS)].copy()
+    return rows, wells
+
+
 def apply_eur_ratios(errors, incumbents=None):
     """Replace current-app EUR forecasts with forecast_36 times the held-out ratio.
 
@@ -155,11 +163,12 @@ def apply_eur_ratios(errors, incumbents=None):
     basin chooses its own k and its own pool, using only that basin's wells.
     ``incumbents`` maps a region to ``{fold: k}``. A stored k is kept when no
     other k cuts the inner-fold EUR error by more than ``K_MIN_GAIN``.
+    A play in ``UNTUNED_PLAYS`` is left on the curve EUR. It is not calibrated
+    and its wells are not part of another play's ratio.
     """
     incumbents = incumbents or {}
     rows, wells = _well_frame(errors)
-    wells = wells.copy()
-    rows = rows.copy()
+    rows, wells = _without_untuned(rows, wells)
     wells["region"] = wells["play"].map(play_region)
     rows["region"] = rows["play"].map(play_region)
     assignments = {}
@@ -245,8 +254,7 @@ def write_eur_k(report, path=EUR_K_PATH):
 def shipped_ratios(errors):
     """One ratio and one k per play, each chosen inside that play's basin."""
     rows, wells = _well_frame(errors)
-    wells = wells.copy()
-    rows = rows.copy()
+    rows, wells = _without_untuned(rows, wells)
     wells["region"] = wells["play"].map(play_region)
     rows["region"] = rows["play"].map(play_region)
     ratios = {}

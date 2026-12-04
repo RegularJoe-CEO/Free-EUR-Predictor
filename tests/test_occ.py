@@ -80,6 +80,26 @@ def test_net_filing_rows_drops_the_nameless_twin_and_sums_purchaser_lines():
     })
     totals = net_filing_rows(rows)
     assert totals[("07321873000000", "202603")]["oil"] == 566
+    # One named/blank pair plus a second identical blank-only filing is two filings.
+    extra = [
+        {
+            "pun": "01120768600000", "period": "2012-04-30", "product": "Crude Oil - 1",
+            "volume": "100", "producer_no": "1", "purchaser_no": "2",
+            "producer_name": "OPERATOR", "purchaser_name": "BUYER",
+        },
+        {
+            "pun": "01120768600000", "period": "2012-04-30", "product": "Crude Oil - 1",
+            "volume": "100", "producer_no": "1", "purchaser_no": "2",
+            "producer_name": "", "purchaser_name": "",
+        },
+        {
+            "pun": "01120768600000", "period": "2012-04-30", "product": "Crude Oil - 1",
+            "volume": "100", "producer_no": "1", "purchaser_no": "2",
+            "producer_name": "", "purchaser_name": "",
+        },
+    ]
+    extra_totals = net_filing_rows(extra)
+    assert extra_totals[("01120768600000", "201204")]["oil"] == 200
     assert totals[("07321873000000", "202609")]["oil"] == 235
     assert totals[("07321873000000", "202601")]["gas"] == -3298
     assert totals[("07321873000000", "202609")]["gas"] == 0
@@ -108,6 +128,55 @@ def test_cached_wells_are_single_well_woodford_or_meramec_puns():
     assert wells["n_months"].astype(int).min() >= 36
     assert set(production["well_id"]) == set(wells["well_id"])
     assert production.groupby("well_id").size().min() >= 36
+
+
+def test_untuned_play_keeps_the_curve_eur():
+    from backtest.eur_ratio import apply_eur_ratios
+
+    rows = []
+    for play, well_id in (("wolfcamp", "w1"), ("wolfcamp", "w2"), ("scoop_stack", "s1")):
+        for window in ("30d", "60d", "90d", "180d"):
+            for target, actual, forecast in (
+                ("36m", 1000.0, 800.0),
+                ("eur", 2000.0, 900.0),
+            ):
+                rows.append({
+                    "well_id": well_id,
+                    "play": play,
+                    "fit_window": window,
+                    "model": "current_app",
+                    "target": target,
+                    "actual_bbl": actual,
+                    "forecast_bbl": forecast,
+                    "pct_error": (forecast - actual) / actual * 100.0,
+                })
+    frame = pd.DataFrame(rows)
+    updated, report = apply_eur_ratios(frame)
+    scoop = updated[(updated["play"] == "scoop_stack") & (updated["target"] == "eur")]
+    assert set(scoop["forecast_bbl"]) == {900.0}
+    assert "scoop_stack" not in {row["play"] for row in report}
+
+
+def test_missing_coverage_sample_is_not_another_basin(tmp_path):
+    from ui.hindcast_band import fit_coverage
+
+    path = tmp_path / "fit_diagnostics.csv"
+    path.write_text(
+        "sample,fit_window,n_wells,n_fit,fit_rate,n_prior,n_underdetermined,median_m\n"
+        "texas,30d,462,462,1.0,462,462,1.2\n"
+    )
+    assert fit_coverage(30, "scoop_stack", path) is None
+    texas = fit_coverage(30, "wolfcamp", path)
+    assert texas is not None and texas.n_wells == 462
+
+
+def test_scoop_coverage_is_its_own_sample():
+    from ui.hindcast_band import fit_coverage
+
+    row = fit_coverage(30, "scoop_stack")
+    assert row is not None
+    assert row.sample == "scoop_stack"
+    assert row.n_wells == 240
 
 
 def test_oil_score_covers_every_cached_well():
