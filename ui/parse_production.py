@@ -240,8 +240,9 @@ def _is_api_header(norm: str) -> bool:
         return True
     if not norm.startswith("api"):
         return False
-    # API_COUNTY_CODE and API_UNIQUE_NO are pieces of an API, not the well id.
-    return not any(word in norm for word in ("county", "unique"))
+    # State, county, and unique number are pieces of an API, not the well id.
+    # API_STATE_CODE is 42 for every Texas well, so it cannot separate wells.
+    return not (_tokens(norm) & {"county", "unique", "state"})
 
 
 def _mentions_oil(norm: str) -> bool:
@@ -369,7 +370,7 @@ def _parse_rrc(text: str) -> ParseResult:
         "Read as a Texas RRC lease production table. Monthly oil was divided by the days in each month. "
         "Each month is placed at its midpoint."
     ]
-    return _finish(frame, "monthly", "monthly volume", notes)
+    return _finish(frame, "monthly", "monthly volume", notes, clock_from_dates=True)
 
 
 def _cell_number(row: list[str], index: int | None) -> float:
@@ -489,12 +490,18 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
             "Missing a date column. Expected Date, CYCLE_YEAR and CYCLE_MONTH, CYCLE_YEAR_MONTH, or days. "
             f"Columns in the file: {_column_list(frame)}."
         )
+    daily_clock = has_days and _day_numbers_are_daily(day_numbers)
     if has_dates and not has_days:
         use_dates = True
     elif has_days and not has_dates:
         use_dates = False
+    elif daily_clock:
+        # The file already numbers each day. One dated row keeps that clock
+        # instead of being divided by the length of its month.
+        use_dates = False
     else:
-        # Both are present. A volume needs the calendar length; a rate can keep the day numbers.
+        # Both are present and the day numbers are monthly. A volume needs the
+        # calendar length. A rate keeps the day numbers.
         use_dates = oil[1] == "oil_volume"
 
     notes: list[str] = []
@@ -568,7 +575,7 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
         built["gas_mcf_month"] = gas_month
     if water_month is not None:
         built["water_bbl_month"] = water_month
-    return _finish(built, cadence, oil_basis, notes)
+    return _finish(built, cadence, oil_basis, notes, clock_from_dates=use_dates)
 
 
 def _pick(frame, columns, rate_role: str, volume_role: str) -> tuple[object, str] | None:
@@ -583,7 +590,9 @@ def _pick(frame, columns, rate_role: str, volume_role: str) -> tuple[object, str
     volumes = [item for item in columns if item[2] == volume_role]
 
     def rank(item):
-        return (_positive_total(frame, item[0]), _column_score(item))
+        # The header decides production versus cumulative. The total only
+        # breaks a tie, and only among columns that actually have oil.
+        return (_column_score(item), _positive_total(frame, item[0]))
 
     positive_rates = [item for item in rates if _positive_total(frame, item[0]) > 0]
     if positive_rates:
@@ -638,8 +647,8 @@ def _column_score(item: tuple[object, str, str | None]) -> float:
     tokens = _tokens(norm)
     if "oil" in tokens and "cond" not in tokens and "condensate" not in tokens:
         score += 3
-    if tokens & {"csgd", "casinghead"} or "casing head" in norm:
-        score += 1
+    if tokens & {"cum", "cumulative"} or "cumul" in norm:
+        score -= 25
     if any(word in norm for word in ("disposition", "sales", "sold", "flare")):
         score -= 25
     return score
@@ -697,11 +706,16 @@ def _days_from_dates(dates: pd.Series) -> tuple[str, np.ndarray, np.ndarray]:
             "The date column could not be read. Use YYYY-MM-DD, YYYY-MM, YYYYMM, or Jan 2016."
         )
     ordered = dates.copy()
-    # Duplicate cycles would pull the median toward zero. One dated row is a
-    # month: an RRC export's first line is still monthly oil, not one day.
+    # Duplicate cycles would pull the median toward zero. A lone month-start
+    # date (Jan 2019, YYYY-MM, or CYCLE_YEAR_MONTH) is one month. A lone
+    # mid-month date is one day.
     unique = valid.drop_duplicates().sort_values()
     deltas = unique.diff().dt.days.dropna()
-    median_step = float(deltas.median()) if len(deltas) else 30.0
+    if len(deltas) == 0:
+        only = pd.Timestamp(unique.iloc[0])
+        median_step = 30.0 if int(only.day) == 1 else 1.0
+    else:
+        median_step = float(deltas.median())
     cadence = "monthly" if median_step >= 20 else "daily"
     first = valid.min()
     day_values = []
@@ -722,6 +736,18 @@ def _days_from_dates(dates: pd.Series) -> tuple[str, np.ndarray, np.ndarray]:
             day_values.append(float((stamp.normalize() - first.normalize()).days) + 1.0)
             divisors.append(1.0)
     return cadence, np.asarray(day_values, dtype=float), np.asarray(divisors, dtype=float)
+
+
+def _day_numbers_are_daily(day_numbers: pd.Series) -> bool:
+    """True when the numbered clock is a day count, including a single small day."""
+    values = day_numbers.to_numpy(dtype=float)
+    finite = values[np.isfinite(values)]
+    if len(finite) == 0:
+        return False
+    if len(finite) == 1:
+        return float(finite[0]) <= 40.0
+    step = float(np.median(np.diff(np.sort(finite))))
+    return step <= 20.0
 
 
 def _clean_day_numbers(day_numbers: pd.Series) -> tuple[str, np.ndarray, str | None]:
@@ -947,7 +973,9 @@ def _filter_well(frame: pd.DataFrame, well: str | None) -> pd.DataFrame:
     return frame.loc[keys == well].copy()
 
 
-def _anchor_at_first_oil(frame: pd.DataFrame, cadence: str) -> tuple[pd.DataFrame, str | None]:
+def _anchor_at_first_oil(
+    frame: pd.DataFrame, cadence: str, *, clock_from_dates: bool
+) -> tuple[pd.DataFrame, str | None]:
     """Drop blank or zero months outside the first and last oil month.
 
     The hindcast starts the day clock at the first month with oil greater
@@ -969,7 +997,7 @@ def _anchor_at_first_oil(frame: pd.DataFrame, cadence: str) -> tuple[pd.DataFram
     if not dropped and len(collapsed) == len(trimmed):
         return frame, None
     if start > 0:
-        _reanchor_days(collapsed, origin)
+        _reanchor_days(collapsed, origin, from_dates=clock_from_dates)
     collapsed = collapsed.sort_values("days", kind="mergesort").reset_index(drop=True)
     note = None
     if dropped:
@@ -1009,8 +1037,10 @@ def _collapse_same_month(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.loc[chosen].reset_index(drop=True)
 
 
-def _reanchor_days(frame: pd.DataFrame, origin_day: float) -> None:
-    if "date" in frame.columns:
+def _reanchor_days(frame: pd.DataFrame, origin_day: float, *, from_dates: bool) -> None:
+    # A clock that came from a days column keeps its spacing. Only a clock we
+    # built from the calendar is rebuilt from the first month that has oil.
+    if from_dates and "date" in frame.columns:
         dates = pd.to_datetime(frame["date"], errors="coerce")
         if dates.notna().any():
             _cadence, days, _divisors = _days_from_dates(dates)
@@ -1023,10 +1053,17 @@ def _reanchor_days(frame: pd.DataFrame, origin_day: float) -> None:
     frame["days"] = days - (float(finite[0]) - float(origin_day))
 
 
-def _finish(frame: pd.DataFrame, cadence: str, oil_basis: str, notes: list[str]) -> ParseResult:
+def _finish(
+    frame: pd.DataFrame,
+    cadence: str,
+    oil_basis: str,
+    notes: list[str],
+    *,
+    clock_from_dates: bool = False,
+) -> ParseResult:
     keep = frame[np.isfinite(frame["days"].to_numpy(dtype=float))].copy()
     keep = keep.sort_values("days", kind="mergesort").reset_index(drop=True)
-    keep, anchor_note = _anchor_at_first_oil(keep, cadence)
+    keep, anchor_note = _anchor_at_first_oil(keep, cadence, clock_from_dates=clock_from_dates)
     if anchor_note:
         notes = [*notes, anchor_note]
     for column in ("rate_mscfd", "rate_bwpd", "oil_bbl_month", "gas_mcf_month", "water_bbl_month"):

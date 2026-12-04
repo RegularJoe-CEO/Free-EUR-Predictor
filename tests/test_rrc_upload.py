@@ -190,6 +190,52 @@ def test_days_only_leading_zero_month_restarts_the_clock():
     assert parsed.frame["rate_bblpd"].tolist() == pytest.approx([3100 / 30, 2800 / 30])
 
 
+def test_api_state_code_is_not_the_well_id():
+    text = """API_STATE_CODE,API_NUMBER,Date,Oil
+42,4232911111,2019-01-01,3100
+42,4232911111,2019-02-01,2800
+42,4232922222,2019-01-01,1500
+42,4232922222,2019-02-01,1400
+"""
+    wells = list_wells(text)
+    assert len(wells) == 2
+    chosen = load_production(text, well=next(well.key for well in wells if "4232911111" in well.key))
+    assert chosen.n_rows == 2
+    assert chosen.frame.iloc[0]["rate_bblpd"] == pytest.approx(3100 / 31)
+
+
+def test_production_beats_a_larger_cumulative_column():
+    text = """Date,Oil Production (BBL),Oil Cumulative (BBL)
+Jan 2019,3100,3100
+Feb 2019,2800,5900
+"""
+    parsed = load_production(text)
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(3100 / 31)
+    assert parsed.frame.iloc[1]["rate_bblpd"] == pytest.approx(2800 / 28)
+    assert parsed.frame.iloc[1]["oil_bbl_month"] == pytest.approx(2800)
+
+
+def test_one_dated_day_keeps_the_supplied_daily_clock():
+    parsed = load_production("days,Date,Oil (BBL)\n1,2019-01-15,3100\n")
+    assert parsed.cadence == "daily"
+    assert parsed.oil_basis == "daily volume"
+    assert parsed.frame.iloc[0]["days"] == pytest.approx(1)
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(3100)
+    lone_month = load_production("Date,Oil (BBL)\nJan 2019,3100\n")
+    assert lone_month.cadence == "monthly"
+    assert lone_month.frame.iloc[0]["rate_bblpd"] == pytest.approx(3100 / 31)
+    assert lone_month.frame.iloc[0]["days"] == pytest.approx(15.5)
+
+
+def test_supplied_day_clock_keeps_its_spacing_after_a_leading_zero():
+    parsed = load_production(
+        "days,Date,BOPD\n15,2019-01-15,0\n50,2019-02-15,600\n85,2019-03-15,420\n"
+    )
+    assert parsed.frame["days"].tolist() == pytest.approx([15, 50])
+    assert parsed.frame["rate_bblpd"].tolist() == pytest.approx([600, 420])
+    assert list(parsed.frame["date"]) == ["2019-02-15", "2019-03-15"]
+
+
 def test_streamlit_picks_one_lease_and_shows_a_forecast():
     from streamlit.testing.v1 import AppTest
 

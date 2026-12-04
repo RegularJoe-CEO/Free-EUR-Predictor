@@ -166,6 +166,7 @@ def test_header_roles():
     assert classify_header("API") == "api"
     assert classify_header("API_NUMBER") == "api"
     assert classify_header("API_COUNTY_CODE") is None
+    assert classify_header("API_STATE_CODE") is None
     assert classify_header("CYCLE_YEAR") == "year"
     assert classify_header("CYCLE_MONTH") == "month"
     assert classify_header("CYCLE_YEAR_MONTH") == "date"
