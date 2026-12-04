@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -19,6 +20,50 @@ EXPECTED_WELLS = {
     "dj_basin": 120,
 }
 MAIN_WELL_IDS = Path(__file__).parent / "fixtures" / "main_well_ids.json"
+MAIN_SCOREBOARD = Path(__file__).parent / "fixtures" / "scoreboard_main_1bd6d02.csv"
+SCOREBOARD = ROOT / "backtest" / "results" / "scoreboard.csv"
+MAX_REGRESSION_POINTS = 2.0
+
+
+def _stream_frame(frame):
+    if "stream" not in frame.columns:
+        return frame.assign(stream="oil")
+    out = frame.copy()
+    out["stream"] = out["stream"].fillna("oil").astype(str).str.strip().replace({"": "oil"})
+    return out
+
+
+def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
+    """Flow adoption may move a current-app cell, and not by more than 2 points.
+
+    Modified Arps, Duong, and SEPD stay on main's numbers in every stream.
+    """
+    main = _stream_frame(pd.read_csv(MAIN_SCOREBOARD))
+    current = _stream_frame(pd.read_csv(SCOREBOARD))
+    current = current[current["model"].isin(set(main["model"]))]
+    keys = ["stream", "play", "fit_window", "target", "model"]
+    merged = main.merge(current, on=keys, suffixes=("_main", "_now"))
+    assert len(merged) == len(main) == len(current)
+    app = merged[merged["model"] == "current_app"]
+    worse = app[
+        app["median_abs_pct_error_now"] > app["median_abs_pct_error_main"] + MAX_REGRESSION_POINTS + 1e-9
+    ]
+    assert worse.empty, worse[
+        ["stream", "play", "fit_window", "target", "median_abs_pct_error_main", "median_abs_pct_error_now"]
+    ].to_string(index=False)
+    baselines = merged[merged["model"] != "current_app"]
+    for column in (
+        "n_wells",
+        "n_scored",
+        "median_abs_pct_error",
+        "p10_pct_error",
+        "p90_pct_error",
+        "bias_signed_median_pct",
+    ):
+        left = baselines[f"{column}_main"]
+        right = baselines[f"{column}_now"]
+        assert left.isna().eq(right.isna()).all()
+        assert np.allclose(left.to_numpy(dtype=float), right.to_numpy(dtype=float), equal_nan=True)
 
 
 def test_stream_cache_covers_the_oil_wells_without_a_network_call():

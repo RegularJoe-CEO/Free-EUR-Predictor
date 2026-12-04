@@ -55,7 +55,7 @@ MIN_TAIL_POSITIVE_MONTHS = 12
 # same 6% effective annual floor the modified-hyperbolic baseline uses.
 TAIL_D_FLOOR_EFFECTIVE_ANNUAL = 0.06
 MAX_TAIL_YEARS = 40.0
-MODELS = ("current_app", "modified_arps", "duong", "sepd")
+MODELS = ("current_app", "modified_arps", "duong", "sepd", "flow_regime", "flow_blend")
 # bone_spring then wolfcamp matches the original Texas scoreboard order.
 # Bakken benches follow so a regenerated file appends them. Midland and the
 # DJ Basin stay after the plays that were already on main.

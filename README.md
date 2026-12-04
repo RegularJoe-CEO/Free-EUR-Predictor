@@ -16,28 +16,30 @@ Held-out median absolute percent error on 36-month cumulative oil is in [BACKTES
 | Bone Spring | 44.7% | 48.6% | 27.1% | 19.7% |
 | Eagle Ford | 37.0% | 25.8% | 17.5% | 10.1% |
 | Middle Bakken | 27.1% | 29.9% | 25.5% | 23.6% |
-| Three Forks | 24.6% | 28.3% | 23.4% | 19.1% |
+| Three Forks | 24.6% | 28.3% | 23.1% | 19.1% |
 | Midland | 30.2% | 21.9% | 18.1% | 12.4% |
 | DJ Basin | 40.9% | 30.2% | 18.4% | 18.0% |
 
-At 180 days the app is ahead of Duong on Wolfcamp (15.8% vs 23.2%), Bone Spring (19.7% vs 23.7%), Eagle Ford (10.1% vs 17.2%), Middle Bakken (23.6% vs 32.6%), Three Forks (19.1% vs 30.9%), Midland (12.4% vs 15.8%), and DJ Basin (18.0% vs 31.8%). At 90 days the app is ahead of Duong on Wolfcamp (30.5% vs 46.2%), Bone Spring (27.1% vs 48.9%), Eagle Ford (17.5% vs 36.0%), Middle Bakken (25.5% vs 42.6%), Three Forks (23.4% vs 42.9%), Midland (18.1% vs 41.0%), and DJ Basin (18.4% vs 67.2%). Duong is not scored at 30 or 60 days. The app beats Duong in every scored oil cell, including Three Forks at 12 months on a 90-day fit: 19.0% against 25.2% for Duong. It does not beat modified Arps in every cell. Bone Spring at 12 months on a 60-day fit is 31.5% against Arps 29.9%. Wolfcamp at 12 months on a 60-day fit is 33.9% against Arps 32.5%. On 36-month oil and late-life EUR the app is ahead of modified Arps, Duong, and SEPD in every play and window.
+At 180 days the app is ahead of Duong on Wolfcamp (15.8% vs 23.2%), Bone Spring (19.7% vs 23.7%), Eagle Ford (10.1% vs 17.2%), Middle Bakken (23.6% vs 32.6%), Three Forks (19.1% vs 30.9%), Midland (12.4% vs 15.8%), and DJ Basin (18.0% vs 31.8%). At 90 days the app is ahead of Duong on Wolfcamp (30.5% vs 46.2%), Bone Spring (27.1% vs 48.9%), Eagle Ford (17.5% vs 36.0%), Middle Bakken (25.5% vs 42.6%), Three Forks (23.1% vs 42.9%), Midland (18.1% vs 41.0%), and DJ Basin (18.4% vs 67.2%). Duong is not scored at 30 or 60 days. The app beats Duong in every scored oil cell, including Three Forks at 12 months on a 90-day fit: 19.1% against 25.2% for Duong. It does not beat modified Arps in every cell. Bone Spring at 12 months on a 60-day fit is 31.5% against Arps 29.9%. Wolfcamp at 12 months on a 60-day fit is 33.9% against Arps 32.5%. On 36-month oil and late-life EUR the app is ahead of modified Arps, Duong, and SEPD in every play and window.
 
 Gas uses that same model on the gas stream. Water uses it where the public file reports water (Middle Bakken, Three Forks, and the DJ Basin). The gas and water priors are the files shipped on main, applied to every well. Texas RRC oil leases have casinghead gas and no water column. Two Wolfcamp leases and one Eagle Ford lease reported no casinghead gas and are not in the gas rows. Median absolute percent error on 36-month cumulative volume:
 
 | Play | Stream | 30-day fit | 60-day fit | 90-day fit | 180-day fit |
 | --- | --- | --- | --- | --- | --- |
-| Wolfcamp | Gas | 45.8% | 53.6% | 40.3% | 34.2% |
+| Wolfcamp | Gas | 45.8% | 50.5% | 40.3% | 34.2% |
 | Bone Spring | Gas | 56.8% | 43.8% | 40.9% | 28.4% |
 | Eagle Ford | Gas | 44.0% | 33.9% | 26.9% | 24.1% |
 | Middle Bakken | Gas | 45.3% | 44.2% | 40.2% | 31.4% |
 | Three Forks | Gas | 43.1% | 43.4% | 37.8% | 26.0% |
-| Midland | Gas | 44.0% | 46.9% | 43.1% | 35.5% |
+| Midland | Gas | 44.0% | 46.9% | 40.2% | 35.5% |
 | DJ Basin | Gas | 41.8% | 47.5% | 38.5% | 40.0% |
 | Middle Bakken | Water | 34.0% | 32.4% | 26.5% | 20.3% |
 | Three Forks | Water | 31.6% | 27.1% | 25.8% | 19.6% |
 | DJ Basin | Water | 98.9% | 75.3% | 38.1% | 28.1% |
 
 Bias, late-life EUR, and the Arps, Duong, and SEPD columns are in [BACKTEST.md](BACKTEST.md). Oil scores every well at 12, 24, and 36 months, including a rising two-point window, which uses the one-point prior the app returns. Modified Arps, Duong, and SEPD skip wells they cannot fit. The Scored column says how many. Gas and water on this board are the held-out search from main's code on the expanded wells, because this branch's gas and water re-search was more than 2 points worse. On 36-month gas the app misses modified Arps at Bone Spring 60 days (43.8% vs 42.8%) and DJ Basin 60 days (47.5% vs 47.4%) and 90 days (38.5% vs 37.7%). It misses Duong at Wolfcamp 180 days (34.2% vs 32.9%) and Midland 180 days (35.5% vs 32.1%). A forecast that multiplies the oil curve by early-life gas/oil beat the direct gas fit on 8 of 56 cells, so the app does not use it. DJ Basin water at 60 days is 75.3% against 63.5% for modified Arps, on all 120 wells.
+
+Three cells blend that forecast with a late-life flow regime. The blend is kept only when held-out late-life EUR median absolute error falls by at least 2 points, no horizon is more than 2 points worse, absolute EUR bias does not grow by more than 10 points, and a play with wells under 108 months does not get worse on that subset. The page weight is that same rule on every well of the play. Oil: Three Forks at 90 days, weight 0.1, EUR 33.9% to 31.8%, bias −17.8 to −15.7. Gas: Midland at 90 days, weight 0.1, EUR 54.1% to 51.5%, bias +2.9 to −6.4; Wolfcamp at 60 days, weight 0.2, EUR 63.9% to 61.6%, bias −31.7 to −38.2. Wolfcamp's 108-month EUR moves from 61.6% to 59.5%. Bone Spring oil at 60 days stays on the current app: the 108-month subset there would move from 32.9% to 39.2%.
 
 ## Error band
 

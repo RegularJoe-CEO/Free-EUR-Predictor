@@ -426,6 +426,13 @@ def _score_stream(stream, production, streams):
                 folds.extend(play_folds)
     combined = pd.concat(errors, ignore_index=True)
     combined, ratio_rows = _attach_ratios(combined, shipped)
+    from backtest.flow_regime import attach_flow, merge_stream_adoption, _shipped_map, _weights_map
+
+    play_wells = frame[["well_id", "play"]].drop_duplicates("well_id")
+    # Keep the pre-adoption current-app rows in the file this returns.
+    # The scoreboard copy is built in score() from the adoption file.
+    combined, adopted, full, report = attach_flow(combined, play_wells, frame)
+    merge_stream_adoption(stream, adopted, full, _weights_map(report), _shipped_map(report))
     combined.insert(0, "stream", stream)
     return combined, shipped, folds, ratio_rows
 
@@ -505,8 +512,18 @@ def score():
         errors = _score_held_out(stream, production, streams)
         if errors is None:
             continue
-        errors.to_csv(RESULTS_DIR / f"{stream}_errors.csv", index=False)
-        tables.append((stream, errors))
+        from backtest.flow_regime import (
+            apply_adoption, attach_flow, merge_stream_adoption, _shipped_map, _weights_map,
+        )
+
+        plain = errors.drop(columns=["stream"], errors="ignore")
+        frame = production_for_stream(production, streams, stream)
+        wells = frame[["well_id", "play"]].drop_duplicates("well_id")
+        combined, adopted, full, report = attach_flow(plain, wells, frame)
+        merge_stream_adoption(stream, adopted, full, _weights_map(report), _shipped_map(report))
+        combined.insert(0, "stream", stream)
+        combined.to_csv(RESULTS_DIR / f"{stream}_errors.csv", index=False)
+        tables.append((stream, apply_adoption(combined, combined, adopted)))
         _write_gor(stream, errors, production, streams)
     if not tables:
         raise SystemExit("no stream rows to score")
@@ -658,7 +675,7 @@ def stream_markdown():
     lines = [
         "## Gas and water",
         "",
-        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.",
+        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.",
         "",
         "Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.",
         "",
@@ -666,8 +683,15 @@ def stream_markdown():
         "",
     ]
     labels = {"gas": "Gas", "water": "Water", "36m": "36-month cum", "eur": "late-life EUR"}
-    models = ("current_app", "modified_arps", "duong", "sepd")
-    model_label = {"current_app": "current app", "modified_arps": "modified Arps", "duong": "Duong", "sepd": "SEPD"}
+    models = ("current_app", "modified_arps", "duong", "sepd", "flow_regime", "flow_blend")
+    model_label = {
+        "current_app": "current app",
+        "modified_arps": "modified Arps",
+        "duong": "Duong",
+        "sepd": "SEPD",
+        "flow_regime": "flow regime",
+        "flow_blend": "flow blend",
+    }
     for stream in STREAM_ORDER:
         part = streams[streams["stream"] == stream]
         if part.empty:

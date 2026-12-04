@@ -169,7 +169,7 @@ def compute_case(
     try:
         result = EURPredictor(economic_limit=economic_limit).predict(
             frame, early_days=float(fit_window), rate_col=rate_col, play=play,
-            priors=stream_priors, use_eur_ratio=use_ratio,
+            priors=stream_priors, use_eur_ratio=use_ratio, stream=stream,
         )
     except Exception as exc:
         result = {"ok": False, "reason": str(exc), "method": "not_enough_data", "n_points": 0}
@@ -236,7 +236,7 @@ def compute_case(
         and forecast_rate[-1] > economic_limit * 1.001
     )
     # qi/di/b are q1/a/m on a Duong fit. The b cap is a hyperbolic limit.
-    b_at_cap = method not in ("modified_duong", "duong_blend") and b >= EURPredictor.b_max - 1e-3
+    b_at_cap = method not in ("modified_duong", "duong_blend", "flow_regime", "flow_blend") and b >= EURPredictor.b_max - 1e-3
     if method == "modified_hyperbolic" and arps.ok and arps.qi is not None:
         arps.matches_model = bool(
             np.allclose([qi, di, b], [arps.qi, arps.di, arps.b], rtol=1e-4, atol=1e-5)
@@ -676,6 +676,21 @@ def _rate_unit(case: ForecastCase) -> str:
 def parameter_text(case: ForecastCase) -> str:
     if not case.ok or case.qi is None or case.b is None or case.di is None:
         return ""
+    if case.method == "flow_regime":
+        return (
+            f"Linear flow. q1 {case.qi:,.1f} {_rate_unit(case)}, "
+            f"exponent n {case.b:.2f}. "
+            f"The play prior switches to boundary-dominated flow after that. "
+            f"{case.n_points} rates in the fit window.{_year_life(case)}"
+        )
+    if case.method == "flow_blend":
+        share = ""
+        if case.blend_weight is not None:
+            share = f" Flow-regime share {case.blend_weight:.0%}."
+        return (
+            f"Current fit blended with linear-then-boundary flow.{share} "
+            f"{case.n_points} rates in the fit window.{_year_life(case)}"
+        )
     if case.method == "anchor_blend":
         share = ""
         if case.blend_weight is not None:

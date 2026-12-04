@@ -507,6 +507,7 @@ class EURPredictor:
         early_uptime=1.0,
         early_until=0.0,
         use_eur_ratio=True,
+        stream="oil",
     ):
         """Forecast from ``days`` and ``rate_col`` inside ``early_days``.
 
@@ -710,6 +711,66 @@ class EURPredictor:
             )
         else:
             eur_ratio = None
+        if play:
+            # Lazy import: the flow module pulls in the hindcast, which imports this class.
+            from backtest.flow_regime import adoption_for, blend_series, forecast_curve
+
+            cell = adoption_for(play, early_days, stream=stream)
+            if cell is not None:
+                try:
+                    flow_days, flow_rate, _flow_volume, flow_q1, flow_n = forecast_curve(
+                        t, q,
+                        {"t_elf": cell["t_elf"], "d": cell["d"], "b": cell["b"]},
+                        early_uptime=uptime,
+                        early_until=until,
+                        q_limit=self.economic_limit,
+                        max_day=self.forecast_days,
+                    )
+                except (ValueError, FloatingPointError, OverflowError):
+                    flow_days = None
+                if flow_days is not None and cell["model"] == "flow_regime":
+                    days, rate, volume = flow_days, flow_rate, float(np.trapezoid(flow_rate, flow_days))
+                    eur_ratio = None
+                    method = "flow_regime"
+                    p0, p1, p2 = flow_q1, cell["d"], flow_n
+                    q1, a, m = flow_q1, None, None
+                    blend_weight = 0.0
+                    kind = 5.0
+                    reason = (
+                        f"Transient linear flow, q = q1 * t^(-n), with n={flow_n:.2f}. "
+                        f"Boundary-dominated flow starts at day {cell['t_elf']:.0f}, "
+                        f"nominal decline {cell['d']:.5f} per day, b={cell['b']:.1f}. "
+                        "Those three numbers are the play prior from wells whose full history "
+                        "shows the regime change. EUR is this curve's integral to the economic limit. "
+                        "P50 is the scoreboard bias correction applied once to that integral."
+                    )
+                elif (
+                    flow_days is not None
+                    and cell["model"] == "flow_blend"
+                    and cell["weight"] > 1e-9
+                    and len(days) > 1
+                ):
+                    days, rate = blend_series(days, rate, flow_days, flow_rate, cell["weight"])
+                    # Same EUR the scoreboard gate uses: a volume blend of the two
+                    # component EURs. Each component already stopped at its own limit.
+                    # The drawn rate blend is the chart; this number is not a second
+                    # integral of that chart, and the ratio is not applied again.
+                    volume = (1.0 - float(cell["weight"])) * float(volume) + float(cell["weight"]) * float(_flow_volume)
+                    eur_ratio = None
+                    method = "flow_blend"
+                    blend_weight = float(cell["weight"])
+                    kind = max(float(kind), 1.5)
+                    # The app piece already carries its ratio tail. Do not describe that
+                    # ratio as the EUR once the blend integral replaces it.
+                    marker = " EUR is the 36-month forecast times"
+                    if marker in reason:
+                        reason = reason[: reason.index(marker)]
+                    reason += (
+                        f" Blended with linear-then-boundary flow. The flow share is {cell['weight']:.0%}, "
+                        f"the full-play choice of the same rule the held-out folds use. The switch is day {cell['t_elf']:.0f}, "
+                        f"then decline {cell['d']:.5f} per day, b={cell['b']:.1f}. "
+                        "EUR is the integral of the blend. P50 is corrected once from the held-out bias."
+                    )
         return {
             "ok": True,
             "method": method,
@@ -721,7 +782,7 @@ class EURPredictor:
             "a": None if a is None else float(a),
             "m": None if m is None else float(m),
             "kind": float(kind),
-            "blend_weight": None if kind < 1.5 else float(blend_weight),
+            "blend_weight": None if method == "flow_regime" or kind < 1.5 else float(blend_weight),
             "tail_scale": float(tail_scale),
             "rate_scale": float(rate_scale),
             "eur_ratio": eur_ratio,
