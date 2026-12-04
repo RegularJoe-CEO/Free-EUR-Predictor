@@ -1002,8 +1002,11 @@ def chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
         )
         if case.is_oil and case.play == "bone_spring" and int(case.fit_window) == 60:
             lead += (
-                " The 60-day Bone Spring forecast is re-anchored to the last observed rate "
-                "through day 365, and those extra barrels are given back by day 730."
+                " When the second month is above the first, the 60-day Bone Spring forecast "
+                "is the play type curve through that second rate. "
+                "With the shipped prior that curve drops about 72.9% in its first year. "
+                "A declining pair is re-anchored to the last observed rate through day 365, "
+                "and those extra barrels are given back by day 730."
             )
         else:
             lead += " The curve is fit to the whole window, so it is not pinned to the last day."

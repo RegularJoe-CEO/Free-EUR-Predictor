@@ -103,8 +103,8 @@ def test_bone_spring_180_day_uses_duong_names():
     assert blended.method == "duong_blend"
     assert parameter_text(blended).startswith("q1 ")
     assert "Unconstrained share 40%" in parameter_text(blended)
-    # Oil Bone Spring at 60 days is a shipped flow blend, so the page method is
-    # the blend. The hyperbolic and anchor pieces are checked on a play with no blend.
+    # A declining Bone Spring pair stays on the hyperbolic. The 60-day flow
+    # blend is not shipped for this cell. A rising pair uses the type curve.
     short = compute_case(
         load_production("days,rate_bblpd\n30,800\n60,500\n"),
         fit_window=60,
@@ -113,8 +113,17 @@ def test_bone_spring_180_day_uses_duong_names():
         economic_limit=50,
         priors=prior,
     )
-    assert short.method == "flow_blend"
-    assert parameter_text(short).startswith("Current fit blended")
+    assert short.method == "modified_hyperbolic"
+    rising = compute_case(
+        load_production("days,rate_bblpd\n30,200\n60,800\n"),
+        fit_window=60,
+        play="bone_spring",
+        rate_col="rate_bblpd",
+        economic_limit=50,
+        priors={**prior, "peak_60": {"b": 1.0, "de": 0.9}},
+    )
+    assert rising.method == "peak_type_curve"
+    assert parameter_text(rising).startswith("qi ")
     plain = compute_case(
         load_production("days,rate_bblpd\n30,800\n60,500\n"),
         fit_window=60,

@@ -770,6 +770,65 @@ def test_upward_year_level_keeps_the_floor_at_the_tent_midpoint():
     assert float(adjusted[364]) > float(base[364])
 
 
+def test_rising_pair_uses_the_peak_type_curve_and_a_decline_does_not():
+    predictor = EURPredictor()
+    prior = {
+        "multi": "legacy",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.7,
+        "hyperbolic_60": True,
+        "year_level": {"hold_day": 365.0, "pay_day": 730.0, "floor": 0.05},
+        "peak_60": {"b": 1.0, "de": 0.90},
+    }
+    days = np.array([15.0, 45.0])
+    rising = np.array([200.0, 800.0])
+    packed, method = predictor.forecast_parameters(days, rising, prior, early_days=60.0)
+    assert method == "peak_type_curve"
+    assert float(predictor.curve(45.0, *packed)) == pytest.approx(800.0, rel=1e-6)
+    # Daily 100 -> 1000 -> 500. The monthly midpoints are about 763 then 688,
+    # a decline, so the fit stays hyperbolic. The endpoints alone would have
+    # called it a rise and drawn the type curve through 500.
+    from src.eur_predictor import monthly_midpoint_rates
+
+    daily_days = np.array([1.0, 20.0, 60.0])
+    daily_rates = np.array([100.0, 1000.0, 500.0])
+    _mids, monthly = monthly_midpoint_rates(daily_days, daily_rates)
+    assert monthly[0] == pytest.approx(763.16, abs=0.1)
+    assert monthly[1] == pytest.approx(687.5, abs=0.1)
+    daily, daily_method = predictor.forecast_parameters(
+        daily_days, daily_rates, prior, early_days=60.0,
+    )
+    assert daily_method != "peak_type_curve"
+    bare_daily, _bare_method = predictor.forecast_parameters(
+        daily_days, daily_rates, {k: v for k, v in prior.items() if k != "peak_60"}, early_days=60.0,
+    )
+    assert daily == bare_daily
+    bare = {key: value for key, value in prior.items() if key != "peak_60"}
+    declining = np.array([800.0, 400.0])
+    plain, _plain_method = predictor.forecast_parameters(days, declining, bare, early_days=60.0)
+    stayed, stayed_method = predictor.forecast_parameters(days, declining, prior, early_days=60.0)
+    assert stayed_method != "peak_type_curve"
+    assert stayed == plain
+    # A longer window does not pick up the 60-day type curve.
+    longer_days = np.array([15.0, 45.0, 75.0])
+    longer_rates = np.array([200.0, 400.0, 600.0])
+    _packed, longer_method = predictor.forecast_parameters(
+        longer_days, longer_rates, prior, early_days=90.0,
+    )
+    assert longer_method != "peak_type_curve"
+
+
+def test_peak_60_is_oil_bone_spring_only():
+    from backtest.priors import _with_peak_60
+
+    prior = {"m": 1.35, "peak_60": {"b": 1.0, "de": 0.9}}
+    assert "peak_60" not in _with_peak_60("wolfcamp", prior, [])
+    assert "peak_60" not in _with_peak_60("bone_spring", prior, [], stream="gas")
+
+
 def test_relevel_matches_the_last_rate_and_leaves_the_tail():
     predictor = EURPredictor()
     days = np.array([20.0, 50.0])
