@@ -298,6 +298,7 @@ class EURPredictor:
         packed = _with_vintage_tail(packed, prior, days, early_days, first_year)
         packed = self._with_relevel(packed, days, rates, prior, early_days)
         packed = self._with_year_level(packed, days, rates, prior, early_days)
+        packed = _with_late_tail(packed, prior, days, early_days)
         return packed, method
 
     def _with_relevel(self, packed, days, rates, prior, early_days):
@@ -481,6 +482,7 @@ class EURPredictor:
     ):
         """Forecast rate for one packed parameter row."""
         time = np.asarray(t, dtype=float)
+        late, relevel = _split_late(relevel)
         level, rele = _split_tail(relevel)
 
         def finish(rate):
@@ -507,13 +509,13 @@ class EURPredictor:
         code = float(kind)
         if code >= 3.5:
             modified = np.asarray(self.forecast_rate(time, p0, p1, p2), dtype=float)
-            modified = _apply_tail(time, modified, tail_scale, tail_after)
+            modified = _apply_tail(time, modified, tail_scale, tail_after, late)
             free = np.asarray(self.duong_rate(time, duong_q1, duong_a, duong_m), dtype=float)
             weight = float(blend_weight)
             return finish((1.0 - weight) * modified + weight * free)
         if code >= 2.5:
             fitted = np.asarray(self.rate(time, p0, p1, p2), dtype=float)
-            fitted = _apply_tail(time, fitted, tail_scale, tail_after)
+            fitted = _apply_tail(time, fitted, tail_scale, tail_after, late)
             anchor = np.asarray(self.rate(time, duong_q1, duong_a, duong_m), dtype=float)
             until = float(early_until)
             uptime = float(early_uptime)
@@ -541,7 +543,7 @@ class EURPredictor:
                 ),
                 dtype=float,
             )
-        return finish(_apply_tail(time, q, tail_scale, tail_after))
+        return finish(_apply_tail(time, q, tail_scale, tail_after, late))
 
     def cumulative(
         self,
@@ -1065,6 +1067,27 @@ def _apply_relevel(time, q, relevel):
     return q * (1.0 + (scale - 1.0) * fade)
 
 
+def _split_late(extras):
+    """Peel a gas late ramp ``(scale, hold, pay)`` off the end of the tail extras.
+
+    The ramp's last number is a day past 360. A year re-anchor ends in a floor
+    below 1, and a last-rate re-level ends in the fitted day, so neither is
+    taken as a ramp.
+    """
+    extras = tuple(extras)
+    if len(extras) < 3:
+        return None, extras
+    scale, hold, pay = (float(x) for x in extras[-3:])
+    if (
+        np.isfinite(scale) and scale > 0.0
+        and np.isfinite(hold) and np.isfinite(pay)
+        and pay > hold >= 300.0
+        and pay >= 360.0
+    ):
+        return (scale, hold, pay), extras[:-3]
+    return None, extras
+
+
 def _split_tail(extras):
     """Separate a year re-anchor from a last-rate re-level.
 
@@ -1202,15 +1225,58 @@ def _apply_year_level(time, q, ref, scale, start, hold, pay, floor):
     return q * (1.0 + alpha * k)
 
 
-def _apply_tail(t, q, tail_scale, tail_after):
+def _apply_late_ramp(t, q, tail_scale, tail_after, late):
+    """Ramp from the shrunk scale at day 365 to the late scale at day 730.
+
+    ``q`` already includes the flat tail scale. Month 12 stays on that scale.
+    """
+    if late is None or tail_after <= 0.0:
+        return q
+    late_scale, hold, pay = late
+    early = float(tail_scale)
+    if not np.isfinite(early) or early <= 0.0 or abs(late_scale - early) < 1e-9:
+        return q
+    t = np.asarray(t, dtype=float)
+    q = np.asarray(q, dtype=float)
+    ratio = float(late_scale) / early
+    extra = np.ones(t.shape, dtype=float)
+    mid = (t > hold) & (t < pay)
+    extra[mid] = 1.0 + (ratio - 1.0) * (t[mid] - hold) / (pay - hold)
+    extra[t >= pay] = ratio
+    extra[t <= tail_after] = 1.0
+    return q * extra
+
+
+def _apply_tail(t, q, tail_scale, tail_after, late=None):
     """Multiply the rate after the last fitted day. The fitted day itself stays put."""
     scale = float(tail_scale)
     after = float(tail_after)
     q = np.asarray(q, dtype=float)
     if not np.isfinite(scale) or scale <= 0.0 or abs(scale - 1.0) < 1e-9 or after <= 0.0:
-        return q
+        return _apply_late_ramp(t, q, 1.0, after, late) if late is not None and after > 0.0 else q
     t = np.asarray(t, dtype=float)
-    return np.where(t > after, q * scale, q)
+    q = np.where(t > after, q * scale, q)
+    return _apply_late_ramp(t, q, scale, after, late)
+
+
+def _with_late_tail(packed, prior, days, early_days):
+    """Append ``(scale, hold, pay)`` when this window has a late gas ramp."""
+    spec = prior.get("tail_late") if isinstance(prior, dict) else None
+    if not isinstance(spec, dict):
+        return packed
+    name = fit_window_name(days, early_days)
+    cell = spec.get(name)
+    if not isinstance(cell, dict):
+        return packed
+    try:
+        scale = float(cell["scale"])
+        hold = float(cell["hold_day"])
+        pay = float(cell["pay_day"])
+    except (KeyError, TypeError, ValueError):
+        return packed
+    if not (np.isfinite(scale) and scale > 0.0 and pay > hold >= 300.0):
+        return packed
+    return tuple(packed) + (scale, hold, pay)
 
 
 def _tail_for(prior, days, early_days):

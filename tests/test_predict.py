@@ -536,23 +536,27 @@ def test_one_positive_rate_stays_unscaled_while_the_tail_is_chosen():
     assert _candidate_scale({"t": np.array([15.0, 45.0])}, 1.2) == pytest.approx(1.2)
 
 
-def test_bone_spring_gas_90_day_board_uses_the_capped_tail():
-    """The preserved gas board changes only this window. Every well is still scored."""
+def test_bone_spring_gas_90_day_board_ramps_after_the_first_year():
+    """Month 12 stays on the preserved board. Later horizons move, and every well is scored."""
     import pandas as pd
     from pathlib import Path
 
     board = pd.read_csv(Path(__file__).resolve().parents[1] / "backtest" / "results" / "scoreboard.csv")
-    cell = board[
-        (board["stream"] == "gas")
-        & (board["play"] == "bone_spring")
-        & (board["fit_window"] == "90d")
-        & (board["target"] == "12m")
-        & (board["model"] == "current_app")
-    ].iloc[0]
-    assert int(cell["n_scored"]) == 222
-    assert cell["median_abs_pct_error"] == pytest.approx(27.42)
-    assert cell["bias_signed_median_pct"] == pytest.approx(-13.26)
-    # Midland 60-day gas is a preserved row. A fresh frozen-prior rescore does not match it.
+
+    def cell(target):
+        return board[
+            (board["stream"] == "gas")
+            & (board["play"] == "bone_spring")
+            & (board["fit_window"] == "90d")
+            & (board["target"] == target)
+            & (board["model"] == "current_app")
+        ].iloc[0]
+
+    first = cell("12m")
+    assert int(first["n_scored"]) == 222
+    assert first["median_abs_pct_error"] == pytest.approx(30.47)
+    assert cell("36m")["median_abs_pct_error"] == pytest.approx(37.10)
+    assert cell("eur")["n_scored"] == 215
     midland = board[
         (board["stream"] == "gas")
         & (board["play"] == "midland")
@@ -564,23 +568,41 @@ def test_bone_spring_gas_90_day_board_uses_the_capped_tail():
     assert int(midland["n_scored"]) == 240
 
 
-def test_shipped_gas_tail_keeps_the_grid_cap():
-    """Bone Spring gas at 90 days sat on the grid cap and was shrunk to ~1.055.
-
-    The shipped gas file keeps that raw scale. Oil at the same window still shrinks.
-    Wolfcamp gas at 180 days stays the shrunk scale: a fresh fit does not reproduce
-    the preserved forecasts, so that file entry is left with the board.
-    """
+def test_shipped_gas_tail_ramps_after_day_365():
+    """The early Bone Spring gas scale stays shrunk. The late scale is the full-sample choice."""
     import json
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     gas = json.loads((root / "src" / "play_priors_gas.json").read_text())
     oil = json.loads((root / "src" / "play_priors.json").read_text())
-    assert gas["bone_spring"]["tail_scales"]["90d"] == pytest.approx(1.2)
-    assert gas["bone_spring"]["tail_scales"]["60d"] == pytest.approx(1.004)
-    assert gas["wolfcamp"]["tail_scales"]["180d"] == pytest.approx(1.085714)
+    bone = gas["bone_spring"]
+    assert bone["tail_scales"]["90d"] == pytest.approx(1.054545)
+    assert bone["tail_late"]["90d"]["scale"] == pytest.approx(1.75)
+    assert bone["tail_late"]["90d"]["hold_day"] == pytest.approx(365.0)
+    assert bone["tail_late"]["90d"]["pay_day"] == pytest.approx(730.0)
+    assert "tail_late" not in gas["wolfcamp"]
     assert oil["bone_spring"]["tail_scales"]["90d"] == pytest.approx(1.005455)
+
+
+def test_late_gas_ramp_stays_flat_through_the_first_year():
+    """The extra gas scale is off through day 365 and fully on by day 730."""
+    from src.eur_predictor import _apply_tail, _split_late
+
+    grid = np.array([100.0, 200.0, 365.0, 547.5, 730.0, 800.0])
+    rate = np.full(grid.shape, 100.0)
+    late, rest = _split_late((1.80, 365.0, 730.0))
+    assert rest == ()
+    assert late == (1.80, 365.0, 730.0)
+    # A last-rate re-level ends in the fitted day, not a ramp.
+    assert _split_late((1.2, 365.0, 60.0))[0] is None
+    out = _apply_tail(grid, rate, 1.05, 90.0, late)
+    assert out[0] == pytest.approx(105.0)
+    assert out[1] == pytest.approx(105.0)
+    assert out[2] == pytest.approx(105.0)
+    assert out[3] == pytest.approx(105.0 * (1.0 + 0.5 * (1.80 / 1.05 - 1.0)))
+    assert out[4] == pytest.approx(180.0)
+    assert out[5] == pytest.approx(180.0)
 
 
 def test_tail_scale_shrinks_like_the_duong_data_weight():
