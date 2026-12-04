@@ -719,7 +719,7 @@ gas,bone_spring,60d,2,eur,duong,222,0,,,,
 gas,bone_spring,60d,2,eur,sepd,222,0,,,,
 gas,bone_spring,60d,2,eur,flow_regime,222,215,83.84,-99.14,-25.1,-83.84
 gas,bone_spring,60d,2,eur,flow_blend,222,215,49.27,-77.18,108.61,-17.98
-gas,bone_spring,90d,3,12m,current_app,222,222,30.47,-59.82,33.45,-21.39
+gas,bone_spring,90d,3,12m,current_app,222,222,24.62,-47.72,45.98,-3.29
 gas,bone_spring,90d,3,12m,modified_arps,222,221,25.15,-47.83,59.16,-6.51
 gas,bone_spring,90d,3,12m,duong,222,209,27.9,-39.81,130.36,6.21
 gas,bone_spring,90d,3,12m,sepd,222,209,24.48,-43.69,59.51,-4.63

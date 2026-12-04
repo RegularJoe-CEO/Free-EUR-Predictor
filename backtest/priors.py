@@ -43,6 +43,7 @@ from src.eur_predictor import (
     K_GRID,
     M_GRID,
     EURPredictor,
+    _apply_year_level,
     _fit_a,
     _fit_free_duong,
     _scale_q1,
@@ -99,6 +100,22 @@ TAIL_STRENGTH = 8.0
 # day 730. The terminal value is chosen on the training wells. An interior
 # gas scale still shrinks from the fit day, and so do oil and water.
 GAS_KEEP_GRID_CAP = True
+# First-year gas scale. It holds through day 365, so month 12 moves, and the
+# payback by day 730 leaves month 24 and month 36 on the unscaled curve.
+# The year gate keeps the scale off the older wells, which are the long
+# histories that were already high. Bone Spring is the play this search is
+# allowed to change. A fresh rescore of the other gas plays does not
+# reproduce the preserved rows, so those plays stay on the curve they have.
+YEAR_SCALE_PLAYS = frozenset({"bone_spring"})
+YEAR_SCALE_YEARS = (None, 2016, 2018)
+YEAR_SCALE_GRID = tuple(round(0.80 + 0.05 * i, 2) for i in range(15))
+YEAR_SCALE_HOLD = 365.0
+YEAR_SCALE_PAY = 730.0
+YEAR_SCALE_FLOOR = 0.05
+YEAR_SCALE_MIN_DROP = 2.0
+YEAR_SCALE_SLACK = 0.5
+YEAR_SCALE_BIAS_CAP = 10.0
+YEAR_SCALE_MIN_WELLS = 12
 LATE_TAIL_HOLD = 365.0
 LATE_TAIL_PAY = 730.0
 LATE_TAIL_GRID = tuple(round(1.10 + 0.05 * i, 2) for i in range(29))
@@ -1030,6 +1047,192 @@ def _with_tail_scales(prior, cases, strength=TAIL_STRENGTH, keep_grid_cap=False)
         }
     if late:
         out["tail_late"] = late
+    return out
+
+
+def _year_curve(case, prior):
+    """Daily rate through month 36, with the tail and late ramp, and no year scale."""
+    predictor = EURPredictor()
+    bare = dict(prior)
+    bare.pop("year_scale", None)
+    early = WINDOW_DAYS.get(case.get("window"))
+    packed, _method = predictor.forecast_parameters(
+        case["t"],
+        case["q"],
+        bare,
+        early_uptime=case["early_uptime"],
+        early_until=case["early_until"],
+        early_days=early,
+        first_year=case.get("first_year"),
+    )
+    last = 1200
+    grid = np.arange(1, last + 1, dtype=float)
+    rate = np.asarray(predictor.curve(grid, *packed), dtype=float)
+    return grid, rate, float(np.max(np.asarray(case["t"], dtype=float)))
+
+
+def _year_applies(record, min_year):
+    if record["n_points"] < EURPredictor.min_fit_points:
+        return False
+    if min_year is None:
+        return True
+    year = record["year"]
+    if year is None:
+        return False
+    try:
+        return int(year) >= int(min_year)
+    except (TypeError, ValueError):
+        return False
+
+
+def _year_rate(record, scale, min_year):
+    rate = record["rate"]
+    if not _year_applies(record, min_year) or abs(float(scale) - 1.0) < 1e-12:
+        return rate
+    return _apply_year_level(
+        record["grid"], rate, rate, float(scale), record["start"],
+        YEAR_SCALE_HOLD, YEAR_SCALE_PAY, YEAR_SCALE_FLOOR,
+    )
+
+
+def _year_bundle(records, scale, min_year, ratio):
+    buckets = {name: [] for name in TARGETS}
+    long_buckets = {name: [] for name in TARGETS}
+    n_scaled = 0
+    for record in records:
+        used = _year_rate(record, scale, min_year)
+        if used is not record["rate"]:
+            n_scaled += 1
+        errors = _horizon_errors(record["case"], record["grid"], used, ratio)
+        long = record["n_months"] is not None and float(record["n_months"]) >= 108.0
+        for name in TARGETS:
+            buckets[name].append(errors[name])
+            if long:
+                long_buckets[name].append(errors[name])
+    scored = {}
+    long_scored = {}
+    for name in TARGETS:
+        cell = _cell_stats(buckets[name])
+        if cell is None and name != "eur":
+            return None, None, n_scaled
+        scored[name] = cell
+        long_scored[name] = _cell_stats(long_buckets[name])
+    return scored, long_scored, n_scaled
+
+
+def _year_passes(scored, long_scored, base, base_long):
+    if scored is None or base is None or scored.get("12m") is None or base.get("12m") is None:
+        return False
+    if scored["12m"]["med"] > base["12m"]["med"] - YEAR_SCALE_MIN_DROP:
+        return False
+    for name in TARGETS:
+        cell, origin = scored.get(name), base.get(name)
+        if cell is None or origin is None:
+            if name != "eur":
+                return False
+            continue
+        slack = 0.0 if name == "12m" else YEAR_SCALE_SLACK
+        if name != "12m" and cell["med"] > origin["med"] + slack + 1e-9:
+            return False
+        if abs(cell["bias"]) > abs(origin["bias"]) + YEAR_SCALE_BIAS_CAP + 1e-9:
+            return False
+        if name == "12m" and abs(cell["bias"]) > abs(origin["bias"]) + 1e-6:
+            return False
+        long, long_base = long_scored.get(name), base_long.get(name)
+        if long is None or long_base is None:
+            continue
+        if long["med"] > long_base["med"] + 1e-6:
+            return False
+        if abs(long["bias"]) > abs(long_base["bias"]) + YEAR_SCALE_BIAS_CAP + 1e-9:
+            return False
+    return True
+
+
+def choose_year_scale(cases, prior, window):
+    """Constant first-year scale for one window, or None to leave the curve.
+
+    Chosen on these wells only. The rate holds the scale through day 365 and
+    gives the volume back by day 730. A candidate has to cut 12-month median
+    absolute error by more than 2 points, leave later horizons within half a
+    point, and not grow 12-month absolute bias. The 108-month subset cannot
+    get worse on any horizon. ``min_year`` None applies the scale to every
+    multi-point well.
+    """
+    group = [
+        case for case in cases
+        if case.get("window") == window and len(np.asarray(case.get("t", []))) >= 1
+    ]
+    if len(group) < YEAR_SCALE_MIN_WELLS:
+        return None
+    ratio = _eur_ratio(group)
+    prepared = []
+    for case in group:
+        try:
+            grid, rate, start = _year_curve(case, prior)
+        except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            continue
+        prepared.append({
+            "case": case,
+            "grid": grid,
+            "rate": rate,
+            "start": start,
+            "year": case.get("first_year"),
+            "n_months": case.get("n_months"),
+            "n_points": len(np.asarray(case["t"])),
+        })
+    if len(prepared) < YEAR_SCALE_MIN_WELLS:
+        return None
+    base, base_long, _n = _year_bundle(prepared, 1.0, None, ratio)
+    if base is None:
+        return None
+    best = None
+    best_rank = None
+    for min_year in YEAR_SCALE_YEARS:
+        for scale in YEAR_SCALE_GRID:
+            if abs(float(scale) - 1.0) < 1e-12:
+                continue
+            scored, long_scored, n_scaled = _year_bundle(prepared, scale, min_year, ratio)
+            if n_scaled < YEAR_SCALE_MIN_WELLS:
+                continue
+            if not _year_passes(scored, long_scored, base, base_long):
+                continue
+            year_key = 0 if min_year is None else int(min_year)
+            rank = (
+                round(scored["12m"]["med"], 6),
+                round(abs(scored["12m"]["bias"]), 6),
+                abs(float(scale) - 1.0),
+                -year_key,
+            )
+            if best_rank is None or rank < best_rank:
+                best_rank = rank
+                best = (float(scale), min_year)
+    if best is None:
+        return None
+    scale, min_year = best
+    spec = {
+        "scale": float(scale),
+        "hold_day": YEAR_SCALE_HOLD,
+        "pay_day": YEAR_SCALE_PAY,
+        "floor": YEAR_SCALE_FLOOR,
+    }
+    if min_year is not None:
+        spec["min_year"] = int(min_year)
+    return spec
+
+
+def _with_year_scales(play, prior, cases):
+    """Attach the training choice. Other plays lose a stale key."""
+    out = dict(prior)
+    out.pop("year_scale", None)
+    if play not in YEAR_SCALE_PLAYS:
+        return out
+    chosen = {}
+    for window in MULTI_WINDOWS:
+        spec = choose_year_scale(cases, out, window)
+        if spec:
+            chosen[window] = spec
+    if chosen:
+        out["year_scale"] = chosen
     return out
 
 
@@ -2329,13 +2532,15 @@ RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
 
 def _training_frozen_prior(
     play, frozen, train, blend_objective, with_relevel=False,
-    tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
+    tail_strength=TAIL_STRENGTH, keep_grid_cap=False, with_year_scale=False, stream="oil",
 ):
     """Main's structural prior, with this fold's training statistics."""
     import copy
 
     prior = _strip_relevel(copy.deepcopy(frozen))
     prior.pop("peak_60", None)
+    # The shipped year scale is the full-sample choice. A fold chooses its own.
+    prior.pop("year_scale", None)
     prior = _with_one_rate_profile(prior, train)
     prior = _with_hyperbolic_60(play, prior)
     prior = _with_bone_spring_180(play, prior, train)
@@ -2351,12 +2556,15 @@ def _training_frozen_prior(
     prior = _with_blend_180(play, prior, train)
     if with_relevel:
         prior = _with_relevel(play, prior, train)
+    if with_year_scale:
+        prior = _with_year_scales(play, prior, train)
     return _with_peak_60(play, prior, train, stream=stream)
 
 
 def _training_searched_prior(
     play, train, grids, blend_objective, with_relevel=False, with_vintage=False,
-    with_county=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
+    with_county=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
+    with_year_scale=False, stream="oil",
 ):
     """The full grid search on this fold's training wells."""
     prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
@@ -2375,13 +2583,16 @@ def _training_searched_prior(
         prior = _with_vintage_scales(play, prior, train)
     if with_county:
         prior = _with_county_scales(play, prior, train)
+    if with_year_scale:
+        prior = _with_year_scales(play, prior, train)
     return _with_peak_60(play, prior, train, stream=stream)
 
 
 def held_out_priors(
     cases, n_folds=N_FOLDS, seed=SEED, grids=None,
     frozen_plays=None, frozen_priors=None, blend_objective="equal", with_relevel=False,
-    with_vintage=False, with_county=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
+    with_vintage=False, with_county=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
+    with_year_scale=False, stream="oil",
 ):
     """Map well id to the prior fit without that well.
 
@@ -2412,14 +2623,16 @@ def held_out_priors(
             if play in frozen_plays and play in frozen_priors:
                 prior = _training_frozen_prior(
                     play, frozen_priors[play], train, blend_objective, with_relevel=with_relevel,
-                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap, stream=stream,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
+                    with_year_scale=with_year_scale, stream=stream,
                 )
             else:
                 prior = _training_searched_prior(
                     play, train, grids, blend_objective,
                     with_relevel=with_relevel, with_vintage=with_vintage,
                     with_county=with_county,
-                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap, stream=stream,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
+                    with_year_scale=with_year_scale, stream=stream,
                 )
             for well_id in test_ids:
                 chosen[well_id] = prior
@@ -2433,7 +2646,7 @@ def held_out_priors(
                 if key not in (
                     "one_duong", "tail_scales", "one_anchor",
                     "blend_60", "blend_180", "hyperbolic_60",
-                    "vintage_scales", "peak_60", "county_scales",
+                    "vintage_scales", "peak_60", "county_scales", "year_scale",
                 )
             }
             blend_60 = prior.get("blend_60") if isinstance(prior.get("blend_60"), dict) else None
@@ -2446,6 +2659,13 @@ def held_out_priors(
             county_30 = ", ".join(
                 f"{name}={float(value):.3f}" for name, value in sorted(county_table.items())
             )
+            year = prior.get("year_scale") if isinstance(prior.get("year_scale"), dict) else {}
+
+            def _year_bit(window, key):
+                cell = year.get(window)
+                if not isinstance(cell, dict):
+                    return None
+                return cell.get(key)
             report.append({
                 "play": play,
                 "fold": fold,
@@ -2475,6 +2695,12 @@ def held_out_priors(
                 "peak_b": peak.get("b"),
                 "peak_de": peak.get("de"),
                 "county_30": county_30,
+                "y_60": _year_bit("60d", "scale"),
+                "y_60_year": _year_bit("60d", "min_year"),
+                "y_90": _year_bit("90d", "scale"),
+                "y_90_year": _year_bit("90d", "min_year"),
+                "y_180": _year_bit("180d", "scale"),
+                "y_180_year": _year_bit("180d", "min_year"),
             })
     return chosen, report
 
