@@ -281,6 +281,36 @@ class EURPredictor:
         return self.fit_modified_hyperbolic(days, rates)
 
     def forecast_parameters(self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None):
+        """Packed parameters. A 60-day re-level, when the prior has one, is appended."""
+        packed, method = self._forecast_parameters(
+            days, rates, prior,
+            early_uptime=early_uptime, early_until=early_until, early_days=early_days,
+        )
+        spec = prior.get("relevel") if isinstance(prior, dict) else None
+        t = np.asarray(days, dtype=float)
+        if (
+            not isinstance(spec, dict)
+            or len(t) < self.min_fit_points
+            or early_days is None
+            or not (45.0 <= float(early_days) <= 75.0)
+        ):
+            return packed, method
+        try:
+            end = float(spec["end_day"])
+        except (KeyError, TypeError, ValueError):
+            return packed, method
+        start = float(np.max(t))
+        q_last = float(np.asarray(rates, dtype=float)[-1])
+        if not np.isfinite(end) or end <= start or not np.isfinite(q_last) or q_last <= 0.0:
+            return packed, method
+        # The anchor is the unleveled rate at the fitted day itself, not an
+        # interpolation on whatever grid a later caller asks for.
+        q_at = float(np.asarray(self.curve(np.array([start]), *packed), dtype=float)[0])
+        if not np.isfinite(q_at) or q_at <= 0.0:
+            return packed, method
+        return packed + (q_last / q_at, end, start), method
+
+    def _forecast_parameters(self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None):
         """Return a packed parameter row and the method name.
 
         ``kind`` 0 is modified Duong, so ``(p0, p1, p2)`` is ``(q1, a, m)``.
@@ -394,6 +424,7 @@ class EURPredictor:
         blend_weight=0.0,
         tail_scale=1.0,
         tail_after=0.0,
+        *relevel,
     ):
         """Forecast rate for one packed parameter row."""
         time = np.asarray(t, dtype=float)
@@ -403,7 +434,7 @@ class EURPredictor:
             modified = _apply_tail(time, modified, tail_scale, tail_after)
             free = np.asarray(self.duong_rate(time, duong_q1, duong_a, duong_m), dtype=float)
             weight = float(blend_weight)
-            return (1.0 - weight) * modified + weight * free
+            return _apply_relevel(time, (1.0 - weight) * modified + weight * free, relevel)
         if code >= 2.5:
             fitted = np.asarray(self.rate(time, p0, p1, p2), dtype=float)
             fitted = _apply_tail(time, fitted, tail_scale, tail_after)
@@ -413,7 +444,7 @@ class EURPredictor:
             if until > 0.0 and uptime < 0.999:
                 anchor = np.where(time <= until, anchor * uptime, anchor)
             weight = float(blend_weight)
-            return (1.0 - weight) * fitted + weight * anchor
+            return _apply_relevel(time, (1.0 - weight) * fitted + weight * anchor, relevel)
         if code >= 1.5:
             weight = float(blend_weight)
             hyperbolic = np.asarray(self.rate(time, p0, p1, p2), dtype=float)
@@ -434,7 +465,7 @@ class EURPredictor:
                 ),
                 dtype=float,
             )
-        return _apply_tail(time, q, tail_scale, tail_after)
+        return _apply_relevel(time, _apply_tail(time, q, tail_scale, tail_after), relevel)
 
     def cumulative(
         self,
@@ -452,6 +483,7 @@ class EURPredictor:
         blend_weight=0.0,
         tail_scale=1.0,
         tail_after=0.0,
+        *relevel,
     ):
         """Barrels from day 1 through ``t_end``.
 
@@ -470,15 +502,16 @@ class EURPredictor:
                 p0,
                 p1,
                 p2,
-                early_uptime=early_uptime,
-                early_until=early_until,
-                kind=kind,
-                duong_q1=duong_q1,
-                duong_a=duong_a,
-                duong_m=duong_m,
-                blend_weight=blend_weight,
-                tail_scale=tail_scale,
-                tail_after=tail_after,
+                early_uptime,
+                early_until,
+                kind,
+                duong_q1,
+                duong_a,
+                duong_m,
+                blend_weight,
+                tail_scale,
+                tail_after,
+                *relevel,
             ),
             dtype=float,
         )
@@ -559,24 +592,19 @@ class EURPredictor:
             packed, method = self.forecast_parameters(
                 t, q, prior, early_uptime=uptime, early_until=until, early_days=early_days
             )
+            head, relevel = packed[:12], packed[12:]
             (
                 p0, p1, p2, uptime, until, kind,
                 duong_q1, duong_a, duong_m, blend_weight,
                 tail_scale, tail_after,
-            ) = packed
+            ) = head
             kind = float(kind)
             volume, days, rate = self.cumulative(
-                p0, p1, p2,
-                q_limit=self.economic_limit,
-                early_uptime=uptime,
-                early_until=until,
-                kind=kind,
-                duong_q1=duong_q1,
-                duong_a=duong_a,
-                duong_m=duong_m,
-                blend_weight=blend_weight,
-                tail_scale=tail_scale,
-                tail_after=tail_after,
+                p0, p1, p2, None, self.economic_limit,
+                uptime, until, kind,
+                duong_q1, duong_a, duong_m, blend_weight,
+                tail_scale, tail_after,
+                *relevel,
             )
         except Exception as exc:
             empty["n_points"] = int(len(t))
@@ -692,9 +720,10 @@ class EURPredictor:
             month_rate = np.asarray(
                 self.curve(
                     month_days, p0, p1, p2,
-                    early_uptime=uptime, early_until=until, kind=kind,
-                    duong_q1=duong_q1, duong_a=duong_a, duong_m=duong_m,
-                    blend_weight=blend_weight, tail_scale=tail_scale, tail_after=tail_after,
+                    uptime, until, kind,
+                    duong_q1, duong_a, duong_m,
+                    blend_weight, tail_scale, tail_after,
+                    *relevel,
                 ),
                 dtype=float,
             )
@@ -916,6 +945,27 @@ def _pack(
         float(duong_q1), float(duong_a), float(duong_m), float(blend_weight),
         float(tail_scale), float(tail_after),
     )
+
+
+def _apply_relevel(time, q, relevel):
+    """Fade a stored scale back to 1. The scale was fixed at the fitted day.
+
+    ``relevel`` is ``(scale, end, start)``. It is empty when this row has no
+    60-day re-level. The scale does not depend on the grid this call uses.
+    """
+    q = np.asarray(q, dtype=float)
+    if len(relevel) < 3:
+        return q
+    scale, end, start = (float(x) for x in relevel[:3])
+    if (
+        not np.isfinite(scale) or scale <= 0.0
+        or not np.isfinite(end) or not np.isfinite(start) or end <= start
+    ):
+        return q
+    time = np.asarray(time, dtype=float)
+    fade = np.clip((end - time) / (end - start), 0.0, 1.0)
+    fade = np.where(time >= start, fade, 0.0)
+    return q * (1.0 + (scale - 1.0) * fade)
 
 
 def _apply_tail(t, q, tail_scale, tail_after):

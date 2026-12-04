@@ -1266,14 +1266,146 @@ def _with_blend_180(play, prior, cases):
 # one-rate profile, the tail scales, and the 30-day median rate) are still
 # fit on that fold's training wells, and the 60-day share is chosen there
 # with the current rule. The test wells are not in the fit.
+RELEVEL_ENDS = (365.0, 730.0)
+RELEVEL_SLACK = 2.0
+
+
+def _strip_relevel(prior):
+    out = dict(prior)
+    out.pop("relevel", None)
+    return out
+
+
+def _relevel_rate(record, end_day):
+    q = record["qapp"]
+    t = record["grid"]
+    start = record["start"]
+    scale = record["scale"]
+    if not np.isfinite(scale) or scale <= 0.0:
+        return q
+    span = max(float(end_day) - start, 1.0)
+    fade = np.clip((float(end_day) - t) / span, 0.0, 1.0)
+    fade = np.where(t >= start, fade, 0.0)
+    return q * (1.0 + (scale - 1.0) * fade)
+
+
+def choose_relevel(cases, prior):
+    """Day when a 60-day last-rate re-level has faded out. None leaves the curve.
+
+    The factor is 1 at ``end_day``. Chosen on these wells only. A candidate has
+    to keep every horizon within 2 points of the unleveled app and cut the
+    12-month median absolute error by more than 0.5 points.
+    """
+    group = [
+        case for case in cases
+        if case.get("window") == "60d" and len(np.asarray(case["t"])) >= EURPredictor.min_fit_points
+    ]
+    if len(group) < 12:
+        return None
+    bare = _strip_relevel(prior)
+    ratio = _eur_ratio(cases)
+    predictor = EURPredictor()
+    prepared = []
+    for case in group:
+        try:
+            packed, _method = predictor.forecast_parameters(
+                case["t"], case["q"], bare,
+                early_uptime=case["early_uptime"],
+                early_until=case["early_until"],
+                early_days=60.0,
+            )
+            grid = np.arange(1, predictor.forecast_days + 1, dtype=float)
+            qapp = np.asarray(predictor.curve(grid, *packed), dtype=float)
+            start = float(np.max(case["t"]))
+            q_at = float(np.asarray(predictor.curve(np.array([start]), *packed), dtype=float)[0])
+            q_last = float(np.asarray(case["q"])[-1])
+            scale = q_last / q_at if np.isfinite(q_at) and q_at > 0.0 and q_last > 0.0 else 1.0
+        except (ValueError, RuntimeError, FloatingPointError, OverflowError, np.linalg.LinAlgError, ZeroDivisionError):
+            continue
+        prepared.append({
+            "case": case,
+            "grid": grid,
+            "qapp": qapp,
+            "start": start,
+            "scale": float(scale),
+        })
+    if len(prepared) < 12:
+        return None
+
+    def stats(end_day):
+        buckets = {name: [] for name in TARGETS}
+        for record in prepared:
+            rate = record["qapp"] if end_day is None else _relevel_rate(record, end_day)
+            errors = _horizon_errors(record["case"], record["grid"], rate, ratio)
+            for name in TARGETS:
+                buckets[name].append(errors[name])
+        scored = {}
+        for name, values in buckets.items():
+            cell = _cell_stats(values)
+            if cell is None and name != "eur":
+                return None
+            scored[name] = cell
+        return scored
+
+    base = stats(None)
+    if base is None or base.get("12m") is None:
+        return None
+    best = None
+    best_rank = None
+    for end in RELEVEL_ENDS:
+        scored = stats(end)
+        if scored is None or scored.get("12m") is None:
+            continue
+        if any(
+            scored.get(name) is not None
+            and base.get(name) is not None
+            and scored[name]["med"] > base[name]["med"] + RELEVEL_SLACK + 1e-9
+            for name in TARGETS
+        ):
+            continue
+        if scored["12m"]["med"] > base["12m"]["med"] - 0.5:
+            continue
+        rank = (scored["12m"]["med"], scored["36m"]["med"] if scored.get("36m") else 0.0, float(end))
+        if best_rank is None or rank < best_rank:
+            best_rank = rank
+            best = float(end)
+    if best is None:
+        return None
+    return {"end_day": best}
+
+
+# Middle Bakken's fold re-level stays inside 2 points of the honest board and
+# then crosses the older 2-point scoreboard check, so it ships without one.
+RELEVEL_PLAYS = frozenset({"wolfcamp", "eagle_ford", "dj_basin", "three_forks"})
+
+
+def _with_relevel(play, prior, cases):
+    if play not in RELEVEL_PLAYS:
+        return _strip_relevel(prior)
+    # No rows for this play means the cache for that basin was not loaded.
+    # Leave the shipped prior, including a re-level chosen on a full run.
+    group = [
+        case for case in cases
+        if case.get("window") == "60d" and len(np.asarray(case.get("t", []))) >= EURPredictor.min_fit_points
+    ]
+    if len(group) < 12:
+        return prior
+    spec = choose_relevel(cases, prior)
+    if not spec:
+        return _strip_relevel(prior)
+    out = _strip_relevel(prior)
+    out["relevel"] = spec
+    return out
+
+
 RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
 
 
-def _training_frozen_prior(play, frozen, train, blend_objective):
+def _training_frozen_prior(play, frozen, train, blend_objective, with_relevel=False):
     """Main's structural prior, with this fold's training statistics."""
     import copy
 
-    prior = copy.deepcopy(frozen)
+    prior = _strip_relevel(copy.deepcopy(frozen))
     prior = _with_one_rate_profile(prior, train)
     prior = _with_hyperbolic_60(play, prior)
     prior = _with_bone_spring_180(play, prior, train)
@@ -1286,12 +1418,15 @@ def _training_frozen_prior(play, frozen, train, blend_objective):
     prior.pop("blend_60", None)
     prior.pop("blend_180", None)
     prior = _with_blend_60(play, prior, train, objective=blend_objective)
-    return _with_blend_180(play, prior, train)
+    prior = _with_blend_180(play, prior, train)
+    if with_relevel:
+        prior = _with_relevel(play, prior, train)
+    return prior
 
 
-def _training_searched_prior(play, train, grids, blend_objective):
+def _training_searched_prior(play, train, grids, blend_objective, with_relevel=False):
     """The full grid search on this fold's training wells."""
-    prior = choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR)
+    prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
     prior = _with_one_rate_profile(prior, train)
     prior = _with_bone_spring_blend(play, prior, train)
     prior = _with_bone_spring_180(play, prior, train)
@@ -1299,12 +1434,15 @@ def _training_searched_prior(play, train, grids, blend_objective):
     prior = _with_tail_scales(prior, train)
     prior = _with_one_anchor(prior, train)
     prior = _with_blend_60(play, prior, train, objective=blend_objective)
-    return _with_blend_180(play, prior, train)
+    prior = _with_blend_180(play, prior, train)
+    if with_relevel:
+        prior = _with_relevel(play, prior, train)
+    return prior
 
 
 def held_out_priors(
     cases, n_folds=N_FOLDS, seed=SEED, grids=None,
-    frozen_plays=None, frozen_priors=None, blend_objective="equal",
+    frozen_plays=None, frozen_priors=None, blend_objective="equal", with_relevel=False,
 ):
     """Map well id to the prior fit without that well.
 
@@ -1333,9 +1471,13 @@ def held_out_priors(
             if not test_ids:
                 continue
             if play in frozen_plays and play in frozen_priors:
-                prior = _training_frozen_prior(play, frozen_priors[play], train, blend_objective)
+                prior = _training_frozen_prior(
+                    play, frozen_priors[play], train, blend_objective, with_relevel=with_relevel,
+                )
             else:
-                prior = _training_searched_prior(play, train, grids, blend_objective)
+                prior = _training_searched_prior(
+                    play, train, grids, blend_objective, with_relevel=with_relevel,
+                )
             for well_id in test_ids:
                 chosen[well_id] = prior
             spec = prior.get("duong_180") if isinstance(prior.get("duong_180"), dict) else None
