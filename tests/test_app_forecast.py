@@ -336,13 +336,16 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "Press **Try the sample well**" in text
     assert "fix is in progress" not in text.lower()
     assert "about 60% low" not in text.lower()
-    assert text.lower().count("github.com") == 1
+    assert text.lower().count("github.com") == 2
     assert "Source code and full backtest on GitHub" in text
     assert 'target="_blank"' in text
     assert "Three Forks" in text
-    assert "31.7%" in text
     assert "SCOOP/STACK" in text
-    assert "8.7%" in text
+    assert "15.7%" in text
+    assert "BACKTEST.md" in text
+    assert "behind" not in text.lower()
+    assert "Modified Arps" in text
+    assert "Duong" in text
 
     app.button(key="try_sample").click().run()
     assert not app.exception
@@ -359,9 +362,10 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "ramps in over 12 months" in text
     assert "870" in text
     assert "1,172" in text
-    assert "not pinned to the last day" in text
+    assert "fit to the whole window" in text
+    assert "not pinned" not in text.lower()
     assert "fix is in progress" not in text.lower()
-    assert text.lower().count("github.com") == 1
+    assert text.lower().count("github.com") == 2
     assert scoreboard_line(_sample_case()) in text
     downloads = [button.label for button in app.download_button]
     assert "Download forecast CSV" in downloads
@@ -560,7 +564,8 @@ def test_chart_note_states_the_sample_well_gap():
     note = chart_note(case, "36 months", True)
     assert "870" in note
     assert "1,172" in note
-    assert "not pinned to the last day" in note
+    assert "fit to the whole window" in note
+    assert "not pinned" not in note.lower()
     assert "ramps in over 12 months" in note
     assert "fix" not in note.lower()
 
