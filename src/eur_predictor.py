@@ -13,7 +13,11 @@ when the prior has ``year_level``, that 60-day forecast is re-anchored to
 the last observed rate through ``hold_day`` (day 365). From there to
 ``pay_day`` (day 730) the anchor fades and a downward lobe returns those
 barrels, so the integral at day 730 matches the unreanchored curve. The
-rate stays at least ``floor`` times the unreanchored rate. A 180-day Bone Spring fit can be
+rate stays at least ``floor`` times the unreanchored rate. Gas can use that
+same shape with a constant scale instead of the last observed rate. The
+scale and the first-production year it applies to are chosen on other wells.
+It holds through day 365, which is the 12-month cumulative, and the payback
+leaves month 24 and month 36 on the unscaled curve. A 180-day Bone Spring fit can be
 modified Duong on its own prior, then blended with an unconstrained Duong
 fit on the same window. That share is also chosen on other wells.
 
@@ -345,6 +349,7 @@ class EURPredictor:
         packed = _with_county_tail(packed, prior, days, early_days, county)
         packed = self._with_relevel(packed, days, rates, prior, early_days)
         packed = self._with_year_level(packed, days, rates, prior, early_days)
+        packed = _with_year_scale(packed, prior, days, early_days, first_year)
         packed = _with_late_tail(packed, prior, days, early_days)
         return packed, method
 
@@ -541,11 +546,18 @@ class EURPredictor:
             prefix = _daily_prefix(time, leveled, last)
             if prefix is None and last >= 2:
                 grid = np.arange(1, last + 1, dtype=float)
+                # The reference has to be the curve the hold is applied to,
+                # including a late ramp. Leaving the ramp off changes the
+                # payback strength, and a one-day query would disagree with
+                # the daily grid.
+                extra = tuple(rele)
+                if late is not None:
+                    extra = extra + tuple(late)
                 prefix = np.asarray(
                     self.curve(
                         grid, p0, p1, p2, early_uptime, early_until, kind,
                         duong_q1, duong_a, duong_m, blend_weight, tail_scale, tail_after,
-                        *rele,
+                        *extra,
                     ),
                     dtype=float,
                 )
@@ -859,8 +871,25 @@ class EURPredictor:
                 f"{str(county).strip().upper()}, chosen on the other wells in that county. "
                 "Those barrels are given back by day 730."
             )
-        level, _rele = _split_tail(relevel)
-        if level is not None:
+        _late, rest = _split_late(relevel)
+        level, _rele = _split_tail(rest)
+        window_name = fit_window_name(t, early_days)
+        year_cell = None
+        if isinstance(prior.get("year_scale"), dict):
+            year_cell = prior["year_scale"].get(window_name)
+        if isinstance(year_cell, dict) and level is not None:
+            min_year = year_cell.get("min_year")
+            if min_year is None:
+                who = "this window"
+            else:
+                who = f"a well with first production in {int(min_year)} or later"
+            reason += (
+                f" Through day {float(year_cell['hold_day']):.0f} the rate after the fit "
+                f"is multiplied by {float(year_cell['scale']):.2f} on {who}. "
+                f"By day {float(year_cell['pay_day']):.0f} that volume is given back, so the "
+                "cumulative from there matches the unscaled curve."
+            )
+        elif level is not None:
             _scale, _start, hold, pay, floor = level
             reason += (
                 f" From the last fitted day through day {hold:.0f} the rate is re-anchored "
@@ -1328,6 +1357,52 @@ def _apply_tail(t, q, tail_scale, tail_after, late=None):
     t = np.asarray(t, dtype=float)
     q = np.where(t > after, q * scale, q)
     return _apply_late_ramp(t, q, scale, after, late)
+
+
+def _with_year_scale(packed, prior, days, early_days, first_year):
+    """Append a constant first-year scale when this window's prior has one.
+
+    The tuple matches the last-rate re-anchor, ``(scale, start, hold, pay,
+    floor)``, so the same payback applies. ``min_year`` limits it to newer
+    wells. A missing year leaves those wells on the unscaled curve. One
+    positive rate is not scaled. Oil's last-rate re-anchor owns a window
+    that already has ``year_level``.
+    """
+    spec = prior.get("year_scale") if isinstance(prior, dict) else None
+    if not isinstance(spec, dict):
+        return packed
+    t = np.asarray(days, dtype=float)
+    if len(t) < EURPredictor.min_fit_points:
+        return packed
+    name = fit_window_name(t, early_days)
+    if isinstance(prior.get("year_level"), dict) and name == "60d":
+        return packed
+    cell = spec.get(name)
+    if not isinstance(cell, dict):
+        return packed
+    try:
+        scale = float(cell["scale"])
+        hold = float(cell["hold_day"])
+        pay = float(cell["pay_day"])
+        floor = float(cell["floor"])
+    except (KeyError, TypeError, ValueError):
+        return packed
+    min_year = cell.get("min_year")
+    if min_year is not None:
+        try:
+            if first_year is None or int(first_year) < int(min_year):
+                return packed
+        except (TypeError, ValueError):
+            return packed
+    start = float(np.max(t))
+    if (
+        not np.isfinite(scale) or scale <= 0.0 or abs(scale - 1.0) < 1e-12
+        or not np.isfinite(hold) or not np.isfinite(pay) or not np.isfinite(floor)
+        or pay <= hold or start >= hold
+        or floor < 0.0 or floor >= 1.0
+    ):
+        return packed
+    return tuple(packed) + (scale, start, hold, pay, floor)
 
 
 def _with_late_tail(packed, prior, days, early_days):

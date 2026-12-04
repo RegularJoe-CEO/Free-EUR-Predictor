@@ -56,6 +56,18 @@ def _history_lengths():
     return pd.concat(frames, ignore_index=True).drop_duplicates("well_id")
 
 
+def _first_years():
+    """Well id to first-production year text. The gas year scale reads this."""
+    frames = []
+    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv"):
+        path = DATA_DIR / name
+        if path.exists():
+            frames.append(pd.read_csv(path, dtype={"well_id": str}, usecols=["well_id", "first_ym"]))
+    if not frames:
+        return pd.DataFrame(columns=["well_id", "first_ym"])
+    return pd.concat(frames, ignore_index=True).drop_duplicates("well_id")
+
+
 def _sha256(path: Path):
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -503,16 +515,23 @@ def _score_held_out(stream, production, streams):
     history = _history_lengths()
     if len(history):
         wells = wells.merge(history, on="well_id", how="left")
+    years = _first_years()
+    if len(years):
+        wells = wells.merge(years, on="well_id", how="left")
     cases = build_cases(wells, frame)
     print(f"{stream}: held-out priors", flush=True)
-    # Gas keeps a grid-capped tail scale. Water still shrinks every scale.
+    # Gas keeps a grid-capped tail scale and may hold a first-year scale
+    # through day 365. Water still shrinks every scale and has no year scale.
+    gas_flags = {}
+    if stream == "gas":
+        gas_flags = {"keep_grid_cap": GAS_KEEP_GRID_CAP, "with_year_scale": True}
     app_priors, _folds = held_out_priors(
         cases,
         frozen_plays=list(priors),
         frozen_priors=priors,
         blend_objective="equal",
         stream=stream,
-        **({} if stream != "gas" else {"keep_grid_cap": GAS_KEEP_GRID_CAP}),
+        **gas_flags,
     )
     errors, _references = run_hindcast(wells, frame, app_priors=app_priors)
     errors, _ratios = apply_eur_ratios(errors)
@@ -769,7 +788,7 @@ def stream_markdown():
     lines = [
         "## Gas and water",
         "",
-        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines. Oil and water shrink the post-window scale toward 1 by n/(n+8). When the gas search pins a window to the top of that grid, the extra scale does not start at the end of the fit. It stays at the shrunk scale through day 365 and ramps to a late scale, chosen on the training wells, by day 730. Casinghead gas/oil rises after the fit window, and applying the capped scale from the fit day was lifting month 12 on Bone Spring wells that were already high. An interior gas scale still shrinks from the fit day. Bone Spring at 90 days is the window on this board. Month 12 stays 30.5. The late scale moves 24-month error from 37.2 to 33.3, 36-month from 40.9 to 37.1, and late-life EUR from 50.7 to 47.3. On the wells with at least 108 months those horizons move from 36.4 to 33.7, 40.0 to 38.8, and 50.4 to 47.5, and month 12 stays 28.2. A fresh rescore of every other gas cell with today's frozen priors does not reproduce the preserved rows, so those rows stay.",
+        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines. Oil and water shrink the post-window scale toward 1 by n/(n+8). When the gas search pins a window to the top of that grid, the extra scale does not start at the end of the fit. It stays at the shrunk scale through day 365 and ramps to a late scale, chosen on the training wells, by day 730. Casinghead gas/oil rises after the fit window, and applying the capped scale from the fit day was lifting month 12 on Bone Spring wells that were already high. An interior gas scale still shrinks from the fit day. Bone Spring gas also holds a constant scale through day 365 and gives that volume back by day 730, so month 24 and month 36 stay on the unscaled curve. The scale and the first-production year are chosen on the training wells. It has to cut training 12-month error by more than 2 points without growing 12-month absolute bias, and the 108-month training subset cannot get worse on any horizon. The 90-day folds choose 1.35, 1.40, 1.45, 1.35, and 1.35 for wells with first production in 2016 or later. The same rule on every well chooses 1.45, and that is the shipped scale. Month 12 moves from 30.5 to 24.6, ahead of modified Arps at 25.1. The late scale still moves 24-month error from 37.2 to 33.3, 36-month from 40.9 to 37.1, and late-life EUR from 50.7 to 47.3. On the wells with at least 108 months those later horizons move from 36.4 to 33.7, 40.0 to 38.8, and 50.4 to 47.5, and month 12 moves from 28.2 to 26.9. The 60-day full-sample choice is 1.40 from 2018. Four of the five folds keep no 60-day scale, so the held-out 60-day cell stays 33.6. A fresh rescore of every other gas cell with today's frozen priors does not reproduce the preserved rows, so those rows stay.",
         "",
         "Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.",
         "",

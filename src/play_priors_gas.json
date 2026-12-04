@@ -46,6 +46,22 @@
       "180d": 0.957143,
       "60d": 1.004,
       "90d": 1.054545
+    },
+    "year_scale": {
+      "60d": {
+        "floor": 0.05,
+        "hold_day": 365.0,
+        "min_year": 2018,
+        "pay_day": 730.0,
+        "scale": 1.4
+      },
+      "90d": {
+        "floor": 0.05,
+        "hold_day": 365.0,
+        "min_year": 2016,
+        "pay_day": 730.0,
+        "scale": 1.45
+      }
     }
   },
   "dj_basin": {

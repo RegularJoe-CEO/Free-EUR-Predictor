@@ -537,7 +537,7 @@ def test_one_positive_rate_stays_unscaled_while_the_tail_is_chosen():
 
 
 def test_bone_spring_gas_90_day_board_ramps_after_the_first_year():
-    """Month 12 stays on the preserved board. Later horizons move, and every well is scored."""
+    """Month 12 is the year scale. Later horizons stay, and every well is scored."""
     import pandas as pd
     from pathlib import Path
 
@@ -554,7 +554,9 @@ def test_bone_spring_gas_90_day_board_ramps_after_the_first_year():
 
     first = cell("12m")
     assert int(first["n_scored"]) == 222
-    assert first["median_abs_pct_error"] == pytest.approx(30.47)
+    assert first["median_abs_pct_error"] == pytest.approx(24.62)
+    assert first["bias_signed_median_pct"] == pytest.approx(-3.29)
+    assert cell("24m")["median_abs_pct_error"] == pytest.approx(33.33)
     assert cell("36m")["median_abs_pct_error"] == pytest.approx(37.10)
     assert cell("eur")["n_scored"] == 215
     midland = board[
@@ -581,7 +583,14 @@ def test_shipped_gas_tail_ramps_after_day_365():
     assert bone["tail_late"]["90d"]["scale"] == pytest.approx(1.75)
     assert bone["tail_late"]["90d"]["hold_day"] == pytest.approx(365.0)
     assert bone["tail_late"]["90d"]["pay_day"] == pytest.approx(730.0)
+    assert bone["year_scale"]["90d"]["scale"] == pytest.approx(1.45)
+    assert bone["year_scale"]["90d"]["min_year"] == 2016
+    assert bone["year_scale"]["90d"]["hold_day"] == pytest.approx(365.0)
+    assert bone["year_scale"]["90d"]["pay_day"] == pytest.approx(730.0)
+    assert bone["year_scale"]["60d"]["scale"] == pytest.approx(1.40)
+    assert bone["year_scale"]["60d"]["min_year"] == 2018
     assert "tail_late" not in gas["wolfcamp"]
+    assert "year_scale" not in gas["wolfcamp"]
     assert oil["bone_spring"]["tail_scales"]["90d"] == pytest.approx(1.005455)
 
 
@@ -697,6 +706,176 @@ def test_missing_play_cases_keep_the_shipped_relevel():
     prior = {"relevel": {"end_day": 365.0}, "m": 1.35}
     kept = _with_relevel("dj_basin", prior, [])
     assert kept["relevel"]["end_day"] == 365.0
+
+
+def test_gas_year_scale_holds_the_first_year_and_returns_the_volume_by_day_730():
+    """A constant scale holds through day 365. Day 730 matches the unscaled curve."""
+    predictor = EURPredictor()
+    days = np.array([15.0, 45.0, 75.0])
+    rates = np.array([800.0, 500.0, 320.0])
+    prior = {
+        "multi": "legacy",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.7,
+        "blend_90": {"weight": 0.75, "m": 1.45, "a_prior": 8.0, "k": 8.0},
+        "tail_scales": {"60d": 1.0, "90d": 1.05, "180d": 1.0},
+        "tail_late": {"90d": {"scale": 1.75, "hold_day": 365.0, "pay_day": 730.0}},
+        "year_scale": {
+            "90d": {
+                "scale": 1.20,
+                "min_year": 2016,
+                "hold_day": 365.0,
+                "pay_day": 730.0,
+                "floor": 0.05,
+            }
+        },
+    }
+    bare = {key: value for key, value in prior.items() if key != "year_scale"}
+    plain, _method = predictor.forecast_parameters(days, rates, bare, early_days=90.0, first_year=2019)
+    scaled, _method = predictor.forecast_parameters(days, rates, prior, early_days=90.0, first_year=2019)
+    older, _method = predictor.forecast_parameters(days, rates, prior, early_days=90.0, first_year=2014)
+    assert len(scaled) == len(plain) + 5
+    assert len(older) == len(plain)
+    grid = np.arange(1, 1101, dtype=float)
+    base = np.asarray(predictor.curve(grid, *plain), dtype=float)
+    adjusted = np.asarray(predictor.curve(grid, *scaled), dtype=float)
+    untouched = np.asarray(predictor.curve(grid, *older), dtype=float)
+    assert untouched == pytest.approx(base)
+    assert float(np.trapezoid(adjusted[:730], grid[:730])) == pytest.approx(
+        float(np.trapezoid(base[:730], grid[:730])), rel=1e-6
+    )
+    assert float(np.trapezoid(adjusted[:365], grid[:365])) > float(np.trapezoid(base[:365], grid[:365]))
+    # The hold is flat, so day 200 and day 365 carry the same multiplier.
+    assert adjusted[199] / base[199] == pytest.approx(adjusted[364] / base[364], rel=1e-6)
+    assert adjusted[364] > base[364]
+    scalar = float(np.asarray(predictor.curve(365.0, *scaled)).reshape(-1)[0])
+    assert scalar == pytest.approx(float(adjusted[364]))
+
+
+def test_hindcast_uses_the_oil_year_when_gas_starts_across_the_cutoff():
+    """Oil in 2015 and first gas in 2016 stays on the unscaled side of the cutoff.
+
+    Training reads the well table. The gas series itself starts the next year.
+    Held-out scoring has to use that same oil year, or it scales a well the
+    training rule left alone.
+    """
+    from backtest.hindcast import hindcast_well, month_index_frame
+    from backtest.run_scoreboard import run_hindcast
+
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.7,
+        "year_scale": {
+            "90d": {
+                "scale": 1.40,
+                "min_year": 2016,
+                "hold_day": 365.0,
+                "pay_day": 730.0,
+                "floor": 0.05,
+            }
+        },
+    }
+    rows = []
+    for index in range(40):
+        year = 2016 + index // 12
+        month = index % 12 + 1
+        rows.append({
+            "well_id": "1",
+            "ym": f"{year}{month:02d}",
+            "oil_bbl": 8000.0 * (0.9 ** index),
+            "days_in_month": 30.0,
+        })
+    production = pd.DataFrame(rows)
+    wells = pd.DataFrame({
+        "well_id": ["1"],
+        "play": ["bone_spring"],
+        "first_ym": ["201512"],
+    })
+    frame = month_index_frame(production)
+    frame["well_id"] = "1"
+    frame["play"] = "bone_spring"
+    gas_year, _ref = hindcast_well(frame, app_prior=prior)
+    oil_year, _ref = hindcast_well(frame, app_prior=prior, first_year=2015)
+    scored, _ref = run_hindcast(wells, production, app_priors={"1": prior})
+
+    def forecast(rows, target="12m"):
+        table = pd.DataFrame(rows)
+        cell = table[
+            (table["fit_window"] == "90d")
+            & (table["model"] == "current_app")
+            & (table["target"] == target)
+        ]
+        return float(cell["forecast_bbl"].iloc[0])
+
+    # The gas month is 2016, so reading it applies the scale and lifts month 12.
+    assert forecast(gas_year) > forecast(oil_year) * 1.01
+    # The well table says 2015. Scoring and the explicit oil year agree.
+    assert forecast(scored.to_dict("records")) == pytest.approx(forecast(oil_year))
+    assert forecast(scored.to_dict("records"), "36m") == pytest.approx(forecast(oil_year, "36m"))
+
+
+def test_choose_year_scale_lifts_newer_wells_and_leaves_the_long_wells():
+    from backtest.priors import choose_year_scale
+
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.7,
+        "tail_scales": {"60d": 1.0, "90d": 1.0, "180d": 1.0},
+    }
+    horizons = {"12m": 365.0, "24m": 730.0, "36m": 1095.0}
+    predictor = EURPredictor()
+
+    def make_case(index, year, months, actual_scale):
+        rate0 = 400.0 + (index % 7) * 30.0
+        days = np.array([15.0, 45.0, 75.0])
+        rates = np.array([rate0, rate0 * 0.75, rate0 * 0.58])
+        case = {
+            "well_id": f"w{index}",
+            "play": "bone_spring",
+            "window": "90d",
+            "t": days,
+            "q": rates,
+            "early_uptime": 1.0,
+            "early_until": 0.0,
+            "first_year": year,
+            "n_months": months,
+            "hday": dict(horizons),
+            "actual": {},
+        }
+        packed, _method = predictor.forecast_parameters(
+            days, rates, prior, early_days=90.0, first_year=year,
+        )
+        grid = np.arange(1, 1201, dtype=float)
+        curve = np.asarray(predictor.curve(grid, *packed), dtype=float)
+        for name, day in horizons.items():
+            last = int(np.floor(day))
+            forecast = float(np.trapezoid(curve[:last], grid[:last]))
+            case["actual"][name] = forecast * actual_scale
+        case["actual"]["eur"] = case["actual"]["36m"] * 1.5
+        return case
+
+    low = [make_case(i, 2019, 48, 1.35) for i in range(16)]
+    old = [make_case(100 + i, 2012, 120, 1.0) for i in range(16)]
+    spec = choose_year_scale(low + old, prior, "90d")
+    assert spec is not None
+    assert spec["min_year"] == 2016 or spec["min_year"] == 2018
+    assert spec["scale"] > 1.0
+    assert spec["hold_day"] == pytest.approx(365.0)
+    assert spec["pay_day"] == pytest.approx(730.0)
+    centered = [make_case(i, 2019, 48, 1.0) for i in range(16)]
+    centered += [make_case(100 + i, 2012, 120, 1.0) for i in range(16)]
+    assert choose_year_scale(centered, prior, "90d") is None
 
 
 def test_year_level_matches_the_last_rate_and_returns_the_barrels_by_day_730():
