@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from src.eur_predictor import EURPredictor
-from ui.accuracy import comparison_36m, losses
+from ui.accuracy import comparison_36m
 from ui.forecast import (
     SPAN_DAYS,
     ForecastCase,
@@ -385,40 +385,22 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
 def _accuracy() -> None:
     st.markdown(
         "Median absolute percent error on 36-month cumulative oil, from the published scoreboard. "
-        "Lower is closer to the oil the wells actually made."
+        "Lower is closer to the oil the wells actually made. "
+        f"The full board is in [BACKTEST.md]({GITHUB_URL}/blob/main/BACKTEST.md)."
     )
     st.dataframe(comparison_36m(), hide_index=True, width="stretch")
-    _behind(losses(), "oil")
     if scored_plays("gas"):
         st.markdown(
             "**Gas.** The same model on casinghead or wellhead gas, for plays whose public file reports it. "
             "Median absolute percent error on 36-month cumulative gas."
         )
         st.dataframe(comparison_36m(stream="gas"), hide_index=True, width="stretch")
-        _behind(losses(stream="gas"), "gas")
     if scored_plays("water"):
         st.markdown(
             "**Water.** The same model on produced water for North Dakota and the DJ Basin, "
             "the caches that report it. Median absolute percent error on 36-month cumulative water."
         )
         st.dataframe(comparison_36m(stream="water"), hide_index=True, width="stretch")
-        _behind(losses(stream="water"), "water")
-
-
-def _behind(behind, stream: str) -> None:
-    title = {"oil": "**Where the app is behind**", "gas": "**Where the gas forecast is behind**", "water": "**Where the water forecast is behind**"}
-    st.markdown(title[stream])
-    if behind.empty:
-        st.markdown(
-            "On every scored cell, the app's median absolute error is at or below "
-            "modified Arps, Duong, and SEPD."
-        )
-        return
-    st.markdown(
-        "Median absolute percent error is higher than modified Arps, Duong, or SEPD in these cells. "
-        "A baseline counts only when it was scored."
-    )
-    st.dataframe(behind, hide_index=True, width="stretch")
 
 
 def _how() -> None:
@@ -430,11 +412,11 @@ def _how() -> None:
         "which drops about 72.9% in its first year. "
         "A declining pair is re-anchored to the last observed rate through day 365, "
         "and the barrels that adds are given back by day 730. "
-        "One rate cannot identify a decline, so that case is a type curve through the rate you have. "
+        "With a single rate, the forecast uses the play's calibrated type curve, anchored to your rate. "
         "The forecast stops at the economic limit (50 BOPD unless you change it) or at 30 years."
     )
     st.markdown(
-        "**P10, P50, and P90.** These are not a reserves category. "
+        "**P10, P50, and P90.** "
         "P50 is the model EUR corrected for the median error on held-out wells in this play and window. "
         "P90 is the low case and P10 is the high case, from that same error history. "
         "On the chart, P50 starts at the model rate at the end of the fit. "
@@ -446,8 +428,8 @@ def _how() -> None:
         "(Wolfcamp, Bone Spring, Eagle Ford, and Midland) and from North Dakota and Colorado. "
         "Gas uses the same decline on the wells whose public file reports gas. "
         "Water is Middle Bakken, Three Forks, and the DJ Basin. "
-        "Each well is scored on folds that did not include it. "
-        "Modified Arps on the chart uses the same fit window and no play prior."
+        "Each score uses a prior fit on the other wells and that well's own production. "
+        "Modified Arps on the chart uses the same fit window."
     )
 
 
@@ -535,10 +517,7 @@ with forecast_tab:
                 st.dataframe(_preview.head(24), width="stretch", hide_index=True)
                 if len(_preview) > 24:
                     st.caption(f"First 24 of {len(_preview)} rows.")
-            st.caption(
-                "A decline-curve estimate from the rates in the file. "
-                "No pressure, no well model, no reserves category."
-            )
+            st.caption("A decline-curve estimate from the rates in the file.")
 
 with accuracy_tab:
     _accuracy()

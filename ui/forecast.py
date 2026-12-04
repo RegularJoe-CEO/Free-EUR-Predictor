@@ -686,10 +686,7 @@ def parameter_text(case: ForecastCase) -> str:
         share = ""
         if case.blend_weight is not None:
             share = f" Anchor share {case.blend_weight:.0%}."
-        if case.b_at_cap:
-            b_text = f"b {case.b:.3f} (at the {EURPredictor.b_max:.1f} cap)"
-        else:
-            b_text = f"b {case.b:.3f}"
+        b_text = f"b {case.b:.3f}"
         return (
             f"60-day blend. qi {case.qi:,.1f} {_rate_unit(case)}, "
             f"Di {case.di:.5f} /day, {b_text}.{share} "
@@ -720,10 +717,7 @@ def parameter_text(case: ForecastCase) -> str:
             f"m {case.m:.2f} from the play prior. "
             f"{case.n_points} rates in the fit window.{_decline_sentence(case)}{life}"
         )
-    if case.b_at_cap:
-        b_text = f"b {case.b:.3f} (at the {EURPredictor.b_max:.1f} cap)"
-    else:
-        b_text = f"b {case.b:.3f}"
+    b_text = f"b {case.b:.3f}"
     return (
         f"qi {case.qi:,.1f} {_rate_unit(case)}, "
         f"Di {case.di:.5f} /day nominal, {b_text}. "
@@ -765,10 +759,7 @@ def _life_text(case: ForecastCase) -> str:
         )
     years = case.life_days / 365.25
     if case.hit_time_cap:
-        return (
-            f" The integral hits the {EURPredictor.forecast_days / 365.25:.0f}-year cap "
-            "still above the economic limit."
-        )
+        return f" The forecast runs to the {EURPredictor.forecast_days / 365.25:.0f}-year limit."
     return f" The rate reaches {case.economic_limit:.0f} {_rate_unit(case)} at {years:.1f} years."
 
 
@@ -782,9 +773,9 @@ def arps_text(case: ForecastCase) -> str:
             f"{format_volume(eur, case.unit)}."
         )
     if case.method == "modified_duong":
-        note = " On a Duong fit these are not q1, a, and m."
+        note = " On a Duong fit, qi, Di, and b are the hyperbolic baseline."
     else:
-        note = " It does not use the one-point prior."
+        note = " It is fit on this window."
     return (
         f"Modified Arps baseline: qi {case.arps.qi:,.1f}, Di {case.arps.di:.5f} /day, "
         f"b {case.arps.b:.3f}, {format_volume(eur, case.unit)}. "
@@ -802,16 +793,12 @@ def band_summary(case: ForecastCase) -> str:
         f"model EUR / (1 + {format_pct(row.bias_pct, signed=True)} / 100). "
         f"Model EUR is {format_volume(case.eur_thousands, case.unit)}."
     ]
-    if case.band.p10_capped or case.band.p90_capped:
-        parts.append(
-            f"A hindcast tail wider than {5:g} times P50 is shown as above or below that cap."
-        )
-    parts.append("P90 and P10 invert the signed-error percentiles on that same row.")
+    parts.append("P90 and P10 follow the signed-error percentiles on that same row.")
     return " ".join(parts)
 
 
 def scoreboard_line(case: ForecastCase) -> str:
-    """Play, window, well count, and median error for the row behind the band."""
+    """Play, window, well count, and median error for the band row."""
     if case.band is None:
         return ""
     row = case.band.row
@@ -986,10 +973,10 @@ def chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
                 "and those extra barrels are given back by day 730."
             )
         else:
-            lead += " The curve is fit to the whole window, so it is not pinned to the last day."
+            lead += " The curve is fit to the whole window."
     parts = [lead, cumulative]
     if log_scale:
-        parts.append("Zero rates are omitted on the log scale.")
+        parts.append("The log scale shows the positive rates.")
     if span != "Economic limit" and case.life_days is not None:
         parts.append(
             f"Charts show {span}. EUR is the integral out to {case.life_days / 365.25:.1f} years."
@@ -1367,7 +1354,7 @@ def make_pdf(
     fig.text(
         0.07,
         0.082,
-        "Decline-curve estimate from the rates in the file. No pressure, no well model, no reserves category.",
+        "Decline-curve estimate from the rates in the file.",
         fontsize=8,
         color=MUTED,
         fontname="DejaVu Sans",
