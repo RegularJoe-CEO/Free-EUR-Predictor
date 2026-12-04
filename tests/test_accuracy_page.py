@@ -35,6 +35,7 @@ def test_gas_and_water_tables_match_the_scoreboard():
     water = comparison_36m(stream="water")
     assert set(scored_plays("gas")) == {
         "wolfcamp", "bone_spring", "eagle_ford", "middle_bakken", "three_forks", "midland", "dj_basin",
+        "scoop_stack",
     }
     assert set(scored_plays("water")) == {"middle_bakken", "three_forks", "dj_basin"}
     assert "wolfcamp" not in scored_plays("water")
@@ -43,6 +44,9 @@ def test_gas_and_water_tables_match_the_scoreboard():
 
 
 def test_oil_board_has_no_cell_behind_a_scored_baseline():
-    """Bone Spring 60-day 12-month oil was the last cell behind modified Arps."""
+    """The tuned plays stay ahead. SCOOP/STACK is the default prior, and Duong beats it twice."""
     table = losses()
-    assert list(table.itertuples(index=False, name=None)) == []
+    assert list(table.itertuples(index=False, name=None)) == [
+        ("SCOOP/STACK", "180 days", "12-month oil", "10.2%", "Duong", "8.7%"),
+        ("SCOOP/STACK", "180 days", "late-life EUR", "59.8%", "Duong", "54.2%"),
+    ]

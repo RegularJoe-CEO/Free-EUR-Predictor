@@ -38,6 +38,12 @@ Midland is 240 Spraberry and Wolfcamp single-well leases in six Midland Basin co
 | Midland | 240 |
 | DJ Basin | 120 |
 
+SCOOP/STACK is 240 horizontal Woodford and Meramec wells. The section at the end records the single-well PUN rule, the county round-robin, and the score against modified Arps.
+
+| Play | Wells |
+| --- | --- |
+| SCOOP/STACK | 240 |
+
 ## Where the data comes from
 
 Oil volumes are lease-month `LEASE_OIL_PROD_VOL` from the RRC Production Data Query dump (`PDQ_DSV.zip`, table `OG_LEASE_CYCLE_DATA_TABLE`).
@@ -1745,3 +1751,72 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 
 A GOR variant, the oil forecast times gas/oil over the fit window, was scored on the same wells. It beat the direct gas fit on 7 of 56 36-month and late-life cells, which is not a win, so it is not in the app or the scoreboard.
 
+
+## SCOOP/STACK
+
+Oklahoma reports oil and gas by PUN, a lease number, not by well. A PUN is kept only when the Oklahoma Corporation Commission completion file lists exactly one API on it. There is no allocation of a multi-well PUN. That is the same rule Texas uses for a single-well lease.
+
+Wells are horizontal (`Drill_Type` contains `HORIZONTAL HOLE`) in Blaine, Canadian, Carter, Custer, Dewey, Garvin, Grady, Kingfisher, McClain, and Stephens. Every named formation on the completion is Woodford or Meramec. A bare Mississippian name is not treated as Meramec. Sycamore, Springer, and Hunton are out, including a Woodford commingle. OCC files most STACK laterals as Mississippian, so this cell is Woodford plus the wells OCC actually named Meramec: 239 Woodford and 1 Meramec.
+
+Monthly volumes are the Oklahoma Tax Commission public report `PUN Filing History` (OkTAP, no login). Product 1 is oil, barrels. Product 5 is gas, Mcf. Reclaimed oil and natural-gas liquids are not used. The export repeats each filing once with the producer and purchaser names blank and once with the names filled. Named rows are kept. A filing with no named twin is kept from the blank row. Purchaser lines in the same month are summed, and so are amendment reversals. The Tax Commission file has no days-on column, so the rate uses the calendar length of the month.
+
+A 14-digit PUN is kept when it starts with the well's county code. A 13-digit value gains a leading zero when that makes the county match. A 9-digit value (county plus sequence) gains the suffix `0-0000`, which is the suffix on the complete PUNs in the same completion file. Anything else is dropped.
+
+The oil gates are the ones already used for a new play: no negative month, no gap, at least 8,000 bbl in the first six months, no month over 450,000 bbl, a late-life EUR reference, and at least 36 months. First oil is 2012 through 2017. Of 981 single-well candidates, 393 passed. Within each first-oil year the counties are taken in name order, lowest API first, one well at a time, up to 40 wells. The longest remaining histories then fill to 240, and the Meramec well is kept. Dewey and Custer had horizontal Woodford wells in the completion file and none of them passed the oil gates. 230 of the 240 wells have at least 108 months. The shortest has 37.
+
+Files, hashes, and the pull date are `occ` in `backtest/data/source.json`.
+
+* Completions: https://oklahoma.gov/content/dam/ok/en/occ/documents/og/ogdatafiles/completions-wells-formations-base.xlsx
+* Completions dictionary: https://oklahoma.gov/content/dam/ok/en/occ/documents/og/ogdatafiles/completions-wells-formations-data-dictionary.xlsx
+* OCC data page: https://oklahoma.gov/occ/divisions/oil-gas/oil-gas-data.html
+* OTC gross production: https://oklahoma.gov/tax/businesses/gross-production.html
+* Public PUN search: https://oktap.tax.ok.gov/OkTAP/web?link=PUBLICPUNLKP
+* Completions SHA-256: `be5371c1b771f43741bd831787267374612815dd462f644f3c0d0edb65c98c79`
+
+The app has no `scoop_stack` entry in `src/play_priors.json`. `resolve_prior` returns the default modified-Duong prior: m = 1.35, a shrunk toward 4 with strength 8, one-rate b = 1.2 and first-year effective decline 0.70. There is no tail scale, no county factor, and no 36-month EUR ratio. The score does not search a replacement. Oil scores all 240 wells at 12, 24, and 36 months and on late-life EUR. Modified Arps cannot fit a 30-day window, and it skips 3 wells at 60 days and 1 well at 90 and 180 days.
+
+On oil, modified Arps does not win a cell. Where Arps has a score, the default prior is ahead, and Arps runs high: 60-day 36-month oil is 30.1% against 103.1%, and 180-day 36-month oil is 16.1% against 35.6%. The prior is still low. 180-day bias is −4.7% at 36 months and −55.8% on late-life EUR, because nothing lifts the tail. Duong, which is only scored from 90 days, is ahead of that prior at 180 days on 12-month oil (8.7% vs 10.2%) and on late-life EUR (54.2% vs 59.8%).
+
+Gas is the same prior on the 191 wells whose netted gas stays non-negative. Forty-nine wells have a negative gas month after the reversals are summed, and they are not in the gas score. One of the 191 has no late-life gas reference, so gas EUR scores 190. Modified Arps wins the 60-day and 90-day gas cells at 12, 24, and 36 months, and the 180-day cells at 12 and 24 months. The app is ahead of Arps on 180-day 36-month gas (31.8% vs 33.3%) and on late-life gas EUR at 60, 90, and 180 days. The default prior has no gas tail scale, so those losses are a low forecast against an Arps fit that is closer to flat.
+
+### Oil against modified Arps
+
+| Fit window | Horizon | App abs % | App bias % | Arps abs % | Arps bias % | Arps wins |
+| --- | --- | --- | --- | --- | --- | --- |
+| 30d | 12-month | 64.0 | -51.5 | n/a | n/a |  |
+| 30d | 24-month | 69.9 | -46.7 | n/a | n/a |  |
+| 30d | 36-month | 69.7 | -43.8 | n/a | n/a |  |
+| 30d | EUR | 96.1 | -90.5 | n/a | n/a |  |
+| 60d | 12-month | 28.5 | -25.5 | 32.8 | 24.0 |  |
+| 60d | 24-month | 31.1 | -26.5 | 69.2 | 66.9 |  |
+| 60d | 36-month | 30.1 | -24.6 | 103.1 | 103.1 |  |
+| 60d | EUR | 72.3 | -72.3 | 305.3 | 305.3 |  |
+| 90d | 12-month | 18.1 | -15.2 | 34.1 | 29.9 |  |
+| 90d | 24-month | 19.9 | -11.6 | 72.6 | 70.9 |  |
+| 90d | 36-month | 21.2 | -9.7 | 108.0 | 108.0 |  |
+| 90d | EUR | 65.1 | -64.3 | 257.4 | 257.4 |  |
+| 180d | 12-month | 10.2 | -9.1 | 12.4 | 10.6 |  |
+| 180d | 24-month | 14.5 | -6.2 | 27.0 | 23.3 |  |
+| 180d | 36-month | 16.1 | -4.7 | 35.6 | 29.1 |  |
+| 180d | EUR | 59.8 | -55.8 | 80.0 | -21.1 |  |
+
+### Gas against modified Arps
+
+| Fit window | Horizon | App abs % | App bias % | Arps abs % | Arps bias % | Arps wins |
+| --- | --- | --- | --- | --- | --- | --- |
+| 30d | 12-month | 66.2 | -64.0 | n/a | n/a |  |
+| 30d | 24-month | 70.7 | -64.8 | n/a | n/a |  |
+| 30d | 36-month | 70.3 | -66.2 | n/a | n/a |  |
+| 30d | EUR | 74.7 | -66.3 | n/a | n/a |  |
+| 60d | 12-month | 43.4 | -41.0 | 27.5 | -9.6 | yes |
+| 60d | 24-month | 54.7 | -52.4 | 35.4 | -3.9 | yes |
+| 60d | 36-month | 59.0 | -57.9 | 40.4 | 3.7 | yes |
+| 60d | EUR | 75.6 | -74.9 | 94.6 | 92.0 |  |
+| 90d | 12-month | 31.4 | -31.3 | 24.0 | 0.3 | yes |
+| 90d | 24-month | 41.5 | -41.5 | 33.6 | 5.6 | yes |
+| 90d | 36-month | 46.2 | -46.2 | 41.3 | 11.4 | yes |
+| 90d | EUR | 67.8 | -67.8 | 94.5 | 82.7 |  |
+| 180d | 12-month | 19.1 | -17.6 | 11.7 | 3.5 | yes |
+| 180d | 24-month | 28.4 | -27.2 | 23.6 | 8.0 | yes |
+| 180d | 36-month | 31.8 | -31.8 | 33.3 | 12.9 |  |
+| 180d | EUR | 58.8 | -57.9 | 78.8 | 51.6 |  |

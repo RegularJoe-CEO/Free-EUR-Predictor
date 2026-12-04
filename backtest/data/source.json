@@ -1648,5 +1648,63 @@
     "production_csv": "backtest/data/dj_production.csv",
     "n_wells": 120,
     "n_production_rows": 16169
+  },
+  "occ": {
+    "built_at": "2026-12-04T17:12:03Z",
+    "page_url": "https://oklahoma.gov/occ/divisions/oil-gas/oil-gas-data.html",
+    "completions_url": "https://oklahoma.gov/content/dam/ok/en/occ/documents/og/ogdatafiles/completions-wells-formations-base.xlsx",
+    "completions_dictionary_url": "https://oklahoma.gov/content/dam/ok/en/occ/documents/og/ogdatafiles/completions-wells-formations-data-dictionary.xlsx",
+    "completions_filename": "completions-wells-formations-base.xlsx",
+    "completions_bytes": 76478104,
+    "completions_sha256": "be5371c1b771f43741bd831787267374612815dd462f644f3c0d0edb65c98c79",
+    "completions_dictionary_bytes": 43286,
+    "completions_dictionary_sha256": "b7c4b04dd3fcddb1c5b1bea0a856f5eaf3dabed9a7d507af26a80ff4f1255b45",
+    "wells_url": "https://oklahoma.gov/content/dam/ok/en/occ/documents/og/ogdatafiles/rbdms-wells.csv",
+    "otc_page_url": "https://oklahoma.gov/tax/businesses/gross-production.html",
+    "otc_pun_search_url": "https://oktap.tax.ok.gov/OkTAP/web?link=PUBLICPUNLKP",
+    "otc_history_report": "Public Reports / PUN Filing History",
+    "allocation": "No allocation. A PUN is kept only when the OCC completion file lists one API on that PUN. Oklahoma reports oil and gas by PUN, which is a lease.",
+    "horizontal": "Completion Drill_Type contains HORIZONTAL HOLE.",
+    "formations": "Every named formation is Woodford or Meramec. A bare Mississippian name is not Meramec. Sycamore, Springer, and Hunton, including a Woodford commingle, are out.",
+    "counties": [
+      "BLAINE",
+      "CANADIAN",
+      "CARTER",
+      "CUSTER",
+      "DEWEY",
+      "GARVIN",
+      "GRADY",
+      "KINGFISHER",
+      "MCCLAIN",
+      "STEPHENS"
+    ],
+    "pun_normalization": "14 digits kept when they start with the well county code. 13 digits gain a leading zero when that makes the county match. 9 digits (county plus sequence) gain the suffix 0-0000, which is the suffix on complete PUNs in the same completion file.",
+    "volumes": "Named filing rows are kept. A filing with no named twin is kept from the blank-name row. Purchaser lines and amendment reversals in the same month are summed. Product 1 is oil barrels. Product 5 is gas Mcf. Reclaimed oil and natural-gas liquids are not used. The Tax Commission file has no days-on column, so the rate uses the calendar length.",
+    "sample_rule": {
+      "min_months": 36,
+      "first_oil_year_min": 2012,
+      "first_oil_year_max": 2017,
+      "per_year": 40,
+      "target": 240,
+      "county_round_robin": "Within a first-oil year, counties are taken in name order, lowest API first, one well at a time, up to 40 wells. The longest remaining histories then fill to 240. The one Meramec well is kept.",
+      "qualified_pool": 393,
+      "sampled": 240,
+      "at_least_108_months": 230
+    },
+    "prior": "The app has no scoop_stack entry in src/play_priors.json. resolve_prior returns the default modified Duong prior: m=1.35, a_prior=4, k=8, b_one=1.2, de_one=0.70, multi=duong. No tail scale, no EUR ratio, no county factor.",
+    "counts_by_play": {
+      "scoop_stack": 240
+    },
+    "filters": {
+      "min_months": 36,
+      "min_first_6_months_oil_bbl": 8000.0,
+      "max_single_month_oil_bbl": 450000.0
+    },
+    "wells_csv": "backtest/data/occ_wells.csv",
+    "production_csv": "backtest/data/occ_production.csv",
+    "n_wells": 240,
+    "n_production_rows": 33286,
+    "gas_wells": 191,
+    "gas_wells_excluded_for_negative_month": 49
   }
 }
