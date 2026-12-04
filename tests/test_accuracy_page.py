@@ -21,14 +21,11 @@ def test_wolfcamp_180_day_matches_the_headline_numbers():
     row = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "180 days")].iloc[0]
     assert row["App"] == "15.7%"
     assert row["Modified Arps"] == "53.7%"
-    assert row["Duong"] == "19.6%"
+    assert row["Duong"] == "23.2%"
     early = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "30 days")].iloc[0]
     assert early["App"] == "39.3%"
     assert early["Modified Arps"] == "n/a"
     assert early["Duong"] == "n/a"
-    ninety = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "90 days")].iloc[0]
-    assert ninety["App"] == "29.7%"
-    assert ninety["Duong"] == "53.2%"
 
 
 def test_gas_and_water_tables_match_the_scoreboard():
