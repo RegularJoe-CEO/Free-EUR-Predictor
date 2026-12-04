@@ -97,7 +97,7 @@ Percent error is `(forecast - actual) / actual * 100`. Positive means the foreca
 
 ## Late-life EUR
 
-The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland and the DJ Basin each use only their own wells. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A k already stored for that region and fold is kept when no other k cuts that inner error by more than 0.5 points. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
+The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland, the DJ Basin, and SCOOP/STACK oil each use only their own wells. SCOOP/STACK stays on the default curve. Gas for that play is not in this ratio. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A k already stored for that region and fold is kept when no other k cuts that inner error by more than 0.5 points. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
 
 | Play | Fold | k | Ratio | Test wells |
 | --- | --- | --- | --- | --- |
@@ -126,6 +126,11 @@ The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do n
 | midland | 2 | 0 | 1.580 | 48 |
 | midland | 3 | 0 | 1.577 | 48 |
 | midland | 4 | 0 | 1.580 | 48 |
+| scoop_stack | 0 | 0 | 1.404 | 48 |
+| scoop_stack | 1 | 0 | 1.411 | 48 |
+| scoop_stack | 2 | 0 | 1.398 | 48 |
+| scoop_stack | 3 | 0 | 1.411 | 48 |
+| scoop_stack | 4 | 0 | 1.401 | 48 |
 | three_forks | 0 | 32 | 1.538 | 24 |
 | three_forks | 1 | 128 | 1.542 | 24 |
 | three_forks | 2 | 128 | 1.535 | 24 |
@@ -1773,9 +1778,11 @@ Files, hashes, and the pull date are `occ` in `backtest/data/source.json`.
 * Public PUN search: https://oktap.tax.ok.gov/OkTAP/web?link=PUBLICPUNLKP
 * Completions SHA-256: `be5371c1b771f43741bd831787267374612815dd462f644f3c0d0edb65c98c79`
 
-The app has no `scoop_stack` entry in `src/play_priors.json`. `resolve_prior` returns the default modified-Duong prior: m = 1.35, a shrunk toward 4 with strength 8, one-rate b = 1.2 and first-year effective decline 0.70. There is no tail scale, no county factor, and no 36-month EUR ratio. The score does not search a replacement. Oil scores all 240 wells at 12, 24, and 36 months and on late-life EUR. Modified Arps cannot fit a 30-day window, and it skips 3 wells at 60 days and 1 well at 90 and 180 days.
+The curve is the default modified-Duong prior: m = 1.35, a shrunk toward 4 with strength 8, one-rate b = 1.2 and first-year effective decline 0.70. There is no tail scale and no county factor. The score does not search a replacement curve. Oil late-life EUR is the 36-month forecast times this play's own ratio of reference EUR to actual 36-month oil. The play is its own group, so the ratio is the training-fold median and every fold chooses k = 0. The full-sample ratio in `src/play_priors.json` is 1.404. Months 12, 24, and 36 stay the curve integral. Oil scores all 240 wells at 12, 24, and 36 months and on late-life EUR. Modified Arps cannot fit a 30-day window, and it skips 3 wells at 60 days and 1 well at 90 and 180 days. Gas is not on this ratio.
 
-On oil, modified Arps does not win a cell. Where Arps has a score, the default prior is ahead, and Arps runs high: 60-day 36-month oil is 30.1% against 103.1%, and 180-day 36-month oil is 16.1% against 35.6%. The prior is still low. 180-day bias is −4.7% at 36 months and −55.8% on late-life EUR, because nothing lifts the tail. Duong, which is only scored from 90 days, is ahead of that prior at 180 days on 12-month oil (8.7% vs 10.2%) and on late-life EUR (54.2% vs 59.8%).
+On oil, modified Arps does not win a cell. Where Arps has a score, the app is ahead, and Arps runs high: 60-day 36-month oil is 30.1% against 103.1%, and 180-day 36-month oil is 16.1% against 35.6%. 180-day bias is −4.7% at 36 months and −3.4% on late-life EUR. Duong, which is only scored from 90 days, is still ahead at 180 days on 12-month oil (8.7% vs 10.2%). The app is ahead of Duong on late-life EUR at 90 days (27.1% vs 68.5%) and at 180 days (24.5% vs 54.2%).
+
+On the 230 wells with at least 108 months, 12-, 24-, and 36-month oil are the same forecasts as the full set. Late-life EUR median absolute error on that subset is 69.8% at 30 days, 34.3% at 60 days, 26.9% at 90 days, and 24.5% at 180 days (bias −47.0%, −27.8%, −14.9%, and −4.7%).
 
 Gas is the same prior on the 191 wells whose netted gas stays non-negative. Forty-nine wells have a negative gas month after the reversals are summed, and they are not in the gas score: 3501724312, 3501724483, 3501724504, 3501724506, 3501724510, 3501724517, 3501724519, 3501724520, 3501724521, 3501724544, 3501724545, 3501724556, 3501724571, 3501724572, 3501724585, 3501724586, 3501724587, 3501724588, 3501724589, 3501724702, 3501925637, 3501925649, 3501925661, 3501925662, 3501925667, 3501925669, 3501925748, 3501925789, 3501925866, 3501925867, 3501925868, 3501925869, 3501925872, 3501925882, 3501925883, 3501925910, 3501925954, 3501926006, 3501926048, 3501926050, 3501926070, 3501926131, 3501926132, 3501926133, 3501926180, 3501926182, 3501926184, 3501926188, 3505123641. One of the 191 has no late-life gas reference, so gas EUR scores 190. Modified Arps wins the 60-day and 90-day gas cells at 12, 24, and 36 months, and the 180-day cells at 12 and 24 months. The app is ahead of Arps on 180-day 36-month gas (31.8% vs 33.3%) and on late-life gas EUR at 60, 90, and 180 days. The default prior has no gas tail scale, so those losses are a low forecast against an Arps fit that is closer to flat.
 
@@ -1786,19 +1793,19 @@ Gas is the same prior on the 191 wells whose netted gas stays non-negative. Fort
 | 30d | 12-month | 64.0 | -51.5 | n/a | n/a |  |
 | 30d | 24-month | 69.9 | -46.7 | n/a | n/a |  |
 | 30d | 36-month | 69.7 | -43.8 | n/a | n/a |  |
-| 30d | EUR | 96.1 | -90.5 | n/a | n/a |  |
+| 30d | EUR | 70.6 | -44.3 | n/a | n/a |  |
 | 60d | 12-month | 28.5 | -25.5 | 32.8 | 24.0 |  |
 | 60d | 24-month | 31.1 | -26.5 | 69.2 | 66.9 |  |
 | 60d | 36-month | 30.1 | -24.6 | 103.1 | 103.1 |  |
-| 60d | EUR | 72.3 | -72.3 | 305.3 | 305.3 |  |
+| 60d | EUR | 34.4 | -26.4 | 305.3 | 305.3 |  |
 | 90d | 12-month | 18.1 | -15.2 | 34.1 | 29.9 |  |
 | 90d | 24-month | 19.9 | -11.6 | 72.6 | 70.9 |  |
 | 90d | 36-month | 21.2 | -9.7 | 108.0 | 108.0 |  |
-| 90d | EUR | 65.1 | -64.3 | 257.4 | 257.4 |  |
+| 90d | EUR | 27.1 | -13.5 | 257.4 | 257.4 |  |
 | 180d | 12-month | 10.2 | -9.1 | 12.4 | 10.6 |  |
 | 180d | 24-month | 14.5 | -6.2 | 27.0 | 23.3 |  |
 | 180d | 36-month | 16.1 | -4.7 | 35.6 | 29.1 |  |
-| 180d | EUR | 59.8 | -55.8 | 80.0 | -21.1 |  |
+| 180d | EUR | 24.5 | -3.4 | 80.0 | -21.1 |  |
 
 ### Gas against modified Arps
 

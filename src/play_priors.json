@@ -152,6 +152,10 @@
       "90d": 1.005455
     }
   },
+  "scoop_stack": {
+    "eur_ratio": 1.40384389319749,
+    "eur_ratio_k": 0.0
+  },
   "three_forks": {
     "a_prior": 2.0,
     "b_one": 0.8,

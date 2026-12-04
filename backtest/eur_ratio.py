@@ -18,6 +18,12 @@ import pandas as pd
 
 from backtest.priors import SEED, UNTUNED_PLAYS, assign_folds
 
+# Oil late-life EUR for a play that stays on the default curve. Gas scoring
+# does not pass these plays, so gas EUR stays the curve integral. SCOOP/STACK
+# is its own region: the ratio is the training-fold median, and k does not
+# shrink it toward another play.
+OIL_RATIO_PLAYS = frozenset({"scoop_stack"})
+
 EUR_K_PATH = Path(__file__).resolve().parent / "eur_k.json"
 
 # Inner-fold search. A large k stays near the group median.
@@ -148,27 +154,35 @@ def _choose_k(rows, wells, incumbent=None):
     return best
 
 
-def _without_untuned(rows, wells):
-    """Plays with no shipped prior stay on the curve EUR and out of the search."""
-    keep = ~wells["play"].astype(str).isin(UNTUNED_PLAYS)
+def _without_untuned(rows, wells, ratio_plays=()):
+    """Plays with no shipped curve stay out of the search.
+
+    ``ratio_plays`` is the oil exception: those plays keep the default curve
+    and still get a late-life ratio. Gas does not pass them.
+    """
+    skip = set(UNTUNED_PLAYS) - {str(play) for play in ratio_plays}
+    if not skip:
+        return rows, wells
+    keep = ~wells["play"].astype(str).isin(skip)
     wells = wells.loc[keep].copy()
-    rows = rows.loc[~rows["play"].astype(str).isin(UNTUNED_PLAYS)].copy()
+    rows = rows.loc[~rows["play"].astype(str).isin(skip)].copy()
     return rows, wells
 
 
-def apply_eur_ratios(errors, incumbents=None):
+def apply_eur_ratios(errors, incumbents=None, ratio_plays=()):
     """Replace current-app EUR forecasts with forecast_36 times the held-out ratio.
 
     Returns the updated frame and one record per play and outer fold. Each
     basin chooses its own k and its own pool, using only that basin's wells.
     ``incumbents`` maps a region to ``{fold: k}``. A stored k is kept when no
     other k cuts the inner-fold EUR error by more than ``K_MIN_GAIN``.
-    A play in ``UNTUNED_PLAYS`` is left on the curve EUR. It is not calibrated
-    and its wells are not part of another play's ratio.
+    A play in ``UNTUNED_PLAYS`` is left on the curve EUR unless it is named in
+    ``ratio_plays``. Oil passes ``OIL_RATIO_PLAYS``. Gas does not. Either way
+    the play is its own region, so its wells do not move another play's ratio.
     """
     incumbents = incumbents or {}
     rows, wells = _well_frame(errors)
-    rows, wells = _without_untuned(rows, wells)
+    rows, wells = _without_untuned(rows, wells, ratio_plays=ratio_plays)
     wells["region"] = wells["play"].map(play_region)
     rows["region"] = rows["play"].map(play_region)
     assignments = {}
@@ -251,10 +265,10 @@ def write_eur_k(report, path=EUR_K_PATH):
     return path
 
 
-def shipped_ratios(errors):
+def shipped_ratios(errors, ratio_plays=()):
     """One ratio and one k per play, each chosen inside that play's basin."""
     rows, wells = _well_frame(errors)
-    rows, wells = _without_untuned(rows, wells)
+    rows, wells = _without_untuned(rows, wells, ratio_plays=ratio_plays)
     wells["region"] = wells["play"].map(play_region)
     rows["region"] = rows["play"].map(play_region)
     ratios = {}

@@ -6,10 +6,10 @@ Oklahoma Tax Commission public PUN Filing History report. Production is
 reported by PUN, which is a lease, not a well. A PUN is kept only when that
 completion file lists exactly one API on it. There is no allocation.
 
-The interactive app has no SCOOP/STACK entry in ``src/play_priors.json``.
-``resolve_prior(None, "scoop_stack")`` is the default modified-Duong prior
-(m = 1.35, a shrunk toward 4 with strength 8). This score uses that prior.
-It does not search a new one.
+The curve is the default modified-Duong prior (m = 1.35, a shrunk toward 4
+with strength 8). Oil late-life EUR is the 36-month forecast times the play
+ratio in ``src/play_priors.json``. This score does not search a new curve.
+Gas stays on the curve integral.
 """
 
 import calendar
