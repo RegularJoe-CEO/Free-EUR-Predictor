@@ -145,13 +145,36 @@ def fit_modified_arps(days, rates):
     )
 
 
+def _duong_declining_after_peak(q):
+    """Positive rates strictly after the last month at the peak rate."""
+    peak = int(np.flatnonzero(q == np.max(q))[-1])
+    return int(len(q) - peak - 1)
+
+
+def _duong_curve_rises(t, q1, a, m):
+    """True when nominal decline is still negative at the first observation."""
+    t0 = float(t[0])
+    if t0 <= 0.0 or m <= 1.0 or a <= 0.0:
+        return False
+    return (m / t0 - a * float(t0 ** (-m))) < 0.0
+
+
 def fit_duong(days, rates):
+    """Duong 2011 on the observed rates.
+
+    The parameters are the same curve fit as before when the result is a
+    decline. A fit is refused when q1 is under 10% of the peak observed rate,
+    the curve is still rising at the first observation, or fewer than two
+    rates sit after the peak. The scoreboard leaves a refused fit unscored.
+    """
     t, q = _as_arrays(days, rates)
     if len(t) < 3:
         raise ValueError("Duong needs at least three rates")
+    if _duong_declining_after_peak(q) < 2:
+        raise ValueError("Duong needs at least two rates after the peak")
     q1_0 = float(max(q[0], 1.0))
     bounds = ([1e-3, 1e-4, 1.001], [max(q1_0 * 50.0, 1.0e5), 10.0, 1.70])
-    return _curve_fit(
+    fitted = _curve_fit(
         duong_rate,
         t,
         q,
@@ -159,6 +182,10 @@ def fit_duong(days, rates):
         bounds=bounds,
         maxfev=12000,
     )
+    q1, a, m = (float(x) for x in fitted)
+    if q1 < 0.1 * float(np.max(q)) or _duong_curve_rises(t, q1, a, m):
+        raise ValueError("Duong fit is not a decline")
+    return fitted
 
 
 def fit_sepd(days, rates):

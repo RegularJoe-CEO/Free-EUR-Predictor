@@ -36,7 +36,9 @@ def _stream_frame(frame):
 def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
     """Flow adoption may move a current-app cell, and not by more than 2 points.
 
-    Modified Arps, Duong, and SEPD stay on main's numbers in every stream.
+    Modified Arps and SEPD stay on main's numbers in every stream.
+    Oil Duong does not: a window of four rates or fewer is fit only after the
+    peak, and a 90-day oil row is unscored. Gas and water Duong stay preserved.
     """
     main = _stream_frame(pd.read_csv(MAIN_SCOREBOARD))
     current = _stream_frame(pd.read_csv(SCOREBOARD))
@@ -54,6 +56,8 @@ def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
         ["stream", "play", "fit_window", "target", "median_abs_pct_error_main", "median_abs_pct_error_now"]
     ].to_string(index=False)
     baselines = merged[merged["model"] != "current_app"]
+    oil_duong = (baselines["stream"] == "oil") & (baselines["model"] == "duong")
+    baselines = baselines[~oil_duong]
     for column in (
         "n_wells",
         "n_scored",

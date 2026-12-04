@@ -733,8 +733,11 @@ def parameter_text(case: ForecastCase) -> str:
         b_text = f"b {case.b:.3f} (at the {EURPredictor.b_max:.1f} cap)"
     else:
         b_text = f"b {case.b:.3f}"
+    note = ""
+    if "Duong did not fit" in (case.reason or ""):
+        note = "Duong did not fit this short decline. "
     return (
-        f"qi {case.qi:,.1f} {_rate_unit(case)}, "
+        f"{note}qi {case.qi:,.1f} {_rate_unit(case)}, "
         f"Di {case.di:.5f} /day nominal, {b_text}. "
         f"{case.n_points} rates in the fit window.{_year_life(case)}"
     )

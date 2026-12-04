@@ -334,9 +334,15 @@ class EURPredictor:
 
     def forecast_parameters(
         self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None,
-        first_year=None, county=None,
+        first_year=None, county=None, reject_short_duong=False,
     ):
-        """Packed parameters. A 60-day re-level or year re-anchor, when the prior has one, is appended."""
+        """Packed parameters. A 60-day re-level or year re-anchor, when the prior has one, is appended.
+
+        ``reject_short_duong`` replaces a 2- to 4-point Duong fit that is still
+        rising, with a day-1 rate below 1, by the modified hyperbolic. The
+        scoreboard leaves this off so its current-app rows stay on the fit
+        that was published.
+        """
         if _sixty_day_window(early_days):
             peak = _peak_pack(days, rates, prior)
             if peak is not None:
@@ -344,6 +350,7 @@ class EURPredictor:
         packed, method = self._forecast_parameters(
             days, rates, prior,
             early_uptime=early_uptime, early_until=early_until, early_days=early_days,
+            reject_short_duong=reject_short_duong,
         )
         packed = _with_vintage_tail(packed, prior, days, early_days, first_year)
         packed = _with_county_tail(packed, prior, days, early_days, county)
@@ -416,7 +423,10 @@ class EURPredictor:
             return packed
         return packed + (q_last / q_at, start, hold, pay, floor)
 
-    def _forecast_parameters(self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None):
+    def _forecast_parameters(
+        self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None,
+        reject_short_duong=False,
+    ):
         """Return a packed parameter row and the method name.
 
         ``kind`` 0 is modified Duong, so ``(p0, p1, p2)`` is ``(q1, a, m)``.
@@ -481,6 +491,8 @@ class EURPredictor:
         if blend is not None:
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
             q1, a = _fit_a(t, q, blend["m"], blend["a_prior"], blend["k"])
+            if reject_short_duong and _short_duong_unusable(t, q1, a, float(blend["m"])):
+                return _short_hyperbolic_pack(t, q, scale, after)
             weight = float(blend["weight"])
             return _pack(
                 qi, di, b, 1.0, 0.0, 2.0, q1, a, float(blend["m"]), weight, scale, after
@@ -501,6 +513,8 @@ class EURPredictor:
             q1, a = _fit_a(
                 t, q, window_duong["m"], window_duong["a_prior"], window_duong["k"]
             )
+            if reject_short_duong and _short_duong_unusable(t, q1, a, float(window_duong["m"])):
+                return _short_hyperbolic_pack(t, q, scale, after)
             return _pack(q1, a, float(window_duong["m"]), 1.0, 0.0, 0.0, tail_scale=scale, tail_after=after), "modified_duong"
         if prior.get("multi") == "legacy":
             # A rising pair is not a decline. A newer solver returns a flat
@@ -513,6 +527,8 @@ class EURPredictor:
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
             return _pack(qi, di, b, 1.0, 0.0, 1.0, tail_scale=scale, tail_after=after), "modified_hyperbolic"
         q1, a = _fit_a(t, q, prior["m"], prior["a_prior"], prior["k"])
+        if reject_short_duong and _short_duong_unusable(t, q1, a, float(prior["m"])):
+            return _short_hyperbolic_pack(t, q, scale, after)
         return _pack(q1, a, float(prior["m"]), 1.0, 0.0, 0.0, tail_scale=scale, tail_after=after), "modified_duong"
 
     def curve(
@@ -732,7 +748,11 @@ class EURPredictor:
                 t, q, prior,
                 early_uptime=uptime, early_until=until, early_days=early_days,
                 first_year=first_year, county=county,
+                reject_short_duong=True,
             )
+            short_duong = method == "modified_hyperbolic_short"
+            if short_duong:
+                method = "modified_hyperbolic"
             head, relevel = packed[:12], packed[12:]
             (
                 p0, p1, p2, uptime, until, kind,
@@ -846,6 +866,11 @@ class EURPredictor:
                 f"{self.dmin_effective_annual:.0%} effective annual decline "
                 "and stops at the economic limit."
             )
+            if short_duong:
+                reason = (
+                    "Duong did not fit this short monthly decline: the curve was still "
+                    "rising and q1 was far below the rates. "
+                ) + reason
             q1 = a = m = None
         vintage = vintage_factor(prior, _vintage_window(t, early_days), first_year)
         county_scale = county_factor(prior, _vintage_window(t, early_days), county)
@@ -1706,6 +1731,39 @@ def _scale_q1(day, rate, a, m):
     if not np.isfinite(factor) or factor <= 0:
         raise ValueError("Duong scale factor is not usable")
     return float(rate) / factor
+
+
+def _short_duong_unusable(t, q1, a, m):
+    """A 2- to 4-point Duong that is still rising, with a day-1 rate below 1.
+
+    Monthly points a few weeks out cannot identify that shape. q1 collapses
+    toward zero and the curve climbs through the first observation. Longer
+    windows keep the fit the scoreboard already published.
+    """
+    t = np.asarray(t, dtype=float)
+    if len(t) < 2 or len(t) > 4:
+        return False
+    if not all(np.isfinite(x) for x in (q1, a, m)):
+        return False
+    q1 = float(q1)
+    a = float(a)
+    m = float(m)
+    if q1 <= 0.0 or q1 >= 1.0 or a <= 0.0 or m <= 1.0:
+        return False
+    t0 = float(t[0])
+    if t0 <= 0.0:
+        return False
+    decline = m / t0 - a * float(t0 ** (-m))
+    return decline < 0.0
+
+
+def _short_hyperbolic_pack(t, q, scale, after):
+    """Modified hyperbolic used when a short Duong fit is not a decline."""
+    qi, di, b = (float(x) for x in EURPredictor().fit_modified_hyperbolic(t, q))
+    return (
+        _pack(qi, di, b, 1.0, 0.0, 1.0, tail_scale=scale, tail_after=after),
+        "modified_hyperbolic_short",
+    )
 
 
 def _fit_a(t, q, m, a_prior, k):

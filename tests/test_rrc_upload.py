@@ -15,6 +15,11 @@ PDQ = FIXTURES / "synthetic_rrc_pdq_lease.csv"
 DATED = FIXTURES / "synthetic_rrc_dated_well.csv"
 
 
+def _rate_near(case, day: float) -> float:
+    index = min(range(len(case.forecast_days)), key=lambda i: abs(float(case.forecast_days[i]) - day))
+    return float(case.forecast_rate[index])
+
+
 def _smith_key() -> str:
     wells = list_wells(PDQ.read_bytes())
     return next(well.key for well in wells if "048291" in well.label)
@@ -94,6 +99,32 @@ def test_dated_well_export_uses_casinghead_and_forecasts():
     assert EURPredictor().predict(
         parsed.frame, early_days=90, play="wolfcamp"
     )["vintage_scale"] == pytest.approx(1.22)
+
+
+def test_short_monthly_wolfcamp_does_not_print_a_tiny_duong_q1():
+    """Three or four monthly rates leave modified Duong rising with q1 near 0.2.
+
+    The page says Duong did not fit and forecasts the modified hyperbolic.
+    Bone Spring at 180 days still prints a Duong q1 near 1,400.
+    """
+    dated = load_production(DATED.read_bytes())
+    smith = load_production(PDQ.read_bytes(), well=_smith_key())
+    for parsed, window in ((dated, 90), (dated, 180), (smith, 90), (smith, 180)):
+        case = compute_case(parsed, fit_window=window, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+        assert case.ok
+        assert case.method == "modified_hyperbolic"
+        text = parameter_text(case)
+        assert "Duong did not fit" in text
+        assert "q1 0.2" not in text
+        assert case.qi > 100.0
+        early = _rate_near(case, 15.0)
+        later = _rate_near(case, 45.0)
+        assert early > later
+    for parsed in (dated, smith):
+        bone = compute_case(parsed, fit_window=180, play="bone_spring", rate_col="rate_bblpd", economic_limit=50)
+        assert bone.method == "duong_blend"
+        assert bone.q1 == pytest.approx(1400, rel=0.05)
+        assert "q1 1," in parameter_text(bone)
 
 
 def test_lowercase_cycle_columns_and_brace_delimiter():

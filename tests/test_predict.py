@@ -168,19 +168,41 @@ def test_zero_weight_90_day_blend_stays_hyperbolic_when_multi_is_duong():
     assert result["b"] == pytest.approx(hyperbolic[2])
     bare = dict(prior)
     bare.pop("blend_90")
-    duong = predictor.predict(
+    # The scoreboard still fits Duong here. The page does not: three monthly
+    # rates leave q1 below 1 and the curve still rising, so the page uses the
+    # hyperbolic fit and says Duong did not fit.
+    held, held_method = predictor.forecast_parameters(days, rate, bare, early_days=90)
+    assert held_method == "modified_duong"
+    assert result["qi"] != pytest.approx(held[0])
+    shown = predictor.predict(
         pd.DataFrame({"days": days, "rate_bblpd": rate}),
         early_days=90,
         priors=bare,
     )
-    assert duong["method"] == "modified_duong"
-    assert result["qi"] != pytest.approx(duong["qi"])
+    assert shown["method"] == "modified_hyperbolic"
+    assert "Duong did not fit" in shown["reason"]
+    assert shown["q1"] is None
+    assert shown["qi"] == pytest.approx(hyperbolic[0])
 
 
 def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
-    # Three monthly midpoints are the scoreboard's 90-day window.
+    # Three monthly midpoints are the scoreboard's 90-day window. On the page
+    # that Duong piece is still rising with q1 below 1, so the forecast is the
+    # hyperbolic fit. Six rates inside the same window still blend.
     days = np.array([15.0, 45.0, 75.0])
     predictor = EURPredictor()
+    rate = predictor.arps_hyperbolic(days, 1200.0, 0.004, 0.6)
+    short = predictor.predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate}),
+        early_days=90,
+        play="bone_spring",
+    )
+    assert short["ok"] is True
+    assert short["method"] == "modified_hyperbolic"
+    assert "Duong did not fit" in short["reason"]
+    hyperbolic = predictor.fit_modified_hyperbolic(days, rate)
+    assert short["qi"] == pytest.approx(hyperbolic[0])
+    days = np.linspace(10.0, 90.0, 6)
     rate = predictor.arps_hyperbolic(days, 1200.0, 0.004, 0.6)
     result = predictor.predict(
         pd.DataFrame({"days": days, "rate_bblpd": rate}),
@@ -319,8 +341,9 @@ def test_bone_spring_60_and_180_blends_use_only_their_windows():
     np.testing.assert_allclose(got, mixed, rtol=1e-6, atol=1e-6)
     # The tail scale lifts only the hyperbolic piece, so the blend moves less than the pure curve.
     assert got[3] < float(predictor.curve(np.array([200.0]), pure["qi"], pure["di"], pure["b"], kind=1, tail_scale=1.1, tail_after=45.0)[0])
-    # 90 days ignores both new weights.
-    ninety = np.array([15.0, 45.0, 75.0])
+    # 90 days ignores both new weights. Six rates stay a blend; three monthly
+    # rates are the short Duong the page does not use.
+    ninety = np.linspace(10.0, 90.0, 6)
     ninety_rate = predictor.arps_hyperbolic(ninety, 500.0, 0.005, 0.8)
     ninety_prior = dict(prior)
     ninety_prior["blend_90"] = {"weight": 0.75, "m": 1.45, "a_prior": 8.0, "k": 8.0}
