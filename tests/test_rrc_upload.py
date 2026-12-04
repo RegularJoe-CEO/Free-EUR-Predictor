@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from src.eur_predictor import EURPredictor
-from ui.forecast import compute_case, make_pdf
+from ui.forecast import compute_case, make_pdf, parameter_text
+from ui.hindcast_band import default_fit_window, fit_window_for
 from ui.parse_production import ProductionError, list_wells, load_production
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -238,6 +239,82 @@ def test_supplied_day_clock_keeps_its_spacing_after_a_leading_zero():
     assert parsed.frame["days"].tolist() == pytest.approx([50, 85])
     assert parsed.frame["rate_bblpd"].tolist() == pytest.approx([600, 420])
     assert list(parsed.frame["date"]) == ["2019-02-15", "2019-03-15"]
+
+
+def test_default_window_includes_the_only_positive_rate():
+    text = "days,BOPD\n15,0\n45,600\n"
+    parsed = load_production(text)
+    window = default_fit_window(parsed.last_day, parsed.frame["days"], parsed.frame["rate_bblpd"])
+    assert window == 60
+    case = compute_case(parsed, fit_window=window, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert case.ok
+    assert case.n_points >= 1
+    assert "No positive rates" not in case.reason
+
+
+def _monthly(months: int) -> str:
+    lines = ["Date,Oil (BBL)"]
+    oils = (6200, 5600, 5000, 4400, 4000, 3600)
+    names = ("Jan", "Feb", "Mar", "Apr", "May", "Jun")
+    for index in range(months):
+        lines.append(f"{names[index]} 2019,{oils[index]}")
+    return "\n".join(lines) + "\n"
+
+
+def test_monthly_files_default_to_the_window_their_months_cover():
+    # Midpoints sit ~15 days before month-end. The window is the largest
+    # standard one at or under N*30.4 days, and every month is inside it.
+    expected = {2: 60, 3: 90, 6: 180}
+    for months, window in expected.items():
+        parsed = load_production(_monthly(months))
+        assert parsed.n_months == months
+        assert fit_window_for(parsed) == window
+        assert float(parsed.frame["days"].max()) <= window
+
+
+def test_smith_unit_keeps_the_last_month_in_the_fit():
+    parsed = load_production(PDQ.read_bytes(), well=_smith_key())
+    window = fit_window_for(parsed)
+    assert parsed.n_rows == 4
+    assert window == 180
+    positive = parsed.frame.loc[parsed.frame["rate_bblpd"] > 0, "days"]
+    assert float(positive.max()) <= window
+    case = compute_case(parsed, fit_window=window, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert case.ok
+    assert case.n_points == 3
+    # Day 90 stops before April and keeps only the first two rates.
+    short = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert short.n_points == 2
+
+
+def test_first_year_decline_caption_stays_inside_0_to_100_percent():
+    parsed = load_production(PDQ.read_bytes(), well=_smith_key())
+    case = compute_case(
+        parsed,
+        fit_window=fit_window_for(parsed),
+        play="wolfcamp",
+        rate_col="rate_bblpd",
+        economic_limit=50,
+    )
+    shown = parameter_text(case)
+    assert "-91390%" not in shown
+    assert "First-year decline -" not in shown
+
+    case.first_year_decline = -913.9
+    assert "First-year decline" not in parameter_text(case)
+    case.first_year_decline = -0.13
+    assert "First-year decline" not in parameter_text(case)
+    case.first_year_decline = 1.5
+    assert "First-year decline" not in parameter_text(case)
+    case.first_year_decline = float("nan")
+    assert "First-year decline" not in parameter_text(case)
+
+    case.first_year_decline = 0.0
+    assert "First-year decline 0%" in parameter_text(case)
+    case.first_year_decline = 0.4
+    assert "First-year decline 40%" in parameter_text(case)
+    case.first_year_decline = 1.0
+    assert "First-year decline 100%" in parameter_text(case)
 
 
 def test_streamlit_picks_one_lease_and_shows_a_forecast():

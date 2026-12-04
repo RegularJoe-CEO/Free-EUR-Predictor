@@ -27,7 +27,7 @@ from ui.forecast import (
 from ui.hindcast_band import (
     FIT_WINDOWS,
     PLAYS,
-    default_fit_window,
+    fit_window_for,
     format_edge,
     format_volume,
     play_label,
@@ -194,7 +194,7 @@ def _main_picks(parsed: ParseResult | None, well_key: str | None) -> dict:
         st.session_state.fit_window = 180
     forecast_identity = f"{st.session_state.get('source_identity')}:{well_key or ''}"
     if parsed is not None and st.session_state.get("window_for") != forecast_identity:
-        st.session_state.fit_window = default_fit_window(parsed.last_day)
+        st.session_state.fit_window = fit_window_for(parsed)
         st.session_state.window_for = forecast_identity
     play_col, window_col = st.columns(2)
     with play_col:
