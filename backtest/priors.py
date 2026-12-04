@@ -1269,18 +1269,17 @@ def _training_frozen_prior(play, frozen, train, blend_objective):
     prior = copy.deepcopy(frozen)
     prior = _with_one_rate_profile(prior, train)
     prior = _with_hyperbolic_60(play, prior)
+    prior = _with_bone_spring_180(play, prior, train)
     prior = _with_tail_scales(prior, train)
+    # s and w are re-chosen on this fold. Keeping the old well-set's anchor
+    # under-forecasts the added Bone Spring, Bakken, and Three Forks wells.
     anchor = choose_one_anchor(train, prior)
-    frozen_anchor = frozen.get("one_anchor") if isinstance(frozen.get("one_anchor"), dict) else None
-    if anchor is not None and frozen_anchor is not None:
-        anchor = dict(anchor)
-        anchor["s"] = float(frozen_anchor["s"])
-        anchor["w"] = float(frozen_anchor["w"])
-        prior["one_anchor"] = anchor
-    elif anchor is not None:
+    if anchor is not None:
         prior["one_anchor"] = anchor
     prior.pop("blend_60", None)
-    return _with_blend_60(play, prior, train, objective=blend_objective)
+    prior.pop("blend_180", None)
+    prior = _with_blend_60(play, prior, train, objective=blend_objective)
+    return _with_blend_180(play, prior, train)
 
 
 def _training_searched_prior(play, train, grids, blend_objective):

@@ -368,10 +368,12 @@ class EURPredictor:
             return _pack(q1, a, float(window_duong["m"]), 1.0, 0.0, 0.0, tail_scale=scale, tail_after=after), "modified_duong"
         if prior.get("multi") == "legacy":
             # A rising pair is not a decline. A newer solver returns a flat
-            # curve instead of failing. The held-out search leaves that row
-            # unscored, matching the one-point prior the legacy app used.
+            # curve instead of failing. The app still forecasts: the one-point
+            # prior through the first rate, which is what a single point gets.
             if len(t) == 2 and float(q[-1]) > float(q[0]):
-                raise RuntimeError("rising two-point window")
+                return _one_point_parameters(
+                    t[:1], q[:1], prior, early_uptime, early_until, early_days
+                )
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
             return _pack(qi, di, b, 1.0, 0.0, 1.0, tail_scale=scale, tail_after=after), "modified_hyperbolic"
         q1, a = _fit_a(t, q, prior["m"], prior["a_prior"], prior["k"])

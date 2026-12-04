@@ -402,8 +402,8 @@ def test_csv_and_pdf_use_the_eur_shown_on_the_page():
     case = _sample_case()
     eur = displayed_eur(case)
     assert format_number(eur["model"]) == "508.9"
-    assert format_number(eur["p90"]) == "315.8"
-    assert format_number(eur["p50"]) == "619.1"
+    assert format_number(eur["p90"]) == "313.4"
+    assert format_number(eur["p50"]) == "619.3"
     assert format_number(eur["p10"]) == "1,510.4"
     assert format_number(eur["arps"]) == "1,307.8"
     assert format_pct(case.band.row.median_abs_pct) == "36.7%"

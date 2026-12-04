@@ -96,21 +96,26 @@ def test_new_play_sample_target_caps_a_vintage_at_the_120_well_floor():
 def test_rising_two_point_window_uses_the_legacy_prior():
     from backtest.legacy import legacy_params, legacy_prior
     from backtest.priors import _fit_params
-    from src.eur_predictor import DEFAULT_PRIOR
+    from src.eur_predictor import DEFAULT_PRIOR, EURPredictor
 
     # Midland 17337283, 60-day window. The rate rises, so it is not a
-    # decline. The legacy baseline uses the one-point prior, and the
-    # held-out search leaves that training row unscored.
+    # decline. The legacy baseline uses the one-point prior. The app does too,
+    # so the scoreboard still has a forecast for the well.
     days = [15.5, 46.5]
     rates = [328.3225806451613, 1140.3548387096773]
     params = legacy_params(days, rates)
     assert params == pytest.approx(legacy_prior(days[0], rates[0]))
     prior = dict(DEFAULT_PRIOR)
     prior["multi"] = "legacy"
-    assert _fit_params(
+    packed = _fit_params(
         {"t": days, "q": rates, "early_uptime": 1.0, "early_until": 0.0},
         prior,
-    ) is None
+    )
+    assert packed is not None
+    one = EURPredictor().forecast_parameters(
+        [days[0]], [rates[0]], prior, early_days=60.0,
+    )[0]
+    assert packed == pytest.approx(one)
 
 
 def test_qualify_history_drops_a_gap_and_keeps_a_shut_in():
