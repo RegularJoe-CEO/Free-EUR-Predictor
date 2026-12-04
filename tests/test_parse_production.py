@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ui.parse_production import ProductionError, classify_header, load_production
+from ui.parse_production import ProductionError, classify_header, list_wells, load_production
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,8 +117,11 @@ def test_bom_and_day_zero_shift():
 
 
 def test_missing_oil_names_the_columns():
-    with pytest.raises(ProductionError, match="No oil column"):
+    with pytest.raises(ProductionError, match="oil column") as caught:
         load_production("days,pressure\n1,100\n2,90\n")
+    message = str(caught.value)
+    assert "pressure" in message
+    assert "LEASE_OIL_PROD_VOL" in message
 
 
 def test_empty_file():
@@ -131,10 +134,16 @@ def test_unreadable_dates():
         load_production("Date,Oil\nhello,10\nthere,12\n")
 
 
-def test_two_apis_are_rejected():
-    text = "api,date,oil\n42-001,2016-01-01,100\n42-002,2016-01-02,90\n"
-    with pytest.raises(ProductionError, match="one well"):
+def test_two_apis_ask_for_a_choice():
+    text = "api,date,oil\n42-001-12345,2019-01-01,3100\n42-001-99999,2019-01-01,2800\n"
+    wells = list_wells(text)
+    assert len(wells) == 2
+    with pytest.raises(ProductionError, match="Pick one"):
         load_production(text)
+    chosen = next(well for well in wells if well.key.endswith("4200112345"))
+    parsed = load_production(text, well=chosen.key)
+    assert parsed.n_rows == 1
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(3100 / 31)
 
 
 def test_negative_days():
@@ -155,5 +164,20 @@ def test_header_roles():
     assert classify_header("days") == "days"
     assert classify_header("Date") == "date"
     assert classify_header("API") == "api"
+    assert classify_header("API_NUMBER") == "api"
+    assert classify_header("API_COUNTY_CODE") is None
+    assert classify_header("CYCLE_YEAR") == "year"
+    assert classify_header("CYCLE_MONTH") == "month"
+    assert classify_header("CYCLE_YEAR_MONTH") == "date"
+    assert classify_header("LEASE_NO") == "lease"
+    assert classify_header("DISTRICT_NO") == "district"
+    assert classify_header("OIL_GAS_CODE") == "schedule"
+    assert classify_header("LEASE_CSGD_PROD_VOL") == "gas_volume"
+    assert classify_header("LEASE_COND_PROD_VOL") == "oil_volume"
+    assert classify_header("CASINGHEAD") == "gas_volume"
+    assert classify_header("CONDENSATE") == "oil_volume"
+    assert classify_header("LEASE_OIL_ALLOW") is None
+    assert classify_header("LEASE_OIL_TOT_DISP") is None
+    assert classify_header("LEASE_CSGD_GAS_LIFT") is None
     assert classify_header("water cut") is None
     assert classify_header("pressure_psi") is None

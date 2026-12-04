@@ -33,7 +33,7 @@ from ui.hindcast_band import (
     play_label,
     scored_plays,
 )
-from ui.parse_production import ProductionError, ParseResult, load_production
+from ui.parse_production import ProductionError, ParseResult, WellChoice, list_wells, load_production
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE_PATH = ROOT / "sample_well.csv"
@@ -144,7 +144,10 @@ def _load_source() -> None:
         "Upload production CSV (Texas RRC or daily/monthly oil)",
         type=["csv"],
         key="production_csv",
-        help="Monthly barrels or daily rates. Oil is required. Gas and water are optional.",
+        help=(
+            "Monthly barrels or daily rates. Oil is required. Gas and water are optional. "
+            "A file with several leases or API numbers asks you to pick one."
+        ),
     )
     if "source_bytes" not in st.session_state:
         st.session_state.source_bytes = None
@@ -166,14 +169,33 @@ def _load_source() -> None:
         st.session_state.source_bytes = raw
 
 
-def _main_picks(parsed: ParseResult | None) -> dict:
+def _pick_well(wells: list[WellChoice]) -> str:
+    labels = {well.key: well.label for well in wells}
+    keys = [well.key for well in wells]
+    identity = st.session_state.get("source_identity")
+    if st.session_state.get("well_for") != identity or st.session_state.get("production_well") not in labels:
+        st.session_state.production_well = keys[0]
+        st.session_state.well_for = identity
+    selected = st.selectbox(
+        "Lease or well",
+        options=keys,
+        format_func=lambda key: labels[key],
+        key="production_well",
+        help="This file has more than one lease or well. The forecast uses the one you select.",
+    )
+    st.session_state.production_well_label = labels.get(selected, selected)
+    return selected
+
+
+def _main_picks(parsed: ParseResult | None, well_key: str | None) -> dict:
     if "play" not in st.session_state:
         st.session_state.play = "wolfcamp"
     if "fit_window" not in st.session_state:
         st.session_state.fit_window = 180
-    if parsed is not None and st.session_state.get("window_for") != st.session_state.get("source_identity"):
+    forecast_identity = f"{st.session_state.get('source_identity')}:{well_key or ''}"
+    if parsed is not None and st.session_state.get("window_for") != forecast_identity:
         st.session_state.fit_window = default_fit_window(parsed.last_day)
-        st.session_state.window_for = st.session_state.get("source_identity")
+        st.session_state.window_for = forecast_identity
     play_col, window_col = st.columns(2)
     with play_col:
         play = st.selectbox(
@@ -263,7 +285,8 @@ def _empty() -> None:
     st.markdown(
         "Press **Try the sample well**, or upload a production CSV above. "
         "Use a Texas RRC lease export, or a CSV with a date (or a days column) and oil. "
-        "Monthly barrels or daily rates. Gas and water columns are optional."
+        "Monthly barrels or daily rates. Gas and water columns are optional. "
+        "A file with more than one lease or API number asks you to pick one."
     )
 
 
@@ -435,22 +458,33 @@ st.title("Early-life oil EUR")
 st.markdown(
     "Forecasts oil EUR from the first 30 to 180 days of production. "
     "Upload a Texas RRC lease CSV, or a CSV with a date or days column and oil, "
-    "monthly barrels or daily rates. Gas and water are optional."
+    "monthly barrels or daily rates. Gas and water are optional. "
+    "If the file has more than one lease or well, pick the one to forecast."
 )
 
 _load_source()
 
 _parsed: ParseResult | None = None
 _error: str | None = None
+_well: str | None = None
 if st.session_state.get("source_bytes"):
+    _wells: list[WellChoice] = []
     try:
-        _parsed = load_production(st.session_state.source_bytes)
+        _wells = list_wells(st.session_state.source_bytes)
+    except ProductionError:
+        _wells = []
+    if len(_wells) > 1:
+        _well = _pick_well(_wells)
+    else:
+        st.session_state.production_well_label = None
+    try:
+        _parsed = load_production(st.session_state.source_bytes, well=_well)
     except ProductionError as exc:
         _error = str(exc)
     except FileNotFoundError:
         _error = f"{SAMPLE_PATH.name} is not in this install."
 
-_picks = _main_picks(_parsed)
+_picks = _main_picks(_parsed, _well)
 _unit = {"oil": "BOPD", "gas": "Mscf/d", "water": "BWPD"}[_picks["stream"]]
 _side = _sidebar(_unit)
 
@@ -473,6 +507,8 @@ with forecast_tab:
                 economic_limit=_side["limit"],
             )
         _bits = [st.session_state.source_name or "upload", f"{_parsed.n_rows} {_parsed.cadence} rows"]
+        if st.session_state.get("production_well_label"):
+            _bits.insert(1, st.session_state.production_well_label)
         if _parsed.oil_basis == "rate":
             _bits.append("oil as a rate")
         else:

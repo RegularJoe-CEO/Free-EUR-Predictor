@@ -1,0 +1,219 @@
+"""RRC Production Data Query shapes, from the file through a forecast."""
+
+from pathlib import Path
+
+import pytest
+
+from src.eur_predictor import EURPredictor
+from ui.forecast import compute_case, make_pdf
+from ui.parse_production import ProductionError, list_wells, load_production
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+PDQ = FIXTURES / "synthetic_rrc_pdq_lease.csv"
+DATED = FIXTURES / "synthetic_rrc_dated_well.csv"
+
+
+def _smith_key() -> str:
+    wells = list_wells(PDQ.read_bytes())
+    return next(well.key for well in wells if "048291" in well.label)
+
+
+def test_pdq_lease_file_lists_two_leases_and_starts_at_first_oil():
+    wells = list_wells(PDQ.read_bytes())
+    assert len(wells) == 2
+    assert {well.label for well in wells} == {
+        "Oil lease 048291, district 08, SMITH UNIT",
+        "Oil lease 051002, district 08, JONES",
+    }
+    with pytest.raises(ProductionError, match="Pick one") as caught:
+        load_production(PDQ.read_bytes())
+    assert "SMITH UNIT" in str(caught.value)
+    assert "048291" in str(caught.value)
+
+    parsed = load_production(PDQ.read_bytes(), well=_smith_key())
+    assert parsed.cadence == "monthly"
+    assert parsed.oil_basis == "monthly volume"
+    assert parsed.n_rows == 4
+    assert list(parsed.frame["date"]) == ["2019-01-01", "2019-02-01", "2019-03-01", "2019-04-01"]
+    january, february, march, april = (parsed.frame.iloc[i] for i in range(4))
+    assert january["days"] == pytest.approx(15.5)
+    assert january["rate_bblpd"] == pytest.approx(18600 / 31)
+    assert january["rate_mscfd"] == pytest.approx(42000 / 31)
+    assert january["oil_bbl_month"] == pytest.approx(18600)
+    assert february["days"] == pytest.approx(31 + 14)
+    assert february["rate_bblpd"] == pytest.approx(15200 / 28)
+    assert march["rate_bblpd"] == pytest.approx(0)
+    assert march["days"] == pytest.approx(31 + 28 + 15.5)
+    assert april["rate_bblpd"] == pytest.approx(9800 / 30)
+    assert not any(abs(value - 25000 / 31) < 1 for value in parsed.frame["rate_bblpd"])
+    assert not any(abs(value - 1111 / 31) < 1 for value in parsed.frame["rate_bblpd"])
+    assert any("first month with oil" in note for note in parsed.notes)
+    assert any("divided by the days" in note for note in parsed.notes)
+
+    jones = next(well.key for well in wells if "051002" in well.label)
+    other = load_production(PDQ.read_bytes(), well=jones)
+    assert other.n_rows == 2
+    assert other.frame.iloc[0]["rate_bblpd"] == pytest.approx(5000 / 31)
+
+
+def test_pdq_lease_forecasts_end_to_end():
+    parsed = load_production(PDQ.read_bytes(), well=_smith_key())
+    case = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    direct = EURPredictor(economic_limit=50).predict(
+        parsed.frame, early_days=90, rate_col="rate_bblpd", play="wolfcamp"
+    )
+    assert case.ok
+    assert case.n_points == 2
+    assert direct["vintage_scale"] == pytest.approx(1.22)
+    assert case.eur_volume == pytest.approx(direct["eur_volume"])
+    assert case.band is not None
+    assert case.band.p90 <= case.band.p50 <= case.band.p10
+    assert case.arps.ok
+    assert case.arps.eur_volume is not None
+    assert "rate_p90" in case.export_csv and "rate_p50" in case.export_csv and "rate_p10" in case.export_csv
+    assert "rate_modified_arps" in case.export_csv
+    pdf = make_pdf(case, "synthetic_rrc_pdq_lease.csv")
+    assert pdf.startswith(b"%PDF")
+
+
+def test_dated_well_export_uses_casinghead_and_forecasts():
+    assert list_wells(DATED.read_bytes()) == []
+    parsed = load_production(DATED.read_bytes())
+    assert parsed.n_rows == 4
+    assert parsed.frame.iloc[0]["days"] == pytest.approx(15.5)
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(18600 / 31)
+    assert parsed.frame.iloc[0]["rate_mscfd"] == pytest.approx(42000 / 31)
+    assert parsed.frame.iloc[1]["days"] == pytest.approx(31 + 14)
+    case = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert case.ok
+    assert case.band is not None
+    assert case.band.p90 <= case.band.p50 <= case.band.p10
+    assert case.arps.ok
+    assert EURPredictor().predict(
+        parsed.frame, early_days=90, play="wolfcamp"
+    )["vintage_scale"] == pytest.approx(1.22)
+
+
+def test_lowercase_cycle_columns_and_brace_delimiter():
+    text = "cycle_year,cycle_month,lease_oil_prod_vol\n2019,1,\"1,550\"\n2019,2,1400\n"
+    parsed = load_production(text)
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(1550 / 31)
+    braced = "CYCLE_YEAR}CYCLE_MONTH}LEASE_OIL_PROD_VOL\n2019}1}3100\n2019}2}2800\n"
+    braced_parsed = load_production(braced)
+    assert braced_parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(3100 / 31)
+    assert braced_parsed.frame.iloc[1]["days"] == pytest.approx(31 + 14)
+
+
+def test_gas_lease_uses_condensate_and_gas_well_gas():
+    text = """OIL_GAS_CODE,LEASE_NO,CYCLE_YEAR,CYCLE_MONTH,LEASE_OIL_PROD_VOL,LEASE_COND_PROD_VOL,LEASE_GAS_PROD_VOL,LEASE_CSGD_PROD_VOL
+G,100123,2019,1,0,"8,400","60,000",0
+G,100123,2019,2,0,7000,50000,0
+"""
+    parsed = load_production(text)
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(8400 / 31)
+    assert parsed.frame.iloc[0]["rate_mscfd"] == pytest.approx(60000 / 31)
+    assert parsed.oil_basis == "monthly volume"
+
+
+def test_missing_columns_are_named():
+    with pytest.raises(ProductionError, match="oil column") as oil_error:
+        load_production("CYCLE_YEAR,CYCLE_MONTH,LEASE_GAS_PROD_VOL\n2019,1,100\n2019,2,90\n")
+    assert "LEASE_GAS_PROD_VOL" in str(oil_error.value)
+    with pytest.raises(ProductionError, match="CYCLE_MONTH") as month_error:
+        load_production("CYCLE_YEAR,LEASE_OIL_PROD_VOL\n2019,1000\n")
+    assert "month column" in str(month_error.value)
+    with pytest.raises(ProductionError, match="Missing a date column") as date_error:
+        load_production("LEASE_OIL_PROD_VOL,OPERATOR_NAME\n1000,ACME\n")
+    assert "OPERATOR_NAME" in str(date_error.value)
+    assert "CYCLE_YEAR" in str(date_error.value)
+
+
+def test_same_lease_number_in_two_districts_stays_separate():
+    text = """DISTRICT_NO,LEASE_NO,CYCLE_YEAR,CYCLE_MONTH,LEASE_OIL_PROD_VOL
+08,048291,2019,1,3100
+7C,048291,2019,1,2800
+"""
+    wells = list_wells(text)
+    assert len(wells) == 2
+    assert {well.label for well in wells} == {
+        "Lease 048291, district 08",
+        "Lease 048291, district 7C",
+    }
+
+
+def test_district_zero_padding_is_one_lease():
+    text = """DISTRICT_NO,LEASE_NO,CYCLE_YEAR,CYCLE_MONTH,LEASE_OIL_PROD_VOL
+8,48291,2019,1,3100
+08,048291,2019,2,2800
+"""
+    assert list_wells(text) == []
+    parsed = load_production(text)
+    assert parsed.n_rows == 2
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(3100 / 31)
+
+
+def test_repeated_cycle_keeps_the_larger_oil():
+    text = """CYCLE_YEAR,CYCLE_MONTH,LEASE_OIL_PROD_VOL,LEASE_CSGD_PROD_VOL
+2019,1,1000,10
+2019,1,3000,30
+2019,2,2000,20
+"""
+    parsed = load_production(text)
+    assert parsed.n_rows == 2
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(3000 / 31)
+    assert parsed.frame.iloc[0]["rate_mscfd"] == pytest.approx(30 / 31)
+
+
+def test_leading_zero_months_do_not_shift_the_clock():
+    parsed = load_production("Date,Oil (BBL)\nDec 2017,0\nJan 2018,12000\nFeb 2018,9000\n")
+    assert parsed.n_rows == 2
+    assert list(parsed.frame["date"]) == ["2018-01-01", "2018-02-01"]
+    assert parsed.frame.iloc[0]["days"] == pytest.approx(15.5)
+    assert parsed.frame.iloc[0]["rate_bblpd"] == pytest.approx(12000 / 31)
+    assert any("first month with oil" in note for note in parsed.notes)
+
+
+def test_trailing_zero_month_is_left_out_and_a_shut_in_stays():
+    trailing = load_production("Date,Oil (BBL)\nJan 2019,3100\nFeb 2019,2800\nMar 2019,0\n")
+    assert trailing.n_rows == 2
+    assert trailing.last_day == pytest.approx(31 + 14)
+    shut = load_production("Date,Oil (BBL)\nJan 2019,3100\nFeb 2019,0\nMar 2019,2500\n")
+    assert shut.n_rows == 3
+    assert shut.frame.iloc[1]["rate_bblpd"] == pytest.approx(0)
+    assert shut.frame.iloc[2]["days"] == pytest.approx(31 + 28 + 15.5)
+
+
+def test_days_only_leading_zero_month_restarts_the_clock():
+    parsed = load_production("days,Oil\n15,0\n45,3100\n75,2800\n")
+    assert parsed.frame["days"].tolist() == pytest.approx([15, 45])
+    assert parsed.frame["rate_bblpd"].tolist() == pytest.approx([3100 / 30, 2800 / 30])
+
+
+def test_streamlit_picks_one_lease_and_shows_a_forecast():
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    app.run()
+    app.file_uploader[0].upload("rrc.csv", PDQ.read_bytes(), "text/csv").run()
+    assert not app.exception
+    box = next(item for item in app.selectbox if item.label == "Lease or well")
+    assert len(box.options) == 2
+    assert any("SMITH" in str(option) or "048291" in str(option) for option in box.options)
+    shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
+    assert "Model EUR" in shown
+    assert "P90" in shown and "P50" in shown and "P10" in shown
+    assert "Arps EUR" in shown
+    text = " ".join(block.value for block in list(app.caption) + list(app.markdown))
+    assert "SMITH UNIT" in text
+    assert "divided by the days" in text
+    assert "first month with oil" in text
+    downloads = [button.label for button in app.download_button]
+    assert "Download forecast CSV" in downloads
+    assert "Download one-page PDF" in downloads
+    jones = next(option for option in box.options if "JONES" in str(option) or "051002" in str(option))
+    box.set_value(jones).run()
+    assert not app.exception
+    switched = " ".join(block.value for block in list(app.caption) + list(app.markdown))
+    assert "JONES" in switched
+    assert "SMITH UNIT" not in switched

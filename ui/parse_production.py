@@ -1,8 +1,9 @@
 """Turn an RRC export or a plain production table into days and rates.
 
 The decline model is not involved. Monthly volumes are divided by the days in
-the month. Each month is placed at its calendar midpoint, which is the same
-placement the hindcast uses. Daily volumes are treated as that day's rate.
+the month, the same split the hindcast uses when a row has no days-on count.
+Each month is placed at its calendar midpoint, counted from the first month
+with oil. Daily volumes are treated as that day's rate.
 """
 
 from __future__ import annotations
@@ -38,8 +39,80 @@ _DATE_EXACT = {
     "prod month",
     "calendar month",
 }
-_YEAR_EXACT = {"year", "yr", "cycle year", "prod year"}
-_API_EXACT = {"api", "api no", "api number", "api14", "api 14", "well api", "api num"}
+_YEAR_EXACT = {"year", "yr", "cycle year", "prod year", "production year"}
+_MONTH_EXACT = {
+    "month",
+    "cycle month",
+    "prod month",
+    "production month",
+    "report month",
+    "calendar month",
+}
+_YEAR_MONTH_EXACT = {
+    "cycle year month",
+    "year month",
+    "yyyymm",
+    "ym",
+    "prod year month",
+    "production year month",
+}
+_API_EXACT = {
+    "api",
+    "api no",
+    "api number",
+    "api num",
+    "api14",
+    "api 14",
+    "api10",
+    "api 10",
+    "api8",
+    "api 8",
+    "well api",
+    "api well",
+    "api wellno",
+    "api well no",
+}
+_LEASE_EXACT = {
+    "lease",
+    "lease no",
+    "lease number",
+    "lease num",
+    "lease id",
+    "rrc lease",
+    "rrc lease no",
+}
+_DISTRICT_EXACT = {
+    "district",
+    "district no",
+    "district number",
+    "district num",
+    "dist",
+    "rrc district",
+    "district name",
+}
+_SCHEDULE_EXACT = {"oil gas code", "og code"}
+_WELL_EXACT = {"well no", "well number", "well num", "gas well no"}
+_LEASE_NAME_EXACT = {"lease name"}
+# Allowables, dispositions, and injection are not produced volume.
+_VOLUME_SKIP = {
+    "allow",
+    "allowable",
+    "disp",
+    "disposition",
+    "limit",
+    "bal",
+    "balance",
+    "inject",
+    "injection",
+    "inj",
+    "lift",
+    "sales",
+    "sold",
+    "flare",
+    "flared",
+    "ending",
+    "fuel",
+}
 _OIL_RATE_EXACT = {"bopd", "stbopd", "qo", "rate bblpd", "oil rate", "oil bpd", "oil bblpd"}
 _GAS_RATE_EXACT = {"rate mscfd", "mcfd", "mscfd", "gas rate"}
 _WATER_RATE_EXACT = {"bwpd", "rate bwpd", "water rate"}
@@ -47,6 +120,14 @@ _WATER_RATE_EXACT = {"bwpd", "rate bwpd", "water rate"}
 
 class ProductionError(ValueError):
     """The file could not be read as one well's production."""
+
+
+@dataclass(frozen=True)
+class WellChoice:
+    """One lease or well inside a production file."""
+
+    key: str
+    label: str
 
 
 @dataclass
@@ -63,14 +144,33 @@ class ParseResult:
         return int(len(self.frame))
 
 
-def load_production(source: bytes | str) -> ParseResult:
+def load_production(source: bytes | str, well: str | None = None) -> ParseResult:
+    """Read one lease or well.
+
+    ``well`` is a :class:`WellChoice` key from :func:`list_wells`. A file with
+    one series ignores it. A file with several leases or API numbers requires it.
+    """
     text = _decode(source)
     if not text.strip():
         raise ProductionError("The file is empty.")
     if _is_rrc_report(text):
         return _parse_rrc(text)
     frame = _read_table(text)
+    frame = _filter_well(frame, well)
     return _parse_table(frame)
+
+
+def list_wells(source: bytes | str) -> list[WellChoice]:
+    """Leases or wells in a table, when the file has more than one.
+
+    A single series, a days-only file, and the formatted RRC lease report
+    return an empty list. The caller then reads the file with no well key.
+    """
+    text = _decode(source)
+    if not text.strip() or _is_rrc_report(text):
+        return []
+    frame = _read_table(text)
+    return _well_choices(frame)
 
 
 def normalize_header(name: object) -> str:
@@ -90,10 +190,24 @@ def classify_header(name: object) -> str | None:
         return None
     if norm in _DAYS_EXACT or norm.startswith("days "):
         return "days"
+    if norm in _YEAR_MONTH_EXACT:
+        return "date"
     if norm in _YEAR_EXACT:
         return "year"
-    if norm in _API_EXACT:
+    if norm in _MONTH_EXACT:
+        return "month"
+    if _is_api_header(norm):
         return "api"
+    if norm in _LEASE_EXACT:
+        return "lease"
+    if norm in _DISTRICT_EXACT:
+        return "district"
+    if norm in _SCHEDULE_EXACT:
+        return "schedule"
+    if norm in _WELL_EXACT:
+        return "well_no"
+    if norm in _LEASE_NAME_EXACT:
+        return "lease_name"
     if norm in _DATE_EXACT or norm.endswith(" date"):
         return "date"
     if norm in _OIL_RATE_EXACT:
@@ -102,6 +216,8 @@ def classify_header(name: object) -> str | None:
         return "gas_rate"
     if norm in _WATER_RATE_EXACT:
         return "water_rate"
+    if _tokens(norm) & _VOLUME_SKIP:
+        return None
     oil = _mentions_oil(norm)
     gas = _mentions_gas(norm)
     water = _mentions_water(norm)
@@ -115,12 +231,33 @@ def classify_header(name: object) -> str | None:
     return "water_rate" if rate else "water_volume"
 
 
+def _tokens(norm: str) -> set[str]:
+    return set(norm.split())
+
+
+def _is_api_header(norm: str) -> bool:
+    if norm in _API_EXACT:
+        return True
+    if not norm.startswith("api"):
+        return False
+    # API_COUNTY_CODE and API_UNIQUE_NO are pieces of an API, not the well id.
+    return not any(word in norm for word in ("county", "unique"))
+
+
 def _mentions_oil(norm: str) -> bool:
-    return any(word in norm for word in ("oil", "crude", "condensate", "bopd", "stbopd"))
+    tokens = _tokens(norm)
+    if tokens & {"oil", "crude", "condensate", "cond", "bopd", "stbopd"}:
+        return True
+    return "bopd" in norm or "stbopd" in norm
 
 
 def _mentions_gas(norm: str) -> bool:
-    return any(word in norm for word in ("gas", "mscf", "mcf"))
+    tokens = _tokens(norm)
+    if tokens & {"gas", "csgd", "casinghead", "mscf", "mcf", "mcfd", "mscfd"}:
+        return True
+    if "casing head" in norm or "casinghead" in norm:
+        return True
+    return "mscf" in norm or "mcf" in norm
 
 
 def _mentions_water(norm: str) -> bool:
@@ -252,9 +389,10 @@ def _read_table(text: str) -> pd.DataFrame:
     lines = text.splitlines()
     candidates = []
     for index, line in enumerate(lines[:60]):
-        if not line.strip():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
             continue
-        if any(mark in line for mark in ",\t;") and any(char.isalpha() for char in line):
+        if any(mark in line for mark in ",\t;}") and any(char.isalpha() for char in line):
             candidates.append(index)
     if not candidates:
         raise ProductionError(
@@ -262,6 +400,7 @@ def _read_table(text: str) -> pd.DataFrame:
         )
     recognized = None
     fallback = None
+    fallback_score = None
     for index in candidates[:8]:
         block = "\n".join(lines[index:])
         try:
@@ -270,7 +409,10 @@ def _read_table(text: str) -> pd.DataFrame:
             continue
         if frame.shape[1] < 2:
             continue
-        fallback = frame
+        score = _header_score(frame)
+        if fallback is None or score > fallback_score:
+            fallback = frame
+            fallback_score = score
         if _table_is_recognized(frame):
             recognized = frame
             break
@@ -278,24 +420,31 @@ def _read_table(text: str) -> pd.DataFrame:
         return recognized
     if fallback is not None:
         return fallback
-    raise ProductionError("Could not read this file as a CSV. Check that it is comma, tab, or semicolon separated.")
+    raise ProductionError(
+        "Could not read this file as a CSV. Check that it is comma, tab, semicolon, or } separated."
+    )
 
 
 def _read_csv_block(block: str) -> pd.DataFrame:
     first = next((line for line in block.splitlines() if line.strip()), "")
-    if first.count("\t") > first.count(",") and first.count("\t") >= first.count(";"):
-        separator = "\t"
-    elif first.count(";") > first.count(","):
-        separator = ";"
-    else:
+    counts = {separator: first.count(separator) for separator in ("\t", ";", "}", ",")}
+    separator = max(counts, key=counts.get)
+    if counts[separator] == 0:
         separator = ","
     return pd.read_csv(io.StringIO(block), sep=separator, dtype=str, engine="python")
+
+
+def _header_score(frame: pd.DataFrame) -> tuple[int, int]:
+    """Prefer a row whose titles are columns, over a data row used as a header."""
+    known = sum(classify_header(column) is not None for column in frame.columns)
+    letters = sum(any(char.isalpha() for char in normalize_header(column)) for column in frame.columns)
+    return (known, letters)
 
 
 def _table_is_recognized(frame: pd.DataFrame) -> bool:
     roles = {classify_header(column) for column in frame.columns}
     has_oil = bool(roles & {"oil_rate", "oil_volume"})
-    has_time = bool(roles & {"days", "date", "year"})
+    has_time = bool(roles & {"days", "date", "year", "month"})
     return has_oil and has_time
 
 
@@ -303,22 +452,21 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
     if frame.empty:
         raise ProductionError("The table has a header and no data rows.")
     columns = [(column, normalize_header(column), classify_header(column)) for column in frame.columns]
-    _reject_multiple_wells(frame, columns)
-    oil = _pick(columns, "oil_rate", "oil_volume")
+    oil = _pick(frame, columns, "oil_rate", "oil_volume")
     if oil is None:
-        found = ", ".join(str(column) for column in frame.columns[:8])
         raise ProductionError(
-            "No oil column found. Name it Oil, Oil (BBL), BOPD, rate_bblpd, or LEASE_OIL_PROD_VOL. "
-            f"Columns seen: {found}."
+            "Missing an oil column. Expected Oil, Oil (BBL), Condensate, BOPD, or LEASE_OIL_PROD_VOL. "
+            f"Columns in the file: {_column_list(frame)}."
         )
-    gas = _pick(columns, "gas_rate", "gas_volume")
-    water = _pick(columns, "water_rate", "water_volume")
+    gas = _pick(frame, columns, "gas_rate", "gas_volume")
+    water = _pick(frame, columns, "water_rate", "water_volume")
     days_col = next((column for column, _, role in columns if role == "days"), None)
     date_col = next((column for column, _, role in columns if role == "date"), None)
     year_col = next((column for column, _, role in columns if role == "year"), None)
-    month_number = _month_number_column(frame, columns, date_col)
+    month_named = next((column for column, _, role in columns if role == "month"), None)
+    month_number = _month_number_column(frame, columns)
 
-    dates = _resolve_dates(frame, date_col, year_col, month_number)
+    dates = _resolve_dates(frame, date_col, year_col, month_number, month_named)
     day_numbers = None if days_col is None else frame[days_col].map(parse_number)
 
     oil_values = frame[oil[0]].map(parse_number)
@@ -328,11 +476,19 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
     has_days = day_numbers is not None and np.isfinite(day_numbers.to_numpy(dtype=float)).any()
     has_dates = dates is not None and dates.notna().any()
     if not has_days and not has_dates:
-        if date_col is not None or year_col is not None:
+        if year_col is not None and month_number is None and date_col is None and month_named is None:
             raise ProductionError(
-                "The date column could not be read. Use YYYY-MM-DD, YYYY-MM, or Jan 2016."
+                f"Missing a month column to go with {year_col}. Expected CYCLE_MONTH or Month. "
+                f"Columns in the file: {_column_list(frame)}."
             )
-        raise ProductionError("No usable date or days column. Expected Date, Month, Year and Month, or days.")
+        if date_col is not None or year_col is not None or month_named is not None:
+            raise ProductionError(
+                "The date column could not be read. Use YYYY-MM-DD, YYYY-MM, YYYYMM, or Jan 2016."
+            )
+        raise ProductionError(
+            "Missing a date column. Expected Date, CYCLE_YEAR and CYCLE_MONTH, CYCLE_YEAR_MONTH, or days. "
+            f"Columns in the file: {_column_list(frame)}."
+        )
     if has_dates and not has_days:
         use_dates = True
     elif has_days and not has_dates:
@@ -342,6 +498,9 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
         use_dates = oil[1] == "oil_volume"
 
     notes: list[str] = []
+    left_out = _left_out_oil(frame, columns, oil)
+    if left_out:
+        notes.append(left_out)
     if use_dates:
         cadence, day_values, divisor = _days_from_dates(dates)
         oil_array = oil_values.to_numpy(dtype=float)
@@ -412,19 +571,59 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
     return _finish(built, cadence, oil_basis, notes)
 
 
-def _pick(
-    columns: list[tuple[object, str, str | None]],
-    rate_role: str,
-    volume_role: str,
-) -> tuple[object, str] | None:
-    rates = [(column, norm, role) for column, norm, role in columns if role == rate_role]
-    volumes = [(column, norm, role) for column, norm, role in columns if role == volume_role]
-    chosen = max(rates, key=_column_score) if rates else None
-    if chosen is None and volumes:
-        chosen = max(volumes, key=_column_score)
-    if chosen is None:
+def _pick(frame, columns, rate_role: str, volume_role: str) -> tuple[object, str] | None:
+    """Prefer a rate column that has oil, otherwise the volume column that has oil.
+
+    An oil lease reports LEASE_OIL_PROD_VOL and a gas lease reports condensate.
+    Casinghead gas and gas-well gas are the same kind of choice. The column
+    with production wins. A rate still wins over a volume when both are positive,
+    which is what a file that carries BOPD and monthly barrels means.
+    """
+    rates = [item for item in columns if item[2] == rate_role]
+    volumes = [item for item in columns if item[2] == volume_role]
+
+    def rank(item):
+        return (_positive_total(frame, item[0]), _column_score(item))
+
+    positive_rates = [item for item in rates if _positive_total(frame, item[0]) > 0]
+    if positive_rates:
+        chosen = max(positive_rates, key=rank)
+        return chosen[0], chosen[2]
+    positive_volumes = [item for item in volumes if _positive_total(frame, item[0]) > 0]
+    if positive_volumes:
+        chosen = max(positive_volumes, key=rank)
+        return chosen[0], chosen[2]
+    numbered = [item for item in rates + volumes if _has_number(frame, item[0])]
+    pool = numbered or rates or volumes
+    if not pool:
         return None
+    chosen = max(pool, key=rank)
     return chosen[0], chosen[2]
+
+
+def _has_number(frame, column) -> bool:
+    values = frame[column].map(parse_number).to_numpy(dtype=float)
+    return bool(np.isfinite(values).any())
+
+
+def _positive_total(frame, column) -> float:
+    values = frame[column].map(parse_number).to_numpy(dtype=float)
+    if not np.isfinite(values).any():
+        return 0.0
+    return float(np.nansum(np.clip(values, 0, None)))
+
+
+def _left_out_oil(frame, columns, chosen) -> str | None:
+    if chosen is None or chosen[1] != "oil_volume":
+        return None
+    column = chosen[0]
+    for other, _norm, role in columns:
+        if other == column or role != "oil_volume":
+            continue
+        if _positive_total(frame, other) <= 0:
+            continue
+        return f"Oil was read from {column}. {other} also has oil and was not added."
+    return None
 
 
 def _column_score(item: tuple[object, str, str | None]) -> float:
@@ -436,19 +635,27 @@ def _column_score(item: tuple[object, str, str | None]) -> float:
         score += 8
     if "lease" in norm:
         score += 4
+    tokens = _tokens(norm)
+    if "oil" in tokens and "cond" not in tokens and "condensate" not in tokens:
+        score += 3
+    if tokens & {"csgd", "casinghead"} or "casing head" in norm:
+        score += 1
     if any(word in norm for word in ("disposition", "sales", "sold", "flare")):
         score -= 25
     return score
 
 
-def _month_number_column(frame, columns, date_col) -> object | None:
-    """A Month column of 1-12, when a Year column will carry the year."""
-    for column, norm, role in columns:
-        if norm != "month" and role != "date":
-            continue
-        if column == date_col and norm != "month":
-            continue
-        if norm != "month":
+def _column_list(frame: pd.DataFrame) -> str:
+    names = [str(column) for column in list(frame.columns)[:12]]
+    if len(frame.columns) > 12:
+        names.append(f"{len(frame.columns) - 12} more")
+    return ", ".join(names)
+
+
+def _month_number_column(frame, columns) -> object | None:
+    """A month column of 1-12, when a year column will carry the year."""
+    for column, _norm, role in columns:
+        if role != "month":
             continue
         numbers = frame[column].map(parse_number)
         finite = numbers[np.isfinite(numbers.to_numpy(dtype=float))]
@@ -457,7 +664,7 @@ def _month_number_column(frame, columns, date_col) -> object | None:
     return None
 
 
-def _resolve_dates(frame, date_col, year_col, month_col) -> pd.Series | None:
+def _resolve_dates(frame, date_col, year_col, month_col, month_named=None) -> pd.Series | None:
     if year_col is not None and month_col is not None:
         dates = []
         for year_value, month_value in zip(frame[year_col], frame[month_col], strict=True):
@@ -473,9 +680,10 @@ def _resolve_dates(frame, date_col, year_col, month_col) -> pd.Series | None:
         series = pd.Series(dates)
         if series.notna().any():
             return series
-    if date_col is None:
+    source = date_col if date_col is not None else month_named
+    if source is None:
         return None
-    parsed = frame[date_col].map(parse_date)
+    parsed = frame[source].map(parse_date)
     series = pd.to_datetime(parsed, errors="coerce")
     if series.notna().any():
         return series
@@ -485,10 +693,15 @@ def _resolve_dates(frame, date_col, year_col, month_col) -> pd.Series | None:
 def _days_from_dates(dates: pd.Series) -> tuple[str, np.ndarray, np.ndarray]:
     valid = dates.dropna()
     if valid.empty:
-        raise ProductionError("The date column could not be read. Use YYYY-MM-DD, YYYY-MM, or Jan 2016.")
+        raise ProductionError(
+            "The date column could not be read. Use YYYY-MM-DD, YYYY-MM, YYYYMM, or Jan 2016."
+        )
     ordered = dates.copy()
-    deltas = valid.sort_values().diff().dt.days.dropna()
-    median_step = float(deltas.median()) if len(deltas) else 1.0
+    # Duplicate cycles would pull the median toward zero. One dated row is a
+    # month: an RRC export's first line is still monthly oil, not one day.
+    unique = valid.drop_duplicates().sort_values()
+    deltas = unique.diff().dt.days.dropna()
+    median_step = float(deltas.median()) if len(deltas) else 30.0
     cadence = "monthly" if median_step >= 20 else "daily"
     first = valid.min()
     day_values = []
@@ -564,28 +777,258 @@ def _secondary_rates(frame, picked, kind: str, cadence: str, divisor):
     return rates, month_values
 
 
-def _reject_multiple_wells(frame: pd.DataFrame, columns) -> None:
-    api_columns = [column for column, _, role in columns if role == "api"]
-    if not api_columns:
-        return
-    values = (
-        frame[api_columns[0]]
-        .map(lambda value: "" if value is None else str(value).strip())
-        .replace({"nan": "", "None": "", "NaN": ""})
+def _classified(frame: pd.DataFrame):
+    return [(column, normalize_header(column), classify_header(column)) for column in frame.columns]
+
+
+def _role_column(columns, role: str, prefer: tuple[str, ...] = ()):
+    matches = [(column, norm) for column, norm, found in columns if found == role]
+    if not matches:
+        return None
+    for needle in prefer:
+        for column, norm in matches:
+            if needle in norm:
+                return column
+    return matches[0][0]
+
+
+def _clean_id(value: object) -> str:
+    if value is None or (isinstance(value, float) and np.isnan(value)):
+        return ""
+    text = str(value).strip()
+    if text.lower() in {"", "nan", "none", "null", "nat"}:
+        return ""
+    return text
+
+
+def _norm_api(value: object) -> str:
+    digits = re.sub(r"\D", "", _clean_id(value))
+    if len(digits) < 5 or set(digits) <= {"0"}:
+        return ""
+    return digits
+
+
+def _norm_lease_id(value: object) -> str:
+    text = _clean_id(value)
+    digits = re.sub(r"\D", "", text)
+    if digits and not set(digits) <= {"0"}:
+        return digits.zfill(6)[-6:]
+    return text.upper()
+
+
+def _norm_district_id(value: object) -> str:
+    text = _clean_id(value)
+    if not text:
+        return ""
+    if re.fullmatch(r"\d+", text):
+        return text.zfill(2)[-2:]
+    return text.upper()
+
+
+def _entity_keys(frame: pd.DataFrame, columns) -> pd.Series | None:
+    """A key per row when the file has more than one lease or well, else None."""
+    api_col = _role_column(columns, "api")
+    lease_col = _role_column(columns, "lease", ("no", "number", "num"))
+    if api_col is not None:
+        apis = frame[api_col].map(_norm_api)
+        if len({value for value in apis if value}) > 1:
+            return apis.map(lambda value: f"api:{value}" if value else "")
+    if lease_col is None:
+        name_col = _role_column(columns, "lease_name")
+        if name_col is None:
+            return None
+        names = frame[name_col].map(lambda value: _clean_id(value).upper())
+        if len({value for value in names if value}) <= 1:
+            return None
+        return names.map(lambda value: f"name:{value}" if value else "")
+
+    district_col = _role_column(columns, "district", ("no", "number", "num"))
+    schedule_col = _role_column(columns, "schedule")
+    well_col = _role_column(columns, "well_no")
+    leases = frame[lease_col].map(_norm_lease_id)
+    districts = frame[district_col].map(_norm_district_id) if district_col is not None else None
+    schedules = (
+        frame[schedule_col].map(lambda value: _clean_id(value).upper()) if schedule_col is not None else None
     )
-    distinct = sorted({value for value in values if value})
-    if len(distinct) <= 1:
+    wells = frame[well_col].map(_clean_id) if well_col is not None else None
+    use_well = wells is not None and len({value for value in wells if value}) > 1
+    keys = []
+    for position in range(len(frame)):
+        lease = leases.iloc[position]
+        if not lease:
+            keys.append("")
+            continue
+        parts = ["lease", lease]
+        if districts is not None and districts.iloc[position]:
+            parts.append(str(districts.iloc[position]))
+        if schedules is not None and schedules.iloc[position]:
+            parts.append(str(schedules.iloc[position]))
+        if use_well and wells.iloc[position]:
+            parts.extend(("well", str(wells.iloc[position])))
+        keys.append("|".join(parts))
+    series = pd.Series(keys, index=frame.index)
+    if len({value for value in series if value}) <= 1:
+        return None
+    return series
+
+
+def _api_label(digits: str) -> str:
+    if len(digits) == 10:
+        return f"API {digits[:2]}-{digits[2:5]}-{digits[5:]}"
+    if len(digits) == 8:
+        return f"API {digits[:3]}-{digits[3:]}"
+    return f"API {digits}"
+
+
+def _label_for_key(frame, columns, keys: pd.Series, key: str) -> str:
+    row = frame.loc[keys == key].iloc[0]
+    if key.startswith("api:"):
+        label = _api_label(key.split(":", 1)[1])
+        name_col = _role_column(columns, "lease_name")
+        name = _clean_id(row[name_col]) if name_col is not None else ""
+        return f"{label}, {name}" if name else label
+    if key.startswith("name:"):
+        return key.split(":", 1)[1]
+    lease_col = _role_column(columns, "lease", ("no", "number", "num"))
+    district_col = _role_column(columns, "district", ("no", "number", "num"))
+    schedule_col = _role_column(columns, "schedule")
+    name_col = _role_column(columns, "lease_name")
+    well_col = _role_column(columns, "well_no")
+    lease = _clean_id(row[lease_col]) if lease_col is not None else ""
+    district = _clean_id(row[district_col]) if district_col is not None else ""
+    schedule = _clean_id(row[schedule_col]).upper() if schedule_col is not None else ""
+    name = _clean_id(row[name_col]) if name_col is not None else ""
+    well = _clean_id(row[well_col]) if well_col is not None else ""
+    if schedule == "G":
+        kind = "Gas lease"
+    elif schedule == "O":
+        kind = "Oil lease"
+    else:
+        kind = "Lease"
+    label = f"{kind} {lease}" if lease else kind
+    if district:
+        label = f"{label}, district {district}"
+    if well and "|well|" in f"|{key}|":
+        label = f"{label}, well {well}"
+    if name:
+        label = f"{label}, {name}"
+    return label
+
+
+def _well_choices(frame: pd.DataFrame) -> list[WellChoice]:
+    columns = _classified(frame)
+    keys = _entity_keys(frame, columns)
+    if keys is None:
+        return []
+    choices = []
+    seen = set()
+    for key in keys:
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        choices.append(WellChoice(key, _label_for_key(frame, columns, keys, key)))
+    choices.sort(key=lambda item: (item.label.lower(), item.key))
+    return choices if len(choices) > 1 else []
+
+
+def _filter_well(frame: pd.DataFrame, well: str | None) -> pd.DataFrame:
+    choices = _well_choices(frame)
+    if len(choices) <= 1:
+        return frame
+    if well is None:
+        labels = [choice.label for choice in choices[:3]]
+        extra = "" if len(choices) <= 3 else f" and {len(choices) - 3} more"
+        raise ProductionError(
+            f"This file has {len(choices)} leases or wells ({', '.join(labels)}{extra}). Pick one."
+        )
+    if well not in {choice.key for choice in choices}:
+        raise ProductionError(f"No lease or well matches {well}.")
+    keys = _entity_keys(frame, _classified(frame))
+    return frame.loc[keys == well].copy()
+
+
+def _anchor_at_first_oil(frame: pd.DataFrame, cadence: str) -> tuple[pd.DataFrame, str | None]:
+    """Drop blank or zero months outside the first and last oil month.
+
+    The hindcast starts the day clock at the first month with oil greater
+    than zero. A leading zero is not first production, and it is not the
+    vintage year. Shut-in months between the first and last oil stay.
+    """
+    if cadence != "monthly" or frame.empty or "rate_bblpd" not in frame.columns:
+        return frame, None
+    oil = pd.to_numeric(frame["rate_bblpd"], errors="coerce").to_numpy(dtype=float)
+    positive = np.flatnonzero(np.isfinite(oil) & (oil > 0))
+    if len(positive) == 0:
+        return frame, None
+    start = int(positive[0])
+    stop = int(positive[-1]) + 1
+    origin = float(frame["days"].iloc[0])
+    trimmed = frame.iloc[start:stop].reset_index(drop=True)
+    collapsed = _collapse_same_month(trimmed)
+    dropped = start > 0 or stop < len(frame)
+    if not dropped and len(collapsed) == len(trimmed):
+        return frame, None
+    if start > 0:
+        _reanchor_days(collapsed, origin)
+    collapsed = collapsed.sort_values("days", kind="mergesort").reset_index(drop=True)
+    note = None
+    if dropped:
+        note = (
+            "Production starts at the first month with oil. "
+            "Blank or zero months before that month, and after the last oil month, were left out."
+        )
+    return collapsed, note
+
+
+def _collapse_same_month(frame: pd.DataFrame) -> pd.DataFrame:
+    """One row per calendar month. A repeated PDQ cycle keeps the larger oil volume."""
+    if "date" not in frame.columns or frame.empty:
+        return frame
+    periods = pd.to_datetime(frame["date"], errors="coerce").dt.to_period("M")
+    if periods.isna().all() or periods.nunique(dropna=True) == int(periods.notna().sum()):
+        return frame
+    oil = pd.to_numeric(frame["rate_bblpd"], errors="coerce")
+    chosen = []
+    position = {}
+    for index, period in periods.items():
+        if pd.isna(period):
+            chosen.append(index)
+            continue
+        previous = position.get(period)
+        if previous is None:
+            position[period] = index
+            chosen.append(index)
+            continue
+        previous_oil = oil.loc[previous]
+        this_oil = oil.loc[index]
+        if pd.notna(this_oil) and (pd.isna(previous_oil) or float(this_oil) > float(previous_oil)):
+            chosen[chosen.index(previous)] = index
+            position[period] = index
+    if len(chosen) == len(frame):
+        return frame
+    return frame.loc[chosen].reset_index(drop=True)
+
+
+def _reanchor_days(frame: pd.DataFrame, origin_day: float) -> None:
+    if "date" in frame.columns:
+        dates = pd.to_datetime(frame["date"], errors="coerce")
+        if dates.notna().any():
+            _cadence, days, _divisors = _days_from_dates(dates)
+            frame["days"] = days
+            return
+    days = pd.to_numeric(frame["days"], errors="coerce").to_numpy(dtype=float)
+    finite = days[np.isfinite(days)]
+    if len(finite) == 0 or not np.isfinite(origin_day):
         return
-    shown = ", ".join(distinct[:3])
-    extra = "" if len(distinct) <= 3 else f" and {len(distinct) - 3} more"
-    raise ProductionError(
-        f"This file has {len(distinct)} API values ({shown}{extra}). Upload one well at a time."
-    )
+    frame["days"] = days - (float(finite[0]) - float(origin_day))
 
 
 def _finish(frame: pd.DataFrame, cadence: str, oil_basis: str, notes: list[str]) -> ParseResult:
     keep = frame[np.isfinite(frame["days"].to_numpy(dtype=float))].copy()
-    keep = keep.sort_values("days", kind="mergesort")
+    keep = keep.sort_values("days", kind="mergesort").reset_index(drop=True)
+    keep, anchor_note = _anchor_at_first_oil(keep, cadence)
+    if anchor_note:
+        notes = [*notes, anchor_note]
     for column in ("rate_mscfd", "rate_bwpd", "oil_bbl_month", "gas_mcf_month", "water_bbl_month"):
         if column not in keep.columns:
             continue
@@ -594,8 +1037,11 @@ def _finish(frame: pd.DataFrame, cadence: str, oil_basis: str, notes: list[str])
             keep = keep.drop(columns=[column])
     if keep.empty:
         raise ProductionError("No rows with a day number and an oil value were found.")
-    if not np.isfinite(keep["rate_bblpd"].to_numpy(dtype=float)).any():
+    oil_values = keep["rate_bblpd"].to_numpy(dtype=float)
+    if not np.isfinite(oil_values).any():
         raise ProductionError("The oil column has no numbers.")
+    if not np.any(np.isfinite(oil_values) & (oil_values > 0)):
+        raise ProductionError("The oil column has no value greater than zero.")
     days = keep["days"].to_numpy(dtype=float)
     if "date" in keep.columns and keep["date"].notna().any():
         periods = pd.to_datetime(keep["date"], errors="coerce").dt.to_period("M")
@@ -639,6 +1085,9 @@ def parse_date(value: object) -> pd.Timestamp | None:
     if digits == text or re.fullmatch(r"\d{4}[-/]\d{2}([-/]\d{2})?", text):
         if len(digits) == 6:
             year, month = int(digits[:4]), int(digits[4:])
+            if 1900 <= year <= 2100 and 1 <= month <= 12:
+                return pd.Timestamp(year, month, 1)
+            month, year = int(digits[:2]), int(digits[2:])
             if 1900 <= year <= 2100 and 1 <= month <= 12:
                 return pd.Timestamp(year, month, 1)
         if len(digits) == 8 and text.isdigit():
