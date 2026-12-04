@@ -270,18 +270,28 @@ def _county_scale(prior, window, county):
     return float(factor)
 
 
-def hindcast_well(frame, app_prior=None):
+def hindcast_well(frame, app_prior=None, first_year=None):
     """Fit every model at every window. Yields row dicts for one well.
 
     ``frame`` is the output of ``month_index_frame`` and must already carry
     ``well_id`` and ``play`` columns (constant). ``app_prior`` is the
-    modified-Duong prior for this well. Baselines ignore it.
+    modified-Duong prior for this well. Baselines ignore it. ``first_year``
+    is the oil metadata year. A gas series can start in a later year than
+    that oil date, and the vintage scale has to use the same year training
+    used. Without a passed year, the first positive month on ``frame`` is
+    the fallback.
     """
     well_id = str(frame["well_id"].iloc[0])
     play = str(frame["play"].iloc[0])
     early_uptime, early_until = first_month_uptime(frame)
-    first_text = str(frame["ym"].iloc[0]) if "ym" in frame.columns else ""
-    first_year = int(first_text[:4]) if len(first_text) >= 4 and first_text[:4].isdigit() else None
+    if first_year is None:
+        first_text = str(frame["ym"].iloc[0]) if "ym" in frame.columns else ""
+        first_year = int(first_text[:4]) if len(first_text) >= 4 and first_text[:4].isdigit() else None
+    else:
+        try:
+            first_year = int(first_year)
+        except (TypeError, ValueError):
+            first_year = None
     county = None
     if "county" in frame.columns:
         text = str(frame["county"].iloc[0]).strip().upper()

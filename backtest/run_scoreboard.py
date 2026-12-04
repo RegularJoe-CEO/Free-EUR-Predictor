@@ -123,6 +123,24 @@ def load_inputs():
     return wells, production, source
 
 
+def _metadata_year(meta, well_id):
+    """Oil first-production year from the well table, or None when it is missing.
+
+    This is the same field ``build_cases`` uses. A gas hindcast that reads the
+    first positive gas month instead can land on the other side of a vintage
+    cutoff.
+    """
+    if "first_ym" not in meta.columns or well_id not in meta.index:
+        return None
+    text = meta.loc[well_id, "first_ym"]
+    if isinstance(text, pd.Series):
+        text = text.iloc[0]
+    text = str(text)
+    if len(text) < 4 or not text[:4].isdigit():
+        return None
+    return int(text[:4])
+
+
 def run_hindcast(wells, production, app_priors=None):
     app_priors = app_priors or {}
     meta = wells.set_index("well_id")
@@ -137,7 +155,11 @@ def run_hindcast(wells, production, app_priors=None):
         frame["play"] = meta.loc[well_id, "play"]
         if "county_name" in meta.columns:
             frame["county"] = str(meta.loc[well_id, "county_name"]).strip().upper()
-        well_rows, reference = hindcast_well(frame, app_prior=app_priors.get(str(well_id)))
+        well_rows, reference = hindcast_well(
+            frame,
+            app_prior=app_priors.get(str(well_id)),
+            first_year=_metadata_year(meta, well_id),
+        )
         rows.extend(well_rows)
         if reference is not None:
             references.append({

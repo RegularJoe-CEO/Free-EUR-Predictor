@@ -755,6 +755,72 @@ def test_gas_year_scale_holds_the_first_year_and_returns_the_volume_by_day_730()
     assert scalar == pytest.approx(float(adjusted[364]))
 
 
+def test_hindcast_uses_the_oil_year_when_gas_starts_across_the_cutoff():
+    """Oil in 2015 and first gas in 2016 stays on the unscaled side of the cutoff.
+
+    Training reads the well table. The gas series itself starts the next year.
+    Held-out scoring has to use that same oil year, or it scales a well the
+    training rule left alone.
+    """
+    from backtest.hindcast import hindcast_well, month_index_frame
+    from backtest.run_scoreboard import run_hindcast
+
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.7,
+        "year_scale": {
+            "90d": {
+                "scale": 1.40,
+                "min_year": 2016,
+                "hold_day": 365.0,
+                "pay_day": 730.0,
+                "floor": 0.05,
+            }
+        },
+    }
+    rows = []
+    for index in range(40):
+        year = 2016 + index // 12
+        month = index % 12 + 1
+        rows.append({
+            "well_id": "1",
+            "ym": f"{year}{month:02d}",
+            "oil_bbl": 8000.0 * (0.9 ** index),
+            "days_in_month": 30.0,
+        })
+    production = pd.DataFrame(rows)
+    wells = pd.DataFrame({
+        "well_id": ["1"],
+        "play": ["bone_spring"],
+        "first_ym": ["201512"],
+    })
+    frame = month_index_frame(production)
+    frame["well_id"] = "1"
+    frame["play"] = "bone_spring"
+    gas_year, _ref = hindcast_well(frame, app_prior=prior)
+    oil_year, _ref = hindcast_well(frame, app_prior=prior, first_year=2015)
+    scored, _ref = run_hindcast(wells, production, app_priors={"1": prior})
+
+    def forecast(rows, target="12m"):
+        table = pd.DataFrame(rows)
+        cell = table[
+            (table["fit_window"] == "90d")
+            & (table["model"] == "current_app")
+            & (table["target"] == target)
+        ]
+        return float(cell["forecast_bbl"].iloc[0])
+
+    # The gas month is 2016, so reading it applies the scale and lifts month 12.
+    assert forecast(gas_year) > forecast(oil_year) * 1.01
+    # The well table says 2015. Scoring and the explicit oil year agree.
+    assert forecast(scored.to_dict("records")) == pytest.approx(forecast(oil_year))
+    assert forecast(scored.to_dict("records"), "36m") == pytest.approx(forecast(oil_year, "36m"))
+
+
 def test_choose_year_scale_lifts_newer_wells_and_leaves_the_long_wells():
     from backtest.priors import choose_year_scale
 
