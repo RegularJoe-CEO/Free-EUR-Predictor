@@ -733,7 +733,7 @@ The app returns a forecast for every well with a positive rate. One positive rat
 
 ## Held-out priors
 
-Each row is the prior fit on the other folds and then applied to the test wells. Bone Spring's 30-day anchor is re-chosen on that fold. Keeping the anchor from the original wells (s = 1.3, w = 0.5, median first-month rate 118 bbl/d) is why Bone Spring 30-day 36-month error moved from 48.0 to 53.5 with bias −46: the 102 added wells have a median first-month rate of 159, and that old anchor under-forecasts them. Re-choosing the anchor (s = 2.4, w = 0.8) brings the cell to 44.7 with bias −15.6. The 60-day share shipped for the app is 0.20, the equal-weight choice on every Bone Spring well once that anchor is in place. `Multi` is `duong` or `legacy`. `De one` is the 30-day one-point first-year effective decline. `60d+ a` and `60d+ m` are the modified Duong profile for a single rate on a window of 60 days or longer. `60d anchor w` is the 30-day anchor share in the Bone Spring 60-day blend, chosen on the training wells by the equal-weight sum of 12-, 24-, 36-month, and late-life EUR error. This file is a re-run of that search. An earlier board tracked the full-sample 0.20 share on every Bone Spring 60-day well. The folds are 0, 0.10, 0.20, 0.20, and 0.20. Fold 0 stays at 0 because every positive share raises its training 12-month error by more than 2 points. Oil cells that moved by more than 0.5 points on the re-run: Bone Spring 60-day 36-month 48.62 to 38.23 and EUR 49.22 to 43.99, Bone Spring 60-day 12-month 31.54 to 32.54, Middle Bakken 30-day 36-month 27.06 to 27.99, 60-day 12-month 21.31 to 23.12, 60-day 24-month 26.78 to 25.92, 60-day 36-month 29.88 to 29.31, 60-day EUR 37.09 to 38.66, 90-day 12-month 18.91 to 19.60, 90-day 36-month 25.47 to 23.89, 90-day EUR 34.76 to 33.77, 180-day 24-month 19.44 to 18.25, 180-day 36-month 23.57 to 20.20, and 180-day EUR 32.30 to 30.39. The last-rate re-level is on top of that board. It moves Wolfcamp 60-day 36-month oil from 38.56 to 36.67, Eagle Ford from 25.83 to 24.87, and the DJ Basin from 30.18 to 26.58. The largest step the other way is Middle Bakken 180-day EUR, 30.39 to 31.28.
+Each row is the prior fit on the other folds and then applied to the test wells. Bone Spring's 30-day anchor is re-chosen on that fold. Keeping the anchor from the original wells (s = 1.3, w = 0.5, median first-month rate 118 bbl/d) is why Bone Spring 30-day 36-month error moved from 48.0 to 53.5 with bias −46: the 102 added wells have a median first-month rate of 159, and that old anchor under-forecasts them. Re-choosing the anchor (s = 2.4, w = 0.8) brings the cell to 44.7 with bias −15.6. The 60-day share shipped for the app is 0.20, the equal-weight choice on every Bone Spring well once that anchor is in place. `Multi` is `duong` or `legacy`. `De one` is the 30-day one-point first-year effective decline. `60d+ a` and `60d+ m` are the modified Duong profile for a single rate on a window of 60 days or longer. `60d anchor w` is the 30-day anchor share in the Bone Spring 60-day blend, chosen on the training wells by the equal-weight sum of 12-, 24-, 36-month, and late-life EUR error. This file is a re-run of that search. An earlier board tracked the full-sample 0.20 share on every Bone Spring 60-day well. The folds are 0, 0.10, 0.20, 0.20, and 0.20. Fold 0 stays at 0 because every positive share raises its training 12-month error by more than 2 points. Oil cells that moved by more than 0.5 points on the re-run: Bone Spring 60-day 36-month 48.62 to 38.23 and EUR 49.22 to 43.99, Bone Spring 60-day 12-month 31.54 to 32.54, Middle Bakken 30-day 36-month 27.06 to 27.99, 60-day 12-month 21.31 to 23.12, 60-day 24-month 26.78 to 25.92, 60-day 36-month 29.88 to 29.31, 60-day EUR 37.09 to 38.66, 90-day 12-month 18.91 to 19.60, 90-day 36-month 25.47 to 23.89, 90-day EUR 34.76 to 33.77, 180-day 24-month 19.44 to 18.25, 180-day 36-month 23.57 to 20.20, and 180-day EUR 32.30 to 30.39. The last-rate re-level is on top of that board. It moves Wolfcamp 60-day 36-month oil from 38.56 to 36.53, Eagle Ford from 25.83 to 24.87, and the DJ Basin from 30.18 to 26.07. The largest step the other way is Middle Bakken 180-day EUR, 30.39 to 31.28.
 
 {_fold_markdown(fold_rows or [])}
 
@@ -807,21 +807,34 @@ def _eur_subset_note(errors, wells):
     return "\n".join(lines) + "\n"
 
 
+FLOW_HOLD_PATH = RESULTS_DIR / "flow_hold.csv"
+
+
+def _load_flow_hold():
+    """Fold weights and flow-regime forecasts, kept outside ``well_errors.csv``.
+
+    ``main`` replaces that file on every run. The hold file is the copy the
+    blend is reapplied from, so a second run still has the candidate rows.
+    """
+    if not FLOW_HOLD_PATH.exists():
+        return None
+    frame = pd.read_csv(FLOW_HOLD_PATH, dtype={"well_id": str})
+    needed = {"well_id", "play", "fit_window", "target", "weight", "flow_bbl"}
+    if not needed.issubset(frame.columns):
+        return None
+    return frame
+
+
 def _keep_shipped_flow_blends(errors):
-    """Reapply the flow weights already in the well-error file.
+    """Reapply the frozen oil flow weights to the new current-app forecasts.
 
     A new regime search on a moved 60-day baseline would adopt a different cell.
-    The weight is recovered from the previous file, which this run has not
-    overwritten yet.
     """
     from backtest.flow_regime import load_adoption
 
-    path = RESULTS_DIR / "well_errors.csv"
+    hold = _load_flow_hold()
     adopted = load_adoption().get("oil") or {}
-    if not adopted or not path.exists():
-        return errors
-    previous = pd.read_csv(path, dtype={"well_id": str})
-    if "model" not in previous.columns or not (previous["model"] == "flow_regime").any():
+    if hold is None or not adopted:
         return errors
     updated = errors.copy()
     updated["well_id"] = updated["well_id"].astype(str)
@@ -831,16 +844,10 @@ def _keep_shipped_flow_blends(errors):
         for window, cell in windows.items():
             if not isinstance(cell, dict) or cell.get("model") != "flow_blend":
                 continue
-            prev = previous[(previous["play"] == play) & (previous["fit_window"] == window)]
-            base = prev[prev["target"] == "36m"]
-            wide = base.pivot_table(index="well_id", columns="model", values="forecast_bbl", aggfunc="first")
-            needed = {"current_app", "flow_regime", "flow_blend"}
-            if not needed.issubset(set(wide.columns)):
+            saved = hold[(hold["play"] == play) & (hold["fit_window"] == window)]
+            if saved.empty:
                 continue
-            denom = wide["flow_regime"] - wide["current_app"]
-            weight = (wide["flow_blend"] - wide["current_app"]) / denom.where(denom.abs() > 1.0)
-            weight = weight.clip(0.0, 1.0).fillna(0.0)
-            flow = prev[prev["model"] == "flow_regime"].set_index(["well_id", "target"])["forecast_bbl"]
+            flow = saved.set_index(["well_id", "target"])
             mask = (
                 (updated["model"] == "current_app")
                 & (updated["play"] == play)
@@ -848,23 +855,94 @@ def _keep_shipped_flow_blends(errors):
             )
             for index in updated.index[mask]:
                 well_id = str(updated.at[index, "well_id"])
-                share = float(weight.get(well_id, 0.0))
-                if share <= 0.0:
-                    continue
                 key = (well_id, updated.at[index, "target"])
                 if key not in flow.index:
                     continue
-                flow_forecast = flow.loc[key]
-                flow_forecast = float(flow_forecast.iloc[0] if isinstance(flow_forecast, pd.Series) else flow_forecast)
+                row = flow.loc[key]
+                if isinstance(row, pd.DataFrame):
+                    row = row.iloc[0]
+                share = float(row["weight"])
+                flow_forecast = float(row["flow_bbl"])
                 app_forecast = updated.at[index, "forecast_bbl"]
                 actual = updated.at[index, "actual_bbl"]
-                if not np.isfinite(flow_forecast) or not np.isfinite(app_forecast):
+                if share <= 0.0 or not np.isfinite(share) or not np.isfinite(flow_forecast) or not np.isfinite(app_forecast):
                     continue
                 forecast = (1.0 - share) * float(app_forecast) + share * flow_forecast
                 updated.at[index, "forecast_bbl"] = forecast
                 if actual is not None and np.isfinite(actual) and float(actual) > 0:
                     updated.at[index, "pct_error"] = (forecast - float(actual)) / float(actual) * 100.0
     return updated
+
+
+def _with_flow_candidate_rows(errors):
+    """Drop the hindcast's empty flow rows and put the held file's rows back.
+
+    ``current_app`` stays the pre-blend forecast. ``flow_blend`` is that
+    forecast mixed with the saved flow-regime forecast at the saved weight.
+    """
+    hold = _load_flow_hold()
+    base = errors[~errors["model"].isin(["flow_regime", "flow_blend"])].copy()
+    if hold is None or hold.empty:
+        return base
+    base["well_id"] = base["well_id"].astype(str)
+    app = base[base["model"] == "current_app"].set_index(["well_id", "play", "fit_window", "target"])
+    regime_rows = []
+    blend_rows = []
+    for record in hold.itertuples(index=False):
+        key = (str(record.well_id), str(record.play), str(record.fit_window), str(record.target))
+        regime_rows.append({
+            "well_id": key[0],
+            "play": key[1],
+            "fit_window": key[2],
+            "fit_months": np.nan,
+            "model": "flow_regime",
+            "n_fit_points": np.nan,
+            "fit_ok": True,
+            "qi": np.nan,
+            "di": np.nan,
+            "b": np.nan,
+            "target": key[3],
+            "actual_bbl": np.nan,
+            "forecast_bbl": float(record.flow_bbl),
+            "pct_error": np.nan,
+        })
+        if key not in app.index:
+            continue
+        app_row = app.loc[key]
+        if isinstance(app_row, pd.DataFrame):
+            app_row = app_row.iloc[0]
+        actual = app_row["actual_bbl"]
+        app_forecast = app_row["forecast_bbl"]
+        share = float(record.weight)
+        flow_forecast = float(record.flow_bbl)
+        if not np.isfinite(app_forecast) or not np.isfinite(flow_forecast):
+            continue
+        forecast = (1.0 - share) * float(app_forecast) + share * flow_forecast
+        error = np.nan
+        if actual is not None and np.isfinite(actual) and float(actual) > 0:
+            error = (forecast - float(actual)) / float(actual) * 100.0
+        blend_rows.append({
+            "well_id": key[0],
+            "play": key[1],
+            "fit_window": key[2],
+            "fit_months": app_row["fit_months"],
+            "model": "flow_blend",
+            "n_fit_points": app_row["n_fit_points"],
+            "fit_ok": True,
+            "qi": np.nan,
+            "di": np.nan,
+            "b": np.nan,
+            "target": key[3],
+            "actual_bbl": actual,
+            "forecast_bbl": forecast,
+            "pct_error": error,
+        })
+    frames = [base]
+    if regime_rows:
+        frames.append(pd.DataFrame(regime_rows))
+    if blend_rows:
+        frames.append(pd.DataFrame(blend_rows))
+    return pd.concat(frames, ignore_index=True)
 
 
 def main():
@@ -880,7 +958,10 @@ def main():
     for case in cases:
         by_play.setdefault(case["play"], []).append(case)
     for play, prior in list(shipped.items()):
-        shipped[play] = _with_relevel(play, prior, by_play.get(play, []))
+        play_cases = by_play.get(play)
+        if not play_cases:
+            continue
+        shipped[play] = _with_relevel(play, prior, play_cases)
     write_shipped_priors(shipped)
     frozen_plays = [play for play in shipped if play not in RETUNE_PLAYS]
     app_priors, fold_rows = held_out_priors(
@@ -919,7 +1000,7 @@ def main():
     errors_path = RESULTS_DIR / "well_errors.csv"
     diag_path = RESULTS_DIR / "fit_diagnostics.csv"
     written.to_csv(scoreboard_path, index=False)
-    errors.to_csv(errors_path, index=False)
+    _with_flow_candidate_rows(errors).to_csv(errors_path, index=False)
     diag_out = diagnostics.copy()
     diag_out.insert(0, "sample", "texas")
     report_diag = diag_out

@@ -303,7 +303,12 @@ class EURPredictor:
         q_last = float(np.asarray(rates, dtype=float)[-1])
         if not np.isfinite(end) or end <= start or not np.isfinite(q_last) or q_last <= 0.0:
             return packed, method
-        return packed + (q_last, end, start), method
+        # The anchor is the unleveled rate at the fitted day itself, not an
+        # interpolation on whatever grid a later caller asks for.
+        q_at = float(np.asarray(self.curve(np.array([start]), *packed), dtype=float)[0])
+        if not np.isfinite(q_at) or q_at <= 0.0:
+            return packed, method
+        return packed + (q_last / q_at, end, start), method
 
     def _forecast_parameters(self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None):
         """Return a packed parameter row and the method name.
@@ -497,15 +502,15 @@ class EURPredictor:
                 p0,
                 p1,
                 p2,
-                early_uptime=early_uptime,
-                early_until=early_until,
-                kind=kind,
-                duong_q1=duong_q1,
-                duong_a=duong_a,
-                duong_m=duong_m,
-                blend_weight=blend_weight,
-                tail_scale=tail_scale,
-                tail_after=tail_after,
+                early_uptime,
+                early_until,
+                kind,
+                duong_q1,
+                duong_a,
+                duong_m,
+                blend_weight,
+                tail_scale,
+                tail_after,
                 *relevel,
             ),
             dtype=float,
@@ -595,17 +600,10 @@ class EURPredictor:
             ) = head
             kind = float(kind)
             volume, days, rate = self.cumulative(
-                p0, p1, p2,
-                q_limit=self.economic_limit,
-                early_uptime=uptime,
-                early_until=until,
-                kind=kind,
-                duong_q1=duong_q1,
-                duong_a=duong_a,
-                duong_m=duong_m,
-                blend_weight=blend_weight,
-                tail_scale=tail_scale,
-                tail_after=tail_after,
+                p0, p1, p2, None, self.economic_limit,
+                uptime, until, kind,
+                duong_q1, duong_a, duong_m, blend_weight,
+                tail_scale, tail_after,
                 *relevel,
             )
         except Exception as exc:
@@ -722,9 +720,9 @@ class EURPredictor:
             month_rate = np.asarray(
                 self.curve(
                     month_days, p0, p1, p2,
-                    early_uptime=uptime, early_until=until, kind=kind,
-                    duong_q1=duong_q1, duong_a=duong_a, duong_m=duong_m,
-                    blend_weight=blend_weight, tail_scale=tail_scale, tail_after=tail_after,
+                    uptime, until, kind,
+                    duong_q1, duong_a, duong_m,
+                    blend_weight, tail_scale, tail_after,
                     *relevel,
                 ),
                 dtype=float,
@@ -950,24 +948,24 @@ def _pack(
 
 
 def _apply_relevel(time, q, relevel):
-    """Fade the rate onto the last observed rate, then back to the app curve.
+    """Fade a stored scale back to 1. The scale was fixed at the fitted day.
 
-    ``relevel`` is empty when this row has no 60-day re-level. The factor is
-    ``q_last / q(t_last)`` at the last fitted day and 1 at ``end``.
+    ``relevel`` is ``(scale, end, start)``. It is empty when this row has no
+    60-day re-level. The scale does not depend on the grid this call uses.
     """
     q = np.asarray(q, dtype=float)
     if len(relevel) < 3:
         return q
-    q_last, end, start = (float(x) for x in relevel[:3])
-    if not np.isfinite(end) or not np.isfinite(start) or end <= start or not np.isfinite(q_last) or q_last <= 0.0:
+    scale, end, start = (float(x) for x in relevel[:3])
+    if (
+        not np.isfinite(scale) or scale <= 0.0
+        or not np.isfinite(end) or not np.isfinite(start) or end <= start
+    ):
         return q
     time = np.asarray(time, dtype=float)
     fade = np.clip((end - time) / (end - start), 0.0, 1.0)
     fade = np.where(time >= start, fade, 0.0)
-    q_at = float(np.interp(start, time, q))
-    if not np.isfinite(q_at) or q_at <= 0.0:
-        return q
-    return q * (1.0 + (q_last / q_at - 1.0) * fade)
+    return q * (1.0 + (scale - 1.0) * fade)
 
 
 def _apply_tail(t, q, tail_scale, tail_after):

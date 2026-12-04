@@ -545,6 +545,41 @@ def test_tail_scale_shrinks_like_the_duong_data_weight():
     assert _shrink_tail(1.0, 3) == pytest.approx(1.0)
 
 
+def test_relevel_predict_returns_a_forecast_and_ignores_the_output_grid():
+    predictor = EURPredictor()
+    frame = pd.DataFrame({"days": [20.0, 45.5], "rate_bblpd": [500.0, 280.0]})
+    prior = {
+        "multi": "legacy",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.7,
+        "hyperbolic_60": True,
+        "relevel": {"end_day": 400.0},
+    }
+    out = predictor.predict(frame, early_days=60.0, priors=prior)
+    assert out["ok"]
+    assert out["eur_volume"] > 0
+    packed, _method = predictor.forecast_parameters(
+        frame["days"].to_numpy(), frame["rate_bblpd"].to_numpy(), prior, early_days=60.0,
+    )
+    # The scale is fixed at the fitted day. A grid that skips that day
+    # still produces the same rate at a shared later day.
+    later = 120.0
+    on_day = float(np.asarray(predictor.curve(np.array([45.5, later]), *packed))[1])
+    skipped = float(np.asarray(predictor.curve(np.array([10.0, later, 300.0]), *packed))[1])
+    assert on_day == pytest.approx(skipped)
+
+
+def test_missing_play_cases_keep_the_shipped_relevel():
+    from backtest.priors import _with_relevel
+
+    prior = {"relevel": {"end_day": 365.0}, "m": 1.35}
+    kept = _with_relevel("dj_basin", prior, [])
+    assert kept["relevel"]["end_day"] == 365.0
+
+
 def test_relevel_matches_the_last_rate_and_leaves_the_tail():
     predictor = EURPredictor()
     days = np.array([20.0, 50.0])

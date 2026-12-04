@@ -1280,13 +1280,12 @@ def _relevel_rate(record, end_day):
     q = record["qapp"]
     t = record["grid"]
     start = record["start"]
+    scale = record["scale"]
+    if not np.isfinite(scale) or scale <= 0.0:
+        return q
     span = max(float(end_day) - start, 1.0)
     fade = np.clip((float(end_day) - t) / span, 0.0, 1.0)
     fade = np.where(t >= start, fade, 0.0)
-    q_at = float(np.interp(start, t, q))
-    if q_at <= 0.0 or not np.isfinite(record["qlast"]):
-        return q
-    scale = record["qlast"] / q_at
     return q * (1.0 + (scale - 1.0) * fade)
 
 
@@ -1317,14 +1316,18 @@ def choose_relevel(cases, prior):
             )
             grid = np.arange(1, predictor.forecast_days + 1, dtype=float)
             qapp = np.asarray(predictor.curve(grid, *packed), dtype=float)
-        except (ValueError, RuntimeError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            start = float(np.max(case["t"]))
+            q_at = float(np.asarray(predictor.curve(np.array([start]), *packed), dtype=float)[0])
+            q_last = float(np.asarray(case["q"])[-1])
+            scale = q_last / q_at if np.isfinite(q_at) and q_at > 0.0 and q_last > 0.0 else 1.0
+        except (ValueError, RuntimeError, FloatingPointError, OverflowError, np.linalg.LinAlgError, ZeroDivisionError):
             continue
         prepared.append({
             "case": case,
             "grid": grid,
             "qapp": qapp,
-            "start": float(np.max(case["t"])),
-            "qlast": float(np.asarray(case["q"])[-1]),
+            "start": start,
+            "scale": float(scale),
         })
     if len(prepared) < 12:
         return None
@@ -1379,6 +1382,14 @@ RELEVEL_PLAYS = frozenset({"wolfcamp", "eagle_ford", "dj_basin", "three_forks"})
 def _with_relevel(play, prior, cases):
     if play not in RELEVEL_PLAYS:
         return _strip_relevel(prior)
+    # No rows for this play means the cache for that basin was not loaded.
+    # Leave the shipped prior, including a re-level chosen on a full run.
+    group = [
+        case for case in cases
+        if case.get("window") == "60d" and len(np.asarray(case.get("t", []))) >= EURPredictor.min_fit_points
+    ]
+    if len(group) < 12:
+        return prior
     spec = choose_relevel(cases, prior)
     if not spec:
         return _strip_relevel(prior)
