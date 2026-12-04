@@ -605,6 +605,50 @@ def test_late_gas_ramp_stays_flat_through_the_first_year():
     assert out[5] == pytest.approx(180.0)
 
 
+def test_keep_grid_cap_ramps_only_when_the_raw_scale_is_at_the_cap(monkeypatch):
+    """The flag lives on the tail step. A capped raw scale still shrinks, then gets a late ramp.
+
+    An interior raw scale with the flag on does not. Turning the flag off drops the ramp.
+    """
+    from backtest import priors
+
+    raws = {"60d": 1.02, "90d": 1.20, "180d": 0.90}
+    calls = []
+
+    def fake_raw(group, prior):
+        return raws[group[0]["window"]]
+
+    def fake_late(cases, prior, window, early):
+        calls.append((window, early))
+        return 1.75
+
+    monkeypatch.setattr(priors, "_best_raw_tail", fake_raw)
+    monkeypatch.setattr(priors, "choose_late_tail", fake_late)
+    cases = [{"window": window, "t": np.array([30.0, 60.0])} for window in ("60d", "90d", "180d")]
+
+    scales, got = priors.choose_tail_scales(cases, {})
+    shrunk_cap = 1.0 + (3 / 11) * 0.20
+    assert got["90d"] == pytest.approx(1.20)
+    assert scales["90d"] == pytest.approx(shrunk_cap)
+    assert scales["60d"] == pytest.approx(1.0 + (2 / 10) * 0.02)
+    assert scales["180d"] == pytest.approx(1.0 + (6 / 14) * (0.90 - 1.0))
+
+    plain = priors._with_tail_scales({}, cases, keep_grid_cap=False)
+    assert calls == []
+    assert "tail_late" not in plain
+    assert plain["tail_scales"]["90d"] == pytest.approx(shrunk_cap)
+
+    capped = priors._with_tail_scales({}, cases, keep_grid_cap=True)
+    assert len(calls) == 1
+    assert calls[0][0] == "90d"
+    assert calls[0][1] == pytest.approx(shrunk_cap)
+    assert capped["tail_scales"] == plain["tail_scales"]
+    assert set(capped["tail_late"]) == {"90d"}
+    assert capped["tail_late"]["90d"]["scale"] == pytest.approx(1.75)
+    assert capped["tail_late"]["90d"]["hold_day"] == pytest.approx(365.0)
+    assert capped["tail_late"]["90d"]["pay_day"] == pytest.approx(730.0)
+
+
 def test_tail_scale_shrinks_like_the_duong_data_weight():
     from backtest.priors import GAS_KEEP_GRID_CAP, TAIL_SCALE_GRID, TAIL_STRENGTH, _shrink_tail
 
