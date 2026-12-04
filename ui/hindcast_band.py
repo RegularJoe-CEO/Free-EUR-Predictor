@@ -58,12 +58,17 @@ PLAY_SAMPLE = {
 
 
 def default_fit_window(last_day: float) -> int:
-    """Smallest tested window that still contains the last rate."""
+    """Largest standard window the history reaches.
+
+    A file whose last rate is on day 105 covers 90 days and not 180, so the
+    page starts at 90. The selector still offers the shorter windows. A
+    history shorter than 30 days stays on the 30-day row.
+    """
     day = float(last_day)
-    for window in FIT_WINDOWS:
-        if day <= window:
-            return window
-    return FIT_WINDOWS[-1]
+    covered = [window for window in FIT_WINDOWS if day + 1e-9 >= window]
+    if not covered:
+        return FIT_WINDOWS[0]
+    return covered[-1]
 
 
 def format_number(value: float | None) -> str:

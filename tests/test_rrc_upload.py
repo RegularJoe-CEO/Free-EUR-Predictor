@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from src.eur_predictor import EURPredictor
-from ui.forecast import compute_case, make_pdf
+from ui.forecast import compute_case, make_pdf, parameter_text, short_history_text
+from ui.hindcast_band import default_fit_window
 from ui.parse_production import ProductionError, list_wells, load_production
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -238,6 +239,53 @@ def test_supplied_day_clock_keeps_its_spacing_after_a_leading_zero():
     assert parsed.frame["days"].tolist() == pytest.approx([50, 85])
     assert parsed.frame["rate_bblpd"].tolist() == pytest.approx([600, 420])
     assert list(parsed.frame["date"]) == ["2019-02-15", "2019-03-15"]
+
+
+def test_short_pdq_lease_uses_the_largest_window_the_history_covers():
+    parsed = load_production(PDQ.read_bytes(), well=_smith_key())
+    window = default_fit_window(parsed.last_day)
+    assert parsed.n_rows == 4
+    assert parsed.last_day >= 90
+    assert parsed.last_day < 180
+    assert window == 90
+    case = compute_case(parsed, fit_window=window, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert case.ok
+    assert case.short_history is False
+    assert short_history_text(case) is None
+    # The same file on a 180-day window is the warning the page used to show by default.
+    long = compute_case(parsed, fit_window=180, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert long.short_history is True
+    assert "wider than the history" in short_history_text(long)
+
+
+def test_first_year_decline_caption_stays_inside_0_to_100_percent():
+    parsed = load_production(PDQ.read_bytes(), well=_smith_key())
+    case = compute_case(
+        parsed,
+        fit_window=default_fit_window(parsed.last_day),
+        play="wolfcamp",
+        rate_col="rate_bblpd",
+        economic_limit=50,
+    )
+    shown = parameter_text(case)
+    assert "-91390%" not in shown
+    assert "First-year decline -" not in shown
+
+    case.first_year_decline = -913.9
+    assert "First-year decline" not in parameter_text(case)
+    case.first_year_decline = -0.13
+    assert "First-year decline" not in parameter_text(case)
+    case.first_year_decline = 1.5
+    assert "First-year decline" not in parameter_text(case)
+    case.first_year_decline = float("nan")
+    assert "First-year decline" not in parameter_text(case)
+
+    case.first_year_decline = 0.0
+    assert "First-year decline 0%" in parameter_text(case)
+    case.first_year_decline = 0.4
+    assert "First-year decline 40%" in parameter_text(case)
+    case.first_year_decline = 1.0
+    assert "First-year decline 100%" in parameter_text(case)
 
 
 def test_streamlit_picks_one_lease_and_shows_a_forecast():

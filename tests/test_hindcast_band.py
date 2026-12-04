@@ -17,11 +17,15 @@ from ui.hindcast_band import (
 )
 
 
-def test_windows_cover_the_last_rate():
+def test_default_window_is_the_largest_the_history_covers():
     assert default_fit_window(15) == 30
-    assert default_fit_window(45.5) == 60
+    assert default_fit_window(30) == 30
+    assert default_fit_window(45.5) == 30
+    assert default_fit_window(60) == 60
     assert default_fit_window(90) == 90
-    assert default_fit_window(100) == 180
+    assert default_fit_window(100) == 90
+    assert default_fit_window(105) == 90
+    assert default_fit_window(180) == 180
     assert default_fit_window(400) == 180
 
 

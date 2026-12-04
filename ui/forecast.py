@@ -723,14 +723,11 @@ def parameter_text(case: ForecastCase) -> str:
             f"{case.n_points} rates in the fit window.{_year_life(case)}"
         )
     if case.method == "modified_duong" and case.q1 is not None and case.a is not None and case.m is not None:
-        year = ""
-        if case.first_year_decline is not None and np.isfinite(case.first_year_decline):
-            year = f" First-year decline {case.first_year_decline:.0%} on the forecast rate."
         life = _life_text(case)
         return (
             f"q1 {case.q1:,.1f} {_rate_unit(case)}, a {case.a:.3f}, "
             f"m {case.m:.2f} from the play prior. "
-            f"{case.n_points} rates in the fit window.{year}{life}"
+            f"{case.n_points} rates in the fit window.{_decline_sentence(case)}{life}"
         )
     if case.b_at_cap:
         b_text = f"b {case.b:.3f} (at the {EURPredictor.b_max:.1f} cap)"
@@ -743,11 +740,26 @@ def parameter_text(case: ForecastCase) -> str:
     )
 
 
+def _decline_sentence(case: ForecastCase) -> str:
+    """First-year decline, only when it is a real 0% to 100% drop.
+
+    A fit that runs past the data can make q(365)/q(1) enormous. That is not
+    a decline, and the caption leaves it out.
+    """
+    value = case.first_year_decline
+    if value is None:
+        return ""
+    try:
+        decline = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if not np.isfinite(decline) or decline < 0.0 or decline > 1.0:
+        return ""
+    return f" First-year decline {decline:.0%} on the forecast rate."
+
+
 def _year_life(case: ForecastCase) -> str:
-    year = ""
-    if case.first_year_decline is not None and np.isfinite(case.first_year_decline):
-        year = f" First-year decline {case.first_year_decline:.0%} on the forecast rate."
-    return year + _life_text(case)
+    return _decline_sentence(case) + _life_text(case)
 
 
 def _life_text(case: ForecastCase) -> str:
