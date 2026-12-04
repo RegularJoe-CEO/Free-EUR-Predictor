@@ -412,7 +412,7 @@ def _how() -> None:
         "which drops about 72.9% in its first year. "
         "A declining pair is re-anchored to the last observed rate through day 365, "
         "and the barrels that adds are given back by day 730. "
-        "With one month of rate, the forecast uses the play's calibrated type curve, anchored to your rate. "
+        "With a single rate, the forecast uses the play's calibrated type curve, anchored to your rate. "
         "The forecast stops at the economic limit (50 BOPD unless you change it) or at 30 years."
     )
     st.markdown(
@@ -428,7 +428,7 @@ def _how() -> None:
         "(Wolfcamp, Bone Spring, Eagle Ford, and Midland) and from North Dakota and Colorado. "
         "Gas uses the same decline on the wells whose public file reports gas. "
         "Water is Middle Bakken, Three Forks, and the DJ Basin. "
-        "Each well is scored on the other wells. "
+        "Each score uses a prior fit on the other wells and that well's own production. "
         "Modified Arps on the chart uses the same fit window."
     )
 
