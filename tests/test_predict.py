@@ -1049,6 +1049,285 @@ def test_vintage_scale_is_chosen_on_training_wells_and_stays_at_one_when_centere
     assert "vintage_scales" not in untouched
 
 
+def test_county_factor_lifts_only_that_county_on_a_30_day_fit():
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "county_scales": {"30d": {"LOVING": 1.25}},
+    }
+    predictor = EURPredictor()
+    loving = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0], "county": ["Loving"]}),
+        early_days=30,
+        priors=prior,
+    )
+    other = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0], "county": ["Reeves"]}),
+        early_days=30,
+        priors=prior,
+    )
+    unnamed = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0]}),
+        early_days=30,
+        priors=prior,
+    )
+    assert loving["ok"] and other["ok"] and unnamed["ok"]
+    assert loving["county_scale"] == pytest.approx(1.25)
+    assert other["county_scale"] == pytest.approx(1.0)
+    assert unnamed["county_scale"] == pytest.approx(1.0)
+    assert loving["tail_scale"] == pytest.approx(1.0)
+    assert other["tail_scale"] == pytest.approx(1.0)
+    # Without a play ratio the integral gives the early barrels back by day 730.
+    assert loving["eur_volume"] == pytest.approx(other["eur_volume"])
+    assert other["eur_volume"] == pytest.approx(unnamed["eur_volume"])
+    carried = {**prior, "eur_ratio": 1.5}
+    loving_tail = EURPredictor().predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0], "county": ["Loving"]}),
+        early_days=30,
+        priors=carried,
+    )
+    other_tail = EURPredictor().predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0], "county": ["Reeves"]}),
+        early_days=30,
+        priors=carried,
+    )
+    assert loving_tail["eur_volume"] > other_tail["eur_volume"]
+    packed, _method = predictor.forecast_parameters(
+        np.array([15.0]), np.array([400.0]), prior, early_days=30, county="LOVING",
+    )
+    plain, _method = predictor.forecast_parameters(
+        np.array([15.0]), np.array([400.0]), prior, early_days=30, county="REEVES",
+    )
+    grid = np.array([15.0, 16.0, 400.0])
+    q_loving = np.asarray(predictor.curve(grid, *packed), dtype=float)
+    q_plain = np.asarray(predictor.curve(grid, *plain), dtype=float)
+    assert q_loving[0] == pytest.approx(q_plain[0])
+    assert q_loving[1] > q_plain[1]
+    late = np.array([800.0])
+    assert float(predictor.curve(late, *packed)[0]) == pytest.approx(float(predictor.curve(late, *plain)[0]))
+    # A 60-day fit uses the well's own rates. The 30-day county factor stays off.
+    longer = np.array([15.0, 45.0])
+    rates = np.array([400.0, 280.0])
+    loved = predictor.predict(
+        pd.DataFrame({"days": longer, "rate_bblpd": rates, "county": ["Loving", "Loving"]}),
+        early_days=60,
+        priors=prior,
+    )
+    plain_60 = predictor.predict(
+        pd.DataFrame({"days": longer, "rate_bblpd": rates, "county": ["Reeves", "Reeves"]}),
+        early_days=60,
+        priors=prior,
+    )
+    assert loved["county_scale"] == pytest.approx(1.0)
+    assert loved["eur_volume"] == pytest.approx(plain_60["eur_volume"])
+    assert "LOVING" in loving["reason"]
+
+
+def test_county_scale_is_chosen_on_training_wells_and_stays_off_when_centered():
+    from backtest.priors import _county_curve, _with_county_scales, choose_county_scales
+
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+    }
+    horizons = {"12m": 365.0, "24m": 730.0, "36m": 1095.0}
+
+    def make_case(index, county, actual_scale):
+        case = {
+            "well_id": f"{county}-{index}",
+            "play": "wolfcamp",
+            "window": "30d",
+            "county": county,
+            "t": np.array([15.0]),
+            "q": np.array([200.0 + index]),
+            "early_uptime": 1.0,
+            "early_until": 0.0,
+            "first_year": 2014,
+            "hday": dict(horizons),
+            "actual": {},
+        }
+        grid, curve, _cut = _county_curve(case, prior)
+        for name, day in horizons.items():
+            last = int(np.floor(day))
+            forecast = float(np.trapezoid(curve[:last], grid[:last]))
+            case["actual"][name] = forecast * actual_scale
+        case["actual"]["eur"] = case["actual"]["36m"] * 1.5
+        return case
+
+    low = [make_case(i, "LOVING", 1.40) for i in range(16)]
+    level = [make_case(100 + i, "REEVES", 1.0) for i in range(16)]
+    # Eight wells are not enough, even when the forecast is low.
+    assert choose_county_scales(low[:8], prior) is None
+    spec = choose_county_scales(low + level, prior)
+    assert spec is not None
+    # The early level is paid back by day 730, and the payback floor caps how
+    # large a factor the first year can carry. The search still lifts Loving.
+    assert spec["30d"]["LOVING"] > 1.1
+    assert "REEVES" not in spec["30d"]
+    centered = [make_case(i, "LOVING", 1.0) for i in range(16)]
+    centered += [make_case(100 + i, "REEVES", 1.0) for i in range(16)]
+    assert choose_county_scales(centered, prior) is None
+    untouched = _with_county_scales("bone_spring", dict(prior), low + level)
+    assert "county_scales" not in untouched
+    # A well with no county is not adjusted, and it stays in the play check.
+    blank = [make_case(200 + i, "", 1.0) for i in range(4)]
+    for case in blank:
+        case["county"] = ""
+    with_blank = choose_county_scales(low + level + blank, prior)
+    assert with_blank is not None
+    assert "" not in with_blank["30d"]
+    assert "LOVING" in with_blank["30d"]
+
+
+def test_shrunk_county_factor_has_to_pass_the_gate():
+    """A raw 0.60 can pass and then shrink to 0.76, which misses the 12-month allowance."""
+    from backtest.priors import COUNTY_SLACK_12, _best_county_scale, _county_stats
+
+    def piece(head, tail, actual):
+        return (float(head), float(tail), float(actual))
+
+    actuals = (173.64, 102.30, 87.25, 42.79, 184.11, 181.70, 88.82, 77.14, 173.44, 215.05, 43.92, 104.58)
+    prepared = []
+    for index, actual in enumerate(actuals):
+        prepared.append((
+            "REEVES",
+            {
+                "12m": piece(0.0, 100.0, actual),
+                # Zero at 0.60, so the raw grid point looks like the bias winner.
+                "24m": piece(0.0, 100.0, 100.0 / 0.60),
+                "36m": piece(0.0, 100.0, 100.0 / 0.60),
+                "eur": piece(0.0, 100.0, 100.0 / 0.60),
+            },
+        ))
+    base = _county_stats(prepared, {})
+    at_raw = _county_stats(prepared, {"REEVES": 0.60})
+    at_shrunk = _county_stats(prepared, {"REEVES": 0.76})
+    assert at_raw["12m"]["med"] <= base["12m"]["med"] + COUNTY_SLACK_12
+    assert at_shrunk["12m"]["med"] > base["12m"]["med"] + COUNTY_SLACK_12
+    chosen = _best_county_scale(prepared, "REEVES", base)
+    assert chosen != pytest.approx(0.76)
+    if chosen is not None:
+        got = _county_stats(prepared, {"REEVES": chosen})
+        assert got["12m"]["med"] <= base["12m"]["med"] + COUNTY_SLACK_12 + 1e-9
+
+
+def test_wells_without_a_county_stay_in_the_play_gate():
+    """Twelve unnamed wells keep a named-only factor from blowing up the play median."""
+    from backtest.priors import _best_county_scale, _county_stats
+
+    def flat(error):
+        # error percent, independent of the factor
+        actual = 100.0
+        head = actual * (1.0 + error / 100.0)
+        return (head, 0.0, actual)
+
+    def swing():
+        # 40% at scale 1, 80% at scale 1.396
+        actual = 100.0
+        head = 38.99
+        tail = 101.01
+        return (head, tail, actual)
+
+    def level_36(scale_at_zero):
+        # Signed error is zero at ``scale_at_zero``.
+        actual = 100.0
+        tail = actual / scale_at_zero
+        return (0.0, tail, actual)
+
+    named = []
+    for index in range(10):
+        named.append(("LOVING", {
+            "12m": flat(0.0),
+            "24m": flat(0.0),
+            "36m": level_36(1.396),
+            "eur": flat(0.0),
+        }))
+    for index in range(2):
+        named.append(("LOVING", {
+            "12m": swing(),
+            "24m": flat(0.0),
+            "36m": level_36(1.396),
+            "eur": flat(0.0),
+        }))
+    unnamed = [("" , {
+        "12m": flat(80.0),
+        "24m": flat(0.0),
+        "36m": flat(0.0),
+        "eur": flat(0.0),
+    }) for _ in range(12)]
+    full = named + unnamed
+    base_full = _county_stats(full, {})
+    base_named = _county_stats(named, {})
+    blown = _county_stats(full, {"LOVING": 1.396})
+    assert base_full["12m"]["med"] == pytest.approx(60.0)
+    assert blown["12m"]["med"] == pytest.approx(80.0)
+    # Named wells alone still like the factor. The play does not.
+    named_only = _best_county_scale(named, "LOVING", base_named)
+    assert named_only is not None and named_only > 1.3
+    kept = _best_county_scale(full, "LOVING", base_full)
+    if kept is not None:
+        got = _county_stats(full, {"LOVING": kept})
+        assert got["12m"]["med"] <= base_full["12m"]["med"] + 0.5 + 1e-6
+    assert kept is None or kept < 1.2
+
+
+def test_county_factor_rejects_a_scale_that_hurts_long_wells():
+    from backtest.priors import _best_county_scale, _county_stats
+
+    def row(n_months, error_24):
+        # 24-month error is ``error_24`` at scale 1 and rises by 20 points at 1.20.
+        # Other horizons stay put, and 36-month bias improves as the scale rises.
+        actual = 100.0
+        head_24 = actual * (1.0 + error_24 / 100.0)
+        return (
+            "LOVING",
+            {
+                "12m": (actual, 0.0, actual),
+                "24m": (head_24 - 100.0, 100.0, actual),
+                "36m": (0.0, 100.0, 100.0 / 1.20),
+                "eur": (actual, 0.0, actual),
+            },
+            n_months,
+        )
+
+    # At scale 1 the 24-month error is 0. At 1.20 it is +20, so the long wells get worse.
+    long_rows = [row(120.0, 0.0) for _ in range(12)]
+    prepared = long_rows
+    base = _county_stats(prepared, {})
+    base_long = _county_stats(prepared, {}, long_only=True)
+    assert base_long["24m"]["med"] == pytest.approx(0.0)
+    worse = _county_stats(prepared, {"LOVING": 1.20}, long_only=True)
+    assert worse["24m"]["med"] == pytest.approx(20.0)
+    assert _best_county_scale(prepared, "LOVING", base, base_long) is None
+
+
+def test_county_header_is_case_insensitive():
+    from run_eur import _rename_county
+
+    frame = pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0], "County": ["Loving"]})
+    renamed = _rename_county(frame)
+    assert list(renamed.columns) == ["days", "rate_bblpd", "county"]
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "county_scales": {"30d": {"LOVING": 1.25}},
+    }
+    result = EURPredictor().predict(renamed, early_days=30, priors=prior)
+    assert result["county_scale"] == pytest.approx(1.25)
+
+
 def test_run_eur_prints_barrels_and_mbo():
     completed = subprocess.run(
         [sys.executable, "run_eur.py", "sample_well.csv", "--days=45"],

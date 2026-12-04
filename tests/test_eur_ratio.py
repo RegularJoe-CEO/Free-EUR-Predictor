@@ -22,6 +22,55 @@ def test_stored_k_is_kept_unless_the_inner_error_falls_by_more_than_half_a_point
     assert eur_ratio._choose_k(None, None, incumbent=32.0) == 32.0
     assert eur_ratio._choose_k(None, None, incumbent=1024.0) == 0.0
 
+def test_county_basis_does_not_move_the_ratio_for_other_windows():
+    """A higher 30-day integral changes that window's EUR and leaves the ratio."""
+    rows = []
+    for well in range(12):
+        well_id = f"w{well:03d}"
+        actual_36 = 100000.0 + 1000.0 * well
+        actual_eur = actual_36 * 1.5
+        for window, forecast in (("30d", actual_36 * 0.8), ("180d", actual_36 * 0.9)):
+            for target, actual, value in (
+                ("36m", actual_36, forecast),
+                ("eur", actual_eur, forecast),
+            ):
+                rows.append({
+                    "well_id": well_id,
+                    "play": "wolfcamp",
+                    "fit_window": window,
+                    "model": "current_app",
+                    "target": target,
+                    "actual_bbl": actual,
+                    "forecast_bbl": value,
+                    "pct_error": (value - actual) / actual * 100.0,
+                })
+    plain = pd.DataFrame(rows)
+    scaled = plain.copy()
+    mask = (scaled.fit_window == "30d") & (scaled.target == "36m")
+    scaled.loc[mask, "forecast_basis_bbl"] = scaled.loc[mask, "forecast_bbl"]
+    scaled.loc[mask, "forecast_bbl"] = scaled.loc[mask, "forecast_bbl"] * 1.2
+    plain_eur, plain_report = apply_eur_ratios(plain)
+    scaled_eur, scaled_report = apply_eur_ratios(scaled)
+    assert [row["k"] for row in plain_report] == [row["k"] for row in scaled_report]
+    assert [row["ratio"] for row in plain_report] == [row["ratio"] for row in scaled_report]
+    for window in ("30d", "180d"):
+        before = plain_eur[(plain_eur.fit_window == window) & (plain_eur.target == "eur")]["forecast_bbl"].to_numpy()
+        after = scaled_eur[(scaled_eur.fit_window == window) & (scaled_eur.target == "eur")]["forecast_bbl"].to_numpy()
+        if window == "180d":
+            np.testing.assert_allclose(after, before)
+        else:
+            np.testing.assert_allclose(after, before * 1.2)
+    assert "forecast_basis_bbl" not in scaled_eur.columns
+    # The county factor is applied after the ratio, and only to EUR.
+    scaled.loc[mask, "county_scale"] = 1.1
+    county_eur, _county_report = apply_eur_ratios(scaled)
+    boosted = county_eur[(county_eur.fit_window == "30d") & (county_eur.target == "eur")]["forecast_bbl"].to_numpy()
+    plain_30 = scaled_eur[(scaled_eur.fit_window == "30d") & (scaled_eur.target == "eur")]["forecast_bbl"].to_numpy()
+    np.testing.assert_allclose(boosted, plain_30 * 1.1)
+    untouched = county_eur[(county_eur.fit_window == "180d") & (county_eur.target == "eur")]["forecast_bbl"].to_numpy()
+    base_180 = scaled_eur[(scaled_eur.fit_window == "180d") & (scaled_eur.target == "eur")]["forecast_bbl"].to_numpy()
+    np.testing.assert_allclose(untouched, base_180)
+
 
 def test_shrink_ratio_stays_between_the_play_and_the_pool():
     play = 2.0

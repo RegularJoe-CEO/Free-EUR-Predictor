@@ -254,6 +254,22 @@ def _forecast_volumes(model, params, frame):
     return out
 
 
+def _county_scale(prior, window, county):
+    """County factor for this window, or 1. It is not in the 36-month integral.
+
+    The early rate carries it through day 365 and gives it back by day 730.
+    Late-life EUR multiplies by it after the play ratio.
+    """
+    if not isinstance(prior, dict):
+        return 1.0
+    from src.eur_predictor import county_factor
+
+    factor = county_factor(prior, window, county)
+    if not np.isfinite(factor) or factor <= 0.0:
+        return 1.0
+    return float(factor)
+
+
 def hindcast_well(frame, app_prior=None):
     """Fit every model at every window. Yields row dicts for one well.
 
@@ -266,6 +282,11 @@ def hindcast_well(frame, app_prior=None):
     early_uptime, early_until = first_month_uptime(frame)
     first_text = str(frame["ym"].iloc[0]) if "ym" in frame.columns else ""
     first_year = int(first_text[:4]) if len(first_text) >= 4 and first_text[:4].isdigit() else None
+    county = None
+    if "county" in frame.columns:
+        text = str(frame["county"].iloc[0]).strip().upper()
+        if text and text != "NAN":
+            county = text
     reference = late_life_eur(frame)
     rows = []
     for window, n_months in WINDOW_MONTHS.items():
@@ -291,10 +312,13 @@ def hindcast_well(frame, app_prior=None):
                         early_until=early_until,
                         early_days=WINDOW_DAYS[window],
                         first_year=first_year,
+                        county=county,
                     )
                 else:
                     params = FITTERS[model](days, rates)
                 volumes = _forecast_volumes(model, params, frame)
+                if model == "current_app":
+                    volumes["county_scale"] = _county_scale(app_prior, window, county)
             except Exception:
                 params = None
                 volumes = None
@@ -312,13 +336,19 @@ def hindcast_well(frame, app_prior=None):
                     error = float(percent_error(forecast, actual))
                 else:
                     forecast = np.nan if forecast is None else forecast
-                rows.append({
+                row = {
                     **base,
                     "target": target,
                     "actual_bbl": actual if actual is not None else np.nan,
                     "forecast_bbl": forecast if forecast is not None else np.nan,
                     "pct_error": error,
-                })
+                }
+                if target == "36m" and model == "current_app":
+                    # Late-life EUR multiplies by this after the play ratio.
+                    # The 36-month integral above has already given the early
+                    # county barrels back.
+                    row["county_scale"] = volumes.get("county_scale", 1.0)
+                rows.append(row)
             actual_eur = reference["eur_bbl"] if reference else np.nan
             forecast_eur = volumes["eur"]
             error = np.nan

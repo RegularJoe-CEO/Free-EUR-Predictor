@@ -208,6 +208,8 @@ def classify_header(name: object) -> str | None:
         return "well_no"
     if norm in _LEASE_NAME_EXACT:
         return "lease_name"
+    if norm in {"county", "county name"}:
+        return "county"
     if norm in _DATE_EXACT or norm.endswith(" date"):
         return "date"
     if norm in _OIL_RATE_EXACT:
@@ -575,6 +577,12 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
         built["gas_mcf_month"] = gas_month
     if water_month is not None:
         built["water_bbl_month"] = water_month
+    county_col = next((column for column, _, role in columns if role == "county"), None)
+    if county_col is not None:
+        names = frame[county_col].map(lambda value: "" if value is None else str(value).strip())
+        names = names[(names != "") & (names.str.lower() != "nan")]
+        if len(names):
+            built["county"] = str(names.iloc[0])
     return _finish(built, cadence, oil_basis, notes, clock_from_dates=use_dates)
 
 

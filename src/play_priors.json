@@ -179,6 +179,13 @@
   "wolfcamp": {
     "a_prior": 8.0,
     "b_one": 1.2,
+    "county_scales": {
+      "30d": {
+        "FISHER": 1.033333,
+        "LOVING": 1.20592,
+        "REEVES": 0.73913
+      }
+    },
     "de_one": 0.7,
     "eur_ratio": 1.5290773898351948,
     "eur_ratio_k": 1024.0,

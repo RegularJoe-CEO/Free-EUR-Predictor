@@ -125,6 +125,21 @@ VINTAGE_BIAS_CAP = 10.0
 # absolute bias is within this many points of the best factor. A larger
 # factor that only shaves another point of bias is the one that misses 12 months.
 VINTAGE_BIAS_TIE = 1.0
+# Wolfcamp 30-day county factor. The same gate as the vintage factor, then
+# shrunk toward 1 by n/(n+8). Loving runs low and Reeves runs high, and one
+# play curve cannot sit on both. Other plays were scored with this rule and
+# missed the held-out gate, so the factor stays on Wolfcamp. A county with
+# fewer than COUNTY_MIN_WELLS training wells stays at 1.
+COUNTY_PLAYS = frozenset({"wolfcamp"})
+COUNTY_WINDOW = "30d"
+COUNTY_SCALE_GRID = tuple(round(0.60 + 0.02 * i, 2) for i in range(56))
+COUNTY_MIN_WELLS = 12
+COUNTY_SLACK = 1.0
+COUNTY_SLACK_12 = 0.5
+COUNTY_BIAS_CAP = 10.0
+COUNTY_MIN_BIAS_DROP = 2.0
+COUNTY_BIAS_TIE = 1.0
+COUNTY_STRENGTH = 8.0
 # 30-day one-rate anchor. A uniform scale does not pass this slack: low
 # first-month rates are too low and high ones are too high, so one factor
 # widens the median. s * (q_median / q) ** w can move both tails. The cap
@@ -173,6 +188,19 @@ def _n_months(wells, well_id):
     return value
 
 
+def _county(wells, well_id):
+    """Upper-case county from the cache, or "" when the well has none."""
+    if "county_name" not in wells.columns or well_id not in wells.index:
+        return ""
+    text = wells.at[well_id, "county_name"]
+    if text is None or (isinstance(text, float) and not np.isfinite(text)):
+        return ""
+    name = str(text).strip().upper()
+    if not name or name == "NAN":
+        return ""
+    return name
+
+
 def _first_year(wells, well_id):
     """First-production year from the cache, or None when the well has no year."""
     if "first_ym" not in wells.columns or well_id not in wells.index:
@@ -219,6 +247,7 @@ def build_cases(wells, production):
                 "profile": profile,
                 "first_year": _first_year(indexed, well_id),
                 "n_months": _n_months(indexed, well_id),
+                "county": _county(indexed, well_id),
             })
     return cases
 
@@ -1145,6 +1174,398 @@ def _with_vintage_scales(play, prior, cases):
     return out
 
 
+def _county_slack(name):
+    if name == "12m":
+        return COUNTY_SLACK_12
+    return COUNTY_SLACK
+
+
+def _county_curve(case, prior):
+    """Daily rate with the play tail and the vintage factor, and the fitted day.
+
+    The county factor is not on this curve. The search multiplies it on.
+    """
+    predictor = EURPredictor()
+    bare = dict(prior)
+    bare.pop("county_scales", None)
+    early = WINDOW_DAYS.get(case.get("window"), WINDOW_DAYS[COUNTY_WINDOW])
+    packed, _method = predictor.forecast_parameters(
+        case["t"],
+        case["q"],
+        bare,
+        early_uptime=case["early_uptime"],
+        early_until=case["early_until"],
+        early_days=early,
+        first_year=case.get("first_year"),
+    )
+    grid = np.arange(1, predictor.forecast_days + 1, dtype=float)
+    rate = np.asarray(predictor.curve(grid, *packed), dtype=float)
+    return grid, rate, float(np.max(case["t"]))
+
+
+def _county_pieces(case, grid, rate, cut, ratio):
+    """Head and tail of each horizon so a county factor is ``head + scale * tail``.
+
+    The factor multiplies the rate after the fitted day. The trapezoid of that
+    rate is linear in the factor, including the one segment that crosses the day.
+    EUR is the 36-month integral times ``ratio``, the same split the scoreboard uses.
+    """
+    head_rate = np.where(grid > cut, 0.0, rate)
+    tail_rate = np.where(grid > cut, rate, 0.0)
+    pieces = {}
+    forecast_36 = None
+    for name in ("12m", "24m", "36m"):
+        day = case["hday"].get(name)
+        actual = case["actual"].get(name)
+        if day is None or actual is None or actual <= 0:
+            pieces[name] = None
+            continue
+        last = int(np.floor(day))
+        if last < 2:
+            pieces[name] = None
+            continue
+        head = float(np.trapezoid(head_rate[:last], grid[:last]))
+        tail = float(np.trapezoid(tail_rate[:last], grid[:last]))
+        pieces[name] = (head, tail, float(actual))
+        if name == "36m":
+            forecast_36 = (head, tail)
+    actual_eur = case["actual"].get("eur")
+    if (
+        ratio is None
+        or forecast_36 is None
+        or actual_eur is None
+        or actual_eur <= 0
+        or not np.isfinite(actual_eur)
+    ):
+        pieces["eur"] = None
+    else:
+        pieces["eur"] = (forecast_36[0] * float(ratio), forecast_36[1] * float(ratio), float(actual_eur))
+    return pieces
+
+
+def _piece_error(piece, scale):
+    if piece is None:
+        return np.nan
+    head, tail, actual = piece
+    forecast = head + float(scale) * tail
+    if actual <= 0 or not np.isfinite(forecast):
+        return np.nan
+    return (forecast - actual) / actual * 100.0
+
+
+# A county factor has to leave the 108-month wells no worse at every horizon.
+# The all-well median can improve while the long wells get worse at 24 and 36 months.
+COUNTY_LONG_MONTHS = 108.0
+# The early level holds through the first year and is given back by day 730,
+# which is the first day every 24-month horizon has already closed. The
+# 24-month and 36-month integrals match the unscaled curve. Late-life EUR
+# still takes the factor, because that score is the 36-month integral times
+# the play ratio, not those middle months.
+COUNTY_HOLD = 365.0
+COUNTY_PAY = 730.0
+COUNTY_FLOOR = 0.05
+
+
+def _county_stats(prepared, scales, long_only=False):
+    """``scales`` maps county to a factor. A county that is absent stays at 1.
+
+    ``long_only`` keeps wells with at least 108 months of history. An empty
+    long subset returns an empty dict, which the long gate treats as no constraint.
+    """
+    buckets = {name: [] for name in TARGETS}
+    for row in prepared:
+        county, pieces = row[0], row[1]
+        n_months = row[2] if len(row) > 2 else None
+        if long_only and (n_months is None or float(n_months) < COUNTY_LONG_MONTHS):
+            continue
+        scale = float(scales.get(county, 1.0))
+        for name in TARGETS:
+            buckets[name].append(_piece_error(pieces[name], scale))
+    scored = {}
+    for name in TARGETS:
+        stats = _cell_stats(buckets[name])
+        if stats is None:
+            if long_only:
+                continue
+            return None
+        scored[name] = stats
+    if not long_only and len(scored) < len(TARGETS):
+        return None
+    return scored
+
+
+def _long_gate(got, base):
+    """108-month median absolute error may not rise at any horizon."""
+    if not got or not base:
+        return True
+    for name in TARGETS:
+        if name not in got or name not in base:
+            continue
+        if got[name]["med"] > base[name]["med"] + 1e-9:
+            return False
+    return True
+
+
+def _county_gate(got, base):
+    for name in TARGETS:
+        if got[name]["med"] > base[name]["med"] + _county_slack(name) + 1e-9:
+            return False
+        if abs(got[name]["bias"]) > abs(base[name]["bias"]) + COUNTY_BIAS_CAP + 1e-9:
+            return False
+    return True
+
+
+def _shrunk_county_scale(scale, n_wells):
+    """Pull ``scale`` toward 1 by n/(n+8). This is the factor that is applied."""
+    weight = float(n_wells) / (float(n_wells) + COUNTY_STRENGTH)
+    return round(1.0 + (float(scale) - 1.0) * weight, 6)
+
+
+def _county_group(prepared, county):
+    return [row for row in prepared if row[0] == county]
+
+
+def _applied_passes(prepared, county, applied, base_all, base_county, base_long=None):
+    """The factor that ships has to pass. A raw grid point is not the forecast."""
+    moved = {county: float(applied)}
+    group = _county_group(prepared, county)
+    county_stats = _county_stats(group, moved)
+    play_stats = _county_stats(prepared, moved)
+    long_stats = _county_stats(prepared, moved, long_only=True)
+    if county_stats is None or play_stats is None:
+        return None
+    if not _county_gate(county_stats, base_county) or not _county_gate(play_stats, base_all):
+        return None
+    if not _long_gate(long_stats, base_long):
+        return None
+    if abs(county_stats["36m"]["bias"]) > abs(base_county["36m"]["bias"]) - COUNTY_MIN_BIAS_DROP + 1e-9:
+        return None
+    return county_stats
+
+
+def _best_county_scale(prepared, county, base_all, base_long=None):
+    """One shrunk factor for ``county``, or None when the county stays at 1.
+
+    The gate is scored on the shrunk factor. Median absolute error between a
+    raw grid point and 1 is not monotone, so a point that passes can shrink
+    into a factor that misses the allowance. The 108-month wells have to stay
+    no worse at every horizon.
+    """
+    group = _county_group(prepared, county)
+    if len(group) < COUNTY_MIN_WELLS:
+        return None
+    base_county = _county_stats(group, {})
+    if base_county is None or base_all is None:
+        return None
+    passed = []
+    seen = set()
+    for scale in COUNTY_SCALE_GRID:
+        applied = _shrunk_county_scale(scale, len(group))
+        if abs(applied - 1.0) < 1e-6 or applied in seen:
+            continue
+        seen.add(applied)
+        county_stats = _applied_passes(prepared, county, applied, base_all, base_county, base_long)
+        if county_stats is None:
+            continue
+        passed.append((
+            float(applied),
+            abs(county_stats["36m"]["bias"]),
+            abs(county_stats["eur"]["bias"]),
+            county_stats["36m"]["med"],
+        ))
+    if not passed:
+        return None
+    best_bias = min(item[1] for item in passed)
+    near = [item for item in passed if item[1] <= best_bias + COUNTY_BIAS_TIE + 1e-9]
+    # Closest to 1, then tighter EUR bias, then tighter 36-month error.
+    applied, _bias, _eur, _med = min(near, key=lambda item: (abs(item[0] - 1.0), item[2], item[3], item[0]))
+    return float(applied)
+
+
+def _shaped_county_errors(case, grid, rate, start, scale, ratio):
+    """Horizon errors when the county level is paid back by day 730.
+
+    Months 24 and 36 match the unscaled curve. Late-life EUR is the unscaled
+    36-month integral times the play ratio times ``scale``.
+    """
+    from src.eur_predictor import _apply_year_level
+
+    used = rate
+    if abs(float(scale) - 1.0) > 1e-12:
+        used = _apply_year_level(
+            grid, rate, rate, float(scale), float(start) + 1e-6,
+            COUNTY_HOLD, COUNTY_PAY, COUNTY_FLOOR,
+        )
+    out = {}
+    unscaled_36 = None
+    for name in ("12m", "24m", "36m"):
+        day = case["hday"].get(name)
+        actual = case["actual"].get(name)
+        if day is None or actual is None or actual <= 0:
+            out[name] = np.nan
+            continue
+        last = int(np.floor(day))
+        if last < 2:
+            out[name] = np.nan
+            continue
+        forecast = float(np.trapezoid(used[:last], grid[:last]))
+        out[name] = (forecast - float(actual)) / float(actual) * 100.0
+        if name == "36m":
+            unscaled_36 = float(np.trapezoid(rate[:last], grid[:last]))
+    actual_eur = case["actual"].get("eur")
+    if (
+        ratio is None
+        or unscaled_36 is None
+        or actual_eur is None
+        or actual_eur <= 0
+        or not np.isfinite(actual_eur)
+    ):
+        out["eur"] = np.nan
+    else:
+        forecast_eur = unscaled_36 * float(ratio) * float(scale)
+        out["eur"] = (forecast_eur - float(actual_eur)) / float(actual_eur) * 100.0
+    return out
+
+
+def _record_stats(records, long_only=False):
+    buckets = {name: [] for name in TARGETS}
+    for _county, n_months, errors in records:
+        if long_only and (n_months is None or float(n_months) < COUNTY_LONG_MONTHS):
+            continue
+        for name in TARGETS:
+            buckets[name].append(errors[name])
+    scored = {}
+    for name in TARGETS:
+        stats = _cell_stats(buckets[name])
+        if stats is None:
+            if long_only:
+                continue
+            return None
+        scored[name] = stats
+    if not long_only and len(scored) < len(TARGETS):
+        return None
+    return scored
+
+
+def choose_county_scales(cases, prior):
+    """Per-county 30-day factor, chosen on these training wells.
+
+    Returns None when every county stays at 1. Every 30-day well is in the
+    play gate and in the EUR ratio, including a well with no county. A missing
+    county is not a county to adjust. The factor holds through day 365 and is
+    given back by day 730, so months 24 and 36 do not move. Late-life EUR keeps
+    it. The shrunk factor is what has to pass, including on the 108-month wells.
+    """
+    window = [case for case in cases if case.get("window") == COUNTY_WINDOW]
+    named = [case for case in window if case.get("county")]
+    if len(named) < COUNTY_MIN_WELLS:
+        return None
+    ratio = _eur_ratio(window)
+    curves = []
+    for case in window:
+        try:
+            grid, rate, start = _county_curve(case, prior)
+        except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            continue
+        curves.append((case, grid, rate, start))
+    if sum(1 for case, *_rest in curves if case.get("county")) < COUNTY_MIN_WELLS:
+        return None
+
+    def at(spec):
+        records = []
+        for case, grid, rate, start in curves:
+            scale = float(spec.get(case.get("county") or "", 1.0))
+            errors = _shaped_county_errors(case, grid, rate, start, scale, ratio)
+            records.append((case.get("county") or "", case.get("n_months"), errors))
+        return records
+
+    base_records = at({})
+    base_all = _record_stats(base_records)
+    base_long = _record_stats(base_records, long_only=True)
+    if base_all is None:
+        return None
+
+    def county_move(records, base_county):
+        county_stats = _record_stats(records)
+        if county_stats is None or not _county_gate(county_stats, base_county):
+            return None
+        if abs(county_stats["12m"]["bias"]) > abs(base_county["12m"]["bias"]) - COUNTY_MIN_BIAS_DROP + 1e-9:
+            return None
+        return county_stats
+
+    chosen = {}
+    for county in sorted({case.get("county") for case, *_rest in curves if case.get("county")}):
+        group_index = [i for i, (case, *_rest) in enumerate(curves) if case.get("county") == county]
+        if len(group_index) < COUNTY_MIN_WELLS:
+            continue
+        base_county = _record_stats([base_records[i] for i in group_index])
+        if base_county is None:
+            continue
+        passed = []
+        seen = set()
+        n_wells = len(group_index)
+        for scale in COUNTY_SCALE_GRID:
+            applied = _shrunk_county_scale(scale, n_wells)
+            if abs(applied - 1.0) < 1e-6 or applied in seen:
+                continue
+            seen.add(applied)
+            records = at({county: applied})
+            county_stats = county_move([records[i] for i in group_index], base_county)
+            play_stats = _record_stats(records)
+            if county_stats is None or play_stats is None or not _county_gate(play_stats, base_all):
+                continue
+            if not _long_gate(_record_stats(records, long_only=True), base_long):
+                continue
+            passed.append((
+                float(applied),
+                abs(county_stats["12m"]["bias"]),
+                abs(county_stats["eur"]["bias"]),
+                county_stats["12m"]["med"],
+            ))
+        if not passed:
+            continue
+        best_bias = min(item[1] for item in passed)
+        near = [item for item in passed if item[1] <= best_bias + COUNTY_BIAS_TIE + 1e-9]
+        applied, _bias, _eur, _med = min(near, key=lambda item: (abs(item[0] - 1.0), item[2], item[3], item[0]))
+        chosen[county] = float(applied)
+
+    def combined_ok(spec):
+        records = at(spec)
+        got = _record_stats(records)
+        if got is None or not _county_gate(got, base_all):
+            return False
+        if not _long_gate(_record_stats(records, long_only=True), base_long):
+            return False
+        for county in spec:
+            group = [row for row in records if row[0] == county]
+            base_county = _record_stats([row for row in base_records if row[0] == county])
+            county_stats = _record_stats(group)
+            if base_county is None or county_stats is None or not _county_gate(county_stats, base_county):
+                return False
+        return True
+
+    while chosen and not combined_ok(chosen):
+        drop = min(chosen, key=lambda name: (abs(chosen[name] - 1.0), name))
+        chosen.pop(drop)
+    if not chosen:
+        return None
+    return {COUNTY_WINDOW: chosen}
+
+
+def _with_county_scales(play, prior, cases):
+    if play not in COUNTY_PLAYS:
+        out = dict(prior)
+        out.pop("county_scales", None)
+        return out
+    spec = choose_county_scales(cases, prior)
+    out = dict(prior)
+    if not spec:
+        out.pop("county_scales", None)
+        return out
+    out["county_scales"] = spec
+    return out
+
+
 def _with_bone_spring_180(play, prior, cases):
     """Attach a 180-day Duong prior when that window's own search picks one."""
     if play != "bone_spring":
@@ -1935,7 +2356,7 @@ def _training_frozen_prior(
 
 def _training_searched_prior(
     play, train, grids, blend_objective, with_relevel=False, with_vintage=False,
-    tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
+    with_county=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
 ):
     """The full grid search on this fold's training wells."""
     prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
@@ -1952,13 +2373,15 @@ def _training_searched_prior(
         prior = _with_relevel(play, prior, train)
     if with_vintage:
         prior = _with_vintage_scales(play, prior, train)
+    if with_county:
+        prior = _with_county_scales(play, prior, train)
     return _with_peak_60(play, prior, train, stream=stream)
 
 
 def held_out_priors(
     cases, n_folds=N_FOLDS, seed=SEED, grids=None,
     frozen_plays=None, frozen_priors=None, blend_objective="equal", with_relevel=False,
-    with_vintage=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
+    with_vintage=False, with_county=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
 ):
     """Map well id to the prior fit without that well.
 
@@ -1995,6 +2418,7 @@ def held_out_priors(
                 prior = _training_searched_prior(
                     play, train, grids, blend_objective,
                     with_relevel=with_relevel, with_vintage=with_vintage,
+                    with_county=with_county,
                     tail_strength=tail_strength, keep_grid_cap=keep_grid_cap, stream=stream,
                 )
             for well_id in test_ids:
@@ -2009,7 +2433,7 @@ def held_out_priors(
                 if key not in (
                     "one_duong", "tail_scales", "one_anchor",
                     "blend_60", "blend_180", "hyperbolic_60",
-                    "vintage_scales", "peak_60",
+                    "vintage_scales", "peak_60", "county_scales",
                 )
             }
             blend_60 = prior.get("blend_60") if isinstance(prior.get("blend_60"), dict) else None
@@ -2017,6 +2441,11 @@ def held_out_priors(
             blend_180 = prior.get("blend_180") if isinstance(prior.get("blend_180"), dict) else None
             vintage = prior.get("vintage_scales") if isinstance(prior.get("vintage_scales"), dict) else {}
             peak = prior.get("peak_60") if isinstance(prior.get("peak_60"), dict) else {}
+            county = prior.get("county_scales") if isinstance(prior.get("county_scales"), dict) else {}
+            county_table = county.get("30d") if isinstance(county.get("30d"), dict) else {}
+            county_30 = ", ".join(
+                f"{name}={float(value):.3f}" for name, value in sorted(county_table.items())
+            )
             report.append({
                 "play": play,
                 "fold": fold,
@@ -2045,6 +2474,7 @@ def held_out_priors(
                 "v_180": vintage.get("180d"),
                 "peak_b": peak.get("b"),
                 "peak_de": peak.get("de"),
+                "county_30": county_30,
             })
     return chosen, report
 
