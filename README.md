@@ -22,22 +22,22 @@ Held-out median absolute percent error on 36-month cumulative oil is in [BACKTES
 
 At 180 days the app is ahead of Duong on Wolfcamp (15.8% vs 23.2%), Bone Spring (19.8% vs 23.7%), Eagle Ford (10.1% vs 17.2%), Middle Bakken (23.6% vs 32.6%), Three Forks (18.5% vs 30.9%), Midland (12.4% vs 15.8%), and DJ Basin (18.0% vs 31.8%). At 90 days the app is ahead of Duong on Wolfcamp (30.5% vs 46.2%), Bone Spring (28.1% vs 48.9%), Eagle Ford (17.5% vs 36.0%), Middle Bakken (25.5% vs 42.6%), Three Forks (24.6% vs 42.9%), Midland (18.1% vs 41.0%), and DJ Basin (18.4% vs 67.2%). Duong is not scored at 30 or 60 days. The app beats Duong in every scored cell, including Three Forks at 12 months on a 90-day fit: 19.8% against 25.2% for Duong. It does not beat modified Arps in every cell. Bone Spring at 12 months is 31.7% against Arps 29.9% on a 60-day fit and 24.5% against 24.0% on a 90-day fit. Wolfcamp at 12 months on a 60-day fit is 33.9% against Arps 32.5%. On 36-month oil and late-life EUR the app is ahead of modified Arps in every play and window.
 
-Gas uses that same model on the gas stream, with priors held out on gas. Water uses it where the public file reports water (Middle Bakken, Three Forks, and the DJ Basin). Texas RRC oil leases have casinghead gas and no water column. Two Wolfcamp leases and one Eagle Ford lease reported no casinghead gas and are not in the gas rows. Median absolute percent error on 36-month cumulative volume:
+Gas uses that same model on the gas stream, with priors held out on gas. Water uses it where the public file reports water (Middle Bakken, Three Forks, and the DJ Basin). Texas RRC oil leases have casinghead gas and no water column. Two Wolfcamp leases and one Eagle Ford lease reported no casinghead gas and are not in the gas rows. Median absolute percent error on 36-month cumulative volume, on the expanded well set:
 
 | Play | Stream | 30-day fit | 60-day fit | 90-day fit | 180-day fit |
 | --- | --- | --- | --- | --- | --- |
-| Wolfcamp | Gas | 48.3% | 46.7% | 37.3% | 26.3% |
-| Bone Spring | Gas | 57.5% | 43.8% | 39.3% | 26.4% |
-| Eagle Ford | Gas | 45.5% | 41.5% | 36.2% | 28.7% |
-| Middle Bakken | Gas | 47.5% | 44.3% | 43.7% | 35.8% |
-| Three Forks | Gas | 41.5% | 63.9% | 46.9% | 39.6% |
-| Midland | Gas | 54.5% | 45.8% | 42.0% | 37.3% |
+| Wolfcamp | Gas | 45.8% | 53.6% | 40.3% | 34.2% |
+| Bone Spring | Gas | 56.8% | 43.8% | 39.8% | 28.4% |
+| Eagle Ford | Gas | 44.0% | 33.9% | 26.9% | 24.1% |
+| Middle Bakken | Gas | 45.3% | 44.2% | 40.2% | 31.4% |
+| Three Forks | Gas | 43.1% | 43.4% | 37.8% | 26.0% |
+| Midland | Gas | 44.0% | 46.9% | 43.1% | 35.5% |
 | DJ Basin | Gas | 41.8% | 47.5% | 38.5% | 40.0% |
-| Middle Bakken | Water | 37.7% | 29.1% | 24.8% | 15.0% |
-| Three Forks | Water | 20.6% | 29.8% | 26.8% | 21.1% |
+| Middle Bakken | Water | 34.0% | 32.4% | 26.5% | 20.3% |
+| Three Forks | Water | 31.6% | 27.1% | 25.8% | 19.6% |
 | DJ Basin | Water | 98.9% | 75.3% | 38.1% | 28.1% |
 
-Bias, late-life EUR, and the Arps, Duong, and SEPD columns are in [BACKTEST.md](BACKTEST.md). On late-life gas EUR the app is ahead of modified Arps and Duong in every scored cell. A few 36-month gas cells miss a baseline by a small margin, including Middle Bakken at 60 days (44.3% vs 42.1% for modified Arps) and Midland at 180 days (37.3% vs 34.8% for Duong). A forecast that multiplies the oil curve by early-life gas/oil beat the direct gas fit on 11 of 56 cells, so the app does not use it. DJ Basin water at 30 and 60 days is the weak spot: the 60-day fit is 75.3% against 63.5% for modified Arps.
+Bias, late-life EUR, and the Arps, Duong, and SEPD columns are in [BACKTEST.md](BACKTEST.md). On late-life gas EUR the app is ahead of modified Arps and Duong in every scored cell. On 36-month gas it misses modified Arps in several cells, including Bone Spring at 60 days (43.8% vs 42.8%) and Wolfcamp at 180 days against Duong (34.2% vs 32.9%). Midland gas at 180 days is 35.5% against 32.1% for Duong. A forecast that multiplies the oil curve by early-life gas/oil beat the direct gas fit on 7 of 56 cells, so the app does not use it. DJ Basin water is unchanged, because those wells were not added to: the 60-day fit is still 75.3% against 63.5% for modified Arps.
 
 ## Error band
 

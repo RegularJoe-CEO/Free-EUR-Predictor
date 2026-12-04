@@ -136,7 +136,7 @@ def test_gas_band_comes_from_the_gas_scoreboard():
     assert case.is_oil is False
     assert case.unit == "MMscf"
     assert case.band is not None
-    assert case.band.row.n_wells == gas.n_wells == 118
+    assert case.band.row.n_wells == gas.n_wells == 238
     assert gas.median_abs_pct != oil.median_abs_pct
     assert "rate_p10" in case.export_csv
     assert "eur_p50_mmscf" in case.export_csv
@@ -145,7 +145,7 @@ def test_gas_band_comes_from_the_gas_scoreboard():
     assert water.unit == "Mbbl"
     bakken = compute_case(parsed, fit_window=90, play="middle_bakken", rate_col="rate_bwpd", economic_limit=50)
     assert bakken.band is not None
-    assert bakken.band.row.n_wells == 68
+    assert bakken.band.row.n_wells == 120
 
 
 def test_ui_copy_has_no_em_dash():
@@ -359,8 +359,8 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     assert "MMscf" in shown
     assert "P90" in shown and "P50" in shown and "P10" in shown
     text = _app_text(app)
-    assert "118 wells" in text
-    assert "3,966 Mscf/d" in text
+    assert "238 wells" in text
+    assert "4,471 Mscf/d" in text
     assert "5,613 Mscf/d" in text
     assert "cumulative gas (MMscf)" in text
     assert "949 BOPD" not in text
@@ -373,7 +373,7 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
     assert "Mbbl" in shown
     water_text = _app_text(app)
-    assert "68 wells" in text or "68 wells" in water_text
+    assert "120 wells" in water_text
     assert "bbl/d" in water_text
     assert "cumulative water (Mbbl)" in water_text
     assert "949 BOPD" not in water_text

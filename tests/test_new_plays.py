@@ -21,6 +21,20 @@ EXPECTED_WELLS = {
 MAIN_WELL_IDS = Path(__file__).parent / "fixtures" / "main_well_ids.json"
 
 
+def test_stream_cache_covers_the_oil_wells_without_a_network_call():
+    """Gas and water volumes are cached next to the oil rows. Texas has no water column."""
+    streams = pd.read_csv(DATA / "streams.csv", dtype={"well_id": str})
+    oil_ids = set()
+    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv"):
+        oil_ids.update(pd.read_csv(DATA / name, dtype=str)["well_id"].astype(str))
+    assert oil_ids <= set(streams["well_id"].astype(str))
+    texas = set(pd.read_csv(DATA / "wells.csv", dtype=str)["well_id"].astype(str))
+    texas.update(pd.read_csv(DATA / "midland_wells.csv", dtype=str)["well_id"].astype(str))
+    texas_rows = streams[streams["well_id"].isin(texas)]
+    assert texas_rows["gas_mcf"].notna().any()
+    assert texas_rows["water_bbl"].isna().all()
+
+
 def test_existing_well_ids_from_main_are_kept():
     """Growing the public sample only adds. Every well id on main stays."""
     import json
