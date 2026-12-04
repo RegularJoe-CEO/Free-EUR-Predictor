@@ -1085,6 +1085,26 @@ def _sum_horizons(scored, base):
     return names
 
 
+def _rounded_med(stats):
+    """Six decimals. Dust below that cannot change which grid share wins."""
+    return round(float(stats["med"]), 6)
+
+
+def _rounded_bias(stats):
+    return round(abs(float(stats["bias"])), 6)
+
+
+def _inside_slack(scored, base, names, slack):
+    for name in names:
+        got = scored.get(name)
+        ref = base.get(name)
+        if got is None or ref is None:
+            continue
+        if _rounded_med(got) > _rounded_med(ref) + slack:
+            return False
+    return True
+
+
 def _best_blend_weight(prepared, ratio, objective):
     """Training weight.
 
@@ -1095,6 +1115,10 @@ def _best_blend_weight(prepared, ratio, objective):
     gate was held out and missed the 2-point bar, so it is not the published
     rule. ``legacy`` sums only 12-, 24-, and 36-month error. ``twelve`` is
     the 180-day rule.
+
+    Medians are rounded to six decimals before the comparison, and the grid
+    weight is the last sort key, so an exact tie keeps the smaller share.
+    The grid itself runs from 0 upward.
     """
     base = _blend_stats(prepared, ratio, 0.0)
     if base is None:
@@ -1107,57 +1131,40 @@ def _best_blend_weight(prepared, ratio, objective):
             continue
         if objective == "sum":
             names = _sum_horizons(scored, base)
-            if any(
-                scored[name] is not None
-                and base[name] is not None
-                and scored[name]["med"] > base[name]["med"] + 1e-9
-                for name in names
-            ):
+            if not _inside_slack(scored, base, names, 0.0):
                 continue
             rank = (
-                sum(scored[name]["med"] for name in names),
-                scored["36m"]["med"],
-                abs(scored["36m"]["bias"]),
+                round(sum(_rounded_med(scored[name]) for name in names), 6),
+                _rounded_med(scored["36m"]),
+                _rounded_bias(scored["36m"]),
                 float(weight),
             )
         elif objective == "equal":
-            if any(
-                scored[name] is not None
-                and base[name] is not None
-                and scored[name]["med"] > base[name]["med"] + BLEND_SLACK + 1e-9
-                for name in TARGETS
-            ):
+            if not _inside_slack(scored, base, TARGETS, BLEND_SLACK):
                 continue
             names = _sum_horizons(scored, base)
             rank = (
-                sum(scored[name]["med"] for name in names),
-                scored["36m"]["med"],
-                abs(scored["36m"]["bias"]),
+                round(sum(_rounded_med(scored[name]) for name in names), 6),
+                _rounded_med(scored["36m"]),
+                _rounded_bias(scored["36m"]),
                 float(weight),
             )
         elif objective == "legacy":
-            if any(
-                scored[name] is not None
-                and base[name] is not None
-                and scored[name]["med"] > base[name]["med"] + BLEND_SLACK + 1e-9
-                for name in TARGETS
-            ):
+            if not _inside_slack(scored, base, TARGETS, BLEND_SLACK):
                 continue
             rank = (
-                scored["12m"]["med"] + scored["24m"]["med"] + scored["36m"]["med"],
-                scored["36m"]["med"],
-                abs(scored["36m"]["bias"]),
+                round(
+                    _rounded_med(scored["12m"]) + _rounded_med(scored["24m"]) + _rounded_med(scored["36m"]),
+                    6,
+                ),
+                _rounded_med(scored["36m"]),
+                _rounded_bias(scored["36m"]),
                 float(weight),
             )
         else:
-            if any(
-                scored[name] is not None
-                and base[name] is not None
-                and scored[name]["med"] > base[name]["med"] + BLEND_SLACK + 1e-9
-                for name in TARGETS
-            ):
+            if not _inside_slack(scored, base, TARGETS, BLEND_SLACK):
                 continue
-            rank = (scored["12m"]["med"], scored["36m"]["med"], float(weight))
+            rank = (_rounded_med(scored["12m"]), _rounded_med(scored["36m"]), float(weight))
         if best_rank is None or rank < best_rank:
             best_rank = rank
             best_weight = float(weight)

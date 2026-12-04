@@ -5,6 +5,14 @@
 This does not download anything and does not change the forecast model.
 """
 
+import os
+
+# Set before NumPy loads its BLAS. One thread keeps curve fits repeatable.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+
 import json
 from pathlib import Path
 

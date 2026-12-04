@@ -7,12 +7,19 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # One BLAS thread. A multi-threaded OpenBLAS reduction can change the
+      # last bits of a curve fit and flip a blend share that sits on the slack.
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install dependencies
-        run: python -m pip install pandas numpy scipy matplotlib pytest streamlit python-calamine pyshp
+        run: python -m pip install -r requirements.txt
       - name: Run tests
         run: python -m pytest
