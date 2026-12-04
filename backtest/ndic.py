@@ -69,6 +69,10 @@ SAMPLE_LADDER = (
     {"n_operators": 12, "counties": CORE_COUNTY_CODES + EXTRA_COUNTY_CODES, "per_year": 1},
 )
 MIN_SAMPLE_WELLS = 100
+# Each bench grows toward this count. The published stratum (8 operators,
+# four core counties, one well per cell) is kept, then the same cell rule
+# is widened until the bench reaches the target or the qualified pool ends.
+TARGET_PER_BENCH = 120
 MIN_MONTHS = 108
 MIN_FIRST6_OIL_BBL = 8000.0
 MAX_MONTH_OIL_BBL = 450_000.0
@@ -491,31 +495,136 @@ def choose_bakken_sample(wells, n_operators, counties, per_year):
     return picked, detail
 
 
-def select_sample(wells):
-    """First ladder step that reaches ``MIN_SAMPLE_WELLS``, else the widest step."""
-    chosen = []
-    detail = {}
-    step = None
-    for candidate in SAMPLE_LADDER:
+def _well_key(well):
+    return (well["play"], str(well["api10"]), str(well.get("file_no", "")))
+
+
+def _kept(well, keep_ids):
+    if not keep_ids:
+        return False
+    api = str(well["api10"])
+    file_no = str(well.get("file_no", ""))
+    return api in keep_ids or f"{api}-{file_no}" in keep_ids or file_no in keep_ids
+
+
+def select_sample(wells, keep_ids=None, target=TARGET_PER_BENCH):
+    """Grow each bench toward ``target`` without dropping the published stratum.
+
+    The stratum on main is 8 operators, the four core counties, and one well
+    per operator per county per first-production year (the lowest API10).
+    Later steps add operators, then more wells in a cell, then Burke and
+    Divide. ``keep_ids`` are API10s or cache well ids that must stay even
+    when a newer workbook would have ordered the stratum differently.
+    """
+    keep_ids = {str(item) for item in (keep_ids or set())}
+    core = CORE_COUNTY_CODES
+    wide = CORE_COUNTY_CODES + EXTRA_COUNTY_CODES
+    steps = []
+    for n_operators in (8, 10, 12, 16, 24, 36, 48, 64, 96, 128, 256, 100000):
+        steps.append((n_operators, core, 1))
+    for per_year in (2, 3, 4, 6, 8, 12, 16, 24, 100000):
+        steps.append((100000, core, per_year))
+    for per_year in (1, 2, 3, 4, 6, 8, 12, 16, 24, 100000):
+        steps.append((100000, wide, per_year))
+
+    picked = []
+    seen = set()
+    counts = Counter()
+    missing = []
+    published_counts = None
+    last_detail = {}
+    last_step = (8, core, 1)
+
+    def _add(well, force=False):
+        key = _well_key(well)
+        if key in seen:
+            return
+        if not force and counts[well["play"]] >= target:
+            return
+        picked.append(well)
+        seen.add(key)
+        counts[well["play"]] += 1
+
+    for well in wells:
+        if _kept(well, keep_ids):
+            _add(well, force=True)
+    present = set()
+    for well in picked:
+        present.add(str(well["api10"]))
+        present.add(f"{well['api10']}-{well.get('file_no', '')}")
+    missing = sorted(api for api in keep_ids if api not in present)
+
+    for n_operators, counties, per_year in steps:
         chosen, detail = choose_bakken_sample(
             wells,
-            n_operators=candidate["n_operators"],
-            counties=candidate["counties"],
-            per_year=candidate["per_year"],
+            n_operators=n_operators,
+            counties=counties,
+            per_year=per_year,
         )
-        step = {
-            "n_operators": candidate["n_operators"],
-            "per_year": candidate["per_year"],
-            "counties": [county_name(code) for code in candidate["counties"]],
-            "county_codes": list(candidate["counties"]),
-            "min_months": MIN_MONTHS,
-            "min_wells": MIN_SAMPLE_WELLS,
-            "benches": detail,
-            "n_sampled": len(chosen),
-        }
-        if len(chosen) >= MIN_SAMPLE_WELLS:
+        fresh = [well for well in chosen if _well_key(well) not in seen]
+        fresh.sort(key=lambda well: (str(well["api10"]), str(well.get("file_no", ""))))
+        for well in fresh:
+            _add(well)
+        last_detail = detail
+        last_step = (n_operators, counties, per_year)
+        if published_counts is None:
+            published_counts = {
+                play: sum(1 for well in chosen if well["play"] == play)
+                for play in ("middle_bakken", "three_forks")
+            }
+        if all(counts[play] >= target for play in ("middle_bakken", "three_forks")):
             break
-    return chosen, step
+
+    n_operators, counties, per_year = last_step
+    cell_counts = Counter(
+        (well["operator_key"], well["county_code"], well["first_year"])
+        for well in picked
+    )
+    max_cell = max(cell_counts.values()) if cell_counts else 1
+    benches = {}
+    for play in ("middle_bakken", "three_forks"):
+        info = dict((last_detail.get(play) or {}))
+        used = []
+        seen_ops = set()
+        for well in picked:
+            if well["play"] != play or well["operator_key"] in seen_ops:
+                continue
+            seen_ops.add(well["operator_key"])
+        catalog = {item["key"]: item for item in info.get("operators") or []}
+        for key in sorted(seen_ops, key=lambda item: (-catalog.get(item, {}).get("eligible", 0), item)):
+            if key in catalog:
+                used.append(catalog[key])
+            else:
+                names = [well["operator_name"] for well in picked if well["operator_key"] == key]
+                used.append({"key": key, "name": Counter(names).most_common(1)[0][0], "eligible": 0})
+        info["sampled"] = counts[play]
+        info["operators"] = used
+        benches[play] = info
+    step = {
+        "n_operators": len({well["operator_key"] for well in picked}) or n_operators,
+        "per_year": max_cell,
+        "counties": [county_name(code) for code in counties],
+        "county_codes": list(counties),
+        "min_months": MIN_MONTHS,
+        "min_wells": target,
+        "target_per_bench": target,
+        "published_n_operators": 8,
+        "published_per_year": 1,
+        "published_counts": published_counts or {},
+        "benches": benches,
+        "n_sampled": len(picked),
+        "short_of_target": {
+            play: max(0, target - counts[play]) for play in ("middle_bakken", "three_forks")
+        },
+        "missing_previous_ids": missing,
+        "growth": (
+            "Published stratum kept (8 operators, four core counties, one lowest API10 "
+            "per operator per county per first-production year). Then more operators, "
+            "then more wells per cell, then Burke and Divide, until each bench has "
+            f"{target} wells or the qualified pool ends."
+        ),
+    }
+    return picked, step
 
 
 def days_on_stats(wells):
@@ -723,7 +832,14 @@ def rebuild_ndic_cache(raw_dir: Path, data_dir: Path):
     print(f"  file numbers with a Bakken horizontal month: {len(index)}", flush=True)
     wells, drops = qualify_index(index, catalog_first)
     print(f"  qualified {len(wells)}; drops {dict(drops)}", flush=True)
-    sample, rule = select_sample(wells)
+    keep_ids = set()
+    previous_path = data_dir / "ndic_wells.csv"
+    if previous_path.exists():
+        previous = pd.read_csv(previous_path, dtype=str)
+        keep_ids.update(previous["well_id"].astype(str))
+        if "api10" in previous.columns:
+            keep_ids.update(previous["api10"].astype(str))
+    sample, rule = select_sample(wells, keep_ids=keep_ids)
     for play in ("middle_bakken", "three_forks"):
         subset = [well for well in sample if well["play"] == play]
         rule["by_play_year"] = rule.get("by_play_year", {})

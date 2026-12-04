@@ -627,7 +627,7 @@ def stream_markdown():
     lines = [
         "## Gas and water",
         "",
-        "The oil rows above are unchanged. Gas and water use the same model on the stream: modified Duong with a prior held out by well (5 folds, seed 4860), the same Bone Spring window rules, and a late-life EUR equal to the 36-month forecast times a held-out ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.",
+        "Gas and water use the same model on the stream: modified Duong with a prior held out by well (5 folds, seed 4860), the same Bone Spring window rules, and a late-life EUR equal to the 36-month forecast times a held-out ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.",
         "",
         "Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.",
         "",

@@ -85,7 +85,9 @@ DISTRICT_NAME = {
 # from the same quality gates until each play reaches the target or the
 # pool runs out. Eagle Ford uses that same core step, then the same expansion.
 MIN_WELLS_PER_PLAY = 40
-TARGET_WELLS_PER_PLAY = 120
+# 30-day fits were estimated on 120 wells per play. The same gates fill
+# toward 240. A play whose 36-month pool is smaller stops at that pool.
+TARGET_WELLS_PER_PLAY = 240
 SAMPLE_LADDER = (
     # min history months, max wells per first-production year, first year, last year
     (120, 12, 2012, 2016),
@@ -574,6 +576,42 @@ def _fill_to_target(pool, already, target, per_year, year_min, year_max):
     return picked
 
 
+def _cached_well_ids(path: Path):
+    """Well ids already written to a cache CSV. Missing file means an empty set."""
+    if not path.exists():
+        return set()
+    frame = pd.read_csv(path, dtype={"well_id": str})
+    if "well_id" not in frame.columns:
+        return set()
+    return set(frame["well_id"].astype(str))
+
+
+def _retain_cached_wells(sample, qualified, previous_ids, id_key):
+    """Append previously cached wells that still pass the gates.
+
+    The fill is deterministic, so a higher target already keeps the old
+    prefix when the public files have not changed. This is the backstop
+    when a newer dump reorders the longest histories. Wells that no longer
+    qualify are listed and not invented.
+    """
+    kept = list(sample)
+    have = {str(well[id_key]) for well in kept}
+    by_id = {str(well[id_key]): well for well in qualified}
+    forced = []
+    missing = []
+    for well_id in sorted(previous_ids):
+        if well_id in have:
+            continue
+        well = by_id.get(str(well_id))
+        if well is None:
+            missing.append(str(well_id))
+            continue
+        kept.append(well)
+        have.add(str(well_id))
+        forced.append(str(well_id))
+    return kept, forced, missing
+
+
 def choose_sample(wells):
     """Core Permian ladder, kept, then a 36-month expansion on the same gates.
 
@@ -691,8 +729,9 @@ def write_cache(wells, source):
     source_path = DATA_DIR / "source.json"
     if source_path.exists():
         existing = json.loads(source_path.read_text())
-        if "ndic" in existing and "ndic" not in source:
-            source["ndic"] = existing["ndic"]
+        for key in ("ndic", "midland", "dj"):
+            if key in existing and key not in source:
+                source[key] = existing[key]
     source_path.write_text(json.dumps(source, indent=2) + "\n")
     print(f"wrote {wells_path} ({len(well_rows)} wells) and {prod_path} ({len(prod_rows)} rows)", flush=True)
 
@@ -725,7 +764,16 @@ def rebuild_rrc():
     print("building monthly series", flush=True)
     wells = build_well_frames(selected, series)
     print(f"  wells passing continuity and volume gates: {len(wells)}", flush=True)
+    previous_ids = _cached_well_ids(DATA_DIR / "wells.csv")
     sample, rule = choose_sample(wells)
+    sample, forced, missing = _retain_cached_wells(sample, wells, previous_ids, "api8")
+    rule["retained_previous_ids"] = len(previous_ids)
+    rule["forced_back"] = forced
+    rule["missing_from_qualified_pool"] = missing
+    if forced:
+        print(f"  kept {len(forced)} previous wells the fill would have dropped", flush=True)
+    if missing:
+        print(f"  previous wells no longer in the qualified pool: {missing}", flush=True)
     counts = {}
     for well in sample:
         counts[well["play"]] = counts.get(well["play"], 0) + 1

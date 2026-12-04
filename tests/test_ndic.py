@@ -17,6 +17,7 @@ from backtest.ndic import (
     operator_key,
     parse_oil_table,
     read_oil_rows,
+    select_sample,
     workbook_names_from_index,
 )
 
@@ -231,6 +232,37 @@ def test_days_on_sets_the_rate_and_leaves_the_calendar_midpoint():
     }))
     assert blank["rate_bblpd"].tolist() == pytest.approx(bare["rate_bblpd"].tolist())
     assert blank["days_midpoint"].tolist() == pytest.approx(bare["days_midpoint"].tolist())
+
+
+def test_growth_keeps_the_strict_stratum_and_stops_at_the_bench_target():
+    wells = []
+    for play in ("middle_bakken", "three_forks"):
+        for county in ("MCK", "WIL"):
+            for year in (2016, 2017):
+                for index in range(3):
+                    wells.append({
+                        "play": play,
+                        "county_code": county,
+                        "operator_key": "HESS",
+                        "operator_name": "HESS CORPORATION",
+                        "first_year": year,
+                        "api10": f"33{1 if county == 'MCK' else 2}0530{year}{index}{1 if play == 'middle_bakken' else 2}",
+                        "file_no": f"{play[:1]}{county}{year}{index}",
+                    })
+    strict, _ = choose_bakken_sample(wells, n_operators=8, counties=("DUN", "MCK", "MTL", "WIL"), per_year=1)
+    strict_ids = {(well["play"], well["api10"]) for well in strict}
+    assert len(strict_ids) == 8
+    sample, rule = select_sample(wells, keep_ids={well["api10"] for well in strict}, target=6)
+    kept = {(well["play"], well["api10"]) for well in sample}
+    assert strict_ids <= kept
+    assert sum(well["play"] == "middle_bakken" for well in sample) == 6
+    assert sum(well["play"] == "three_forks" for well in sample) == 6
+    assert rule["target_per_bench"] == 6
+    assert rule["short_of_target"] == {"middle_bakken": 0, "three_forks": 0}
+    # A previously cached API that the stratum would not have picked still stays.
+    extra = wells[-1]
+    again, _ = select_sample(wells, keep_ids={extra["api10"]}, target=1)
+    assert any(well["api10"] == extra["api10"] for well in again)
 
 
 def test_index_page_lists_xlsx_names_once():

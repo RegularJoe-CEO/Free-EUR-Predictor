@@ -318,8 +318,8 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "Source code and full backtest on GitHub" in text
     assert 'target="_blank"' in text
     assert "Three Forks" in text
-    assert "25.3%" in text
-    assert "21.0%" in text
+    assert "31.7%" in text
+    assert "29.9%" in text
 
     app.button(key="try_sample").click().run()
     assert not app.exception
@@ -334,7 +334,7 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "sample_well.csv" in text
     assert "P50 is the model EUR bias-corrected from the held-out scoreboard." in text
     assert "ramps in over 12 months" in text
-    assert "949" in text
+    assert "870" in text
     assert "1,172" in text
     assert "not pinned to the last day" in text
     assert "fix is in progress" not in text.lower()
@@ -401,13 +401,13 @@ def test_csv_and_pdf_use_the_eur_shown_on_the_page():
 
     case = _sample_case()
     eur = displayed_eur(case)
-    assert format_number(eur["model"]) == "658.8"
-    assert format_number(eur["p90"]) == "499.5"
-    assert format_number(eur["p50"]) == "861.2"
-    assert format_number(eur["p10"]) == "2,495.6"
+    assert format_number(eur["model"]) == "508.9"
+    assert format_number(eur["p90"]) == "313.4"
+    assert format_number(eur["p50"]) == "619.3"
+    assert format_number(eur["p10"]) == "1,510.4"
     assert format_number(eur["arps"]) == "1,307.8"
-    assert format_pct(case.band.row.median_abs_pct) == "31.3%"
-    assert "31.3%" in scoreboard_line(case)
+    assert format_pct(case.band.row.median_abs_pct) == "36.7%"
+    assert "36.7%" in scoreboard_line(case)
     text = forecast_csv(case, "sample_well.csv")
     header = {}
     for line in text.splitlines():
@@ -531,11 +531,11 @@ def test_chart_note_states_the_sample_well_gap():
 
     case = _sample_case()
     model, actual = endpoint_rates(case)
-    assert model == pytest.approx(949, abs=1)
+    assert model == pytest.approx(870, abs=1)
     assert actual == pytest.approx(1172, abs=1)
     assert model < actual
     note = chart_note(case, "36 months", True)
-    assert "949" in note
+    assert "870" in note
     assert "1,172" in note
     assert "not pinned to the last day" in note
     assert "ramps in over 12 months" in note

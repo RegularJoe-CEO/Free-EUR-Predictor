@@ -43,6 +43,7 @@ from src.eur_predictor import (
     K_GRID,
     M_GRID,
     EURPredictor,
+    _fit_a,
     _fit_free_duong,
     _scale_q1,
     anchor_scale,
@@ -445,12 +446,176 @@ def _pick(candidates, is_anchor=None):
     return prior
 
 
-def _with_bone_spring_blend(play, prior):
+def _trap(rate, day):
+    """Integral of a daily rate through ``day``, matching ``numpy.trapezoid``."""
+    if day is None or not np.isfinite(day):
+        return None
+    last = int(np.floor(day))
+    if last < 2 or last > len(rate):
+        return None
+    grid = np.arange(1, last + 1, dtype=float)
+    return float(np.trapezoid(rate[:last], grid))
+
+
+def choose_blend_90(cases, prior=None):
+    """Duong share and prior for Bone Spring at 90 days.
+
+    The hyperbolic piece is the modified hyperbolic fit. m, a, and k are the
+    same grids as the play prior. A candidate has to keep every training
+    horizon within ``BLEND_SLACK`` of the unblended hyperbolic and cut the
+    36-month median absolute error by more than ``MIN_GAIN``. The lowest
+    36-month error wins. Ties keep the published cell (weight 0.75, m 1.45,
+    a 8, k 8). A weight of 0 means the fold stays on the hyperbolic.
+    """
+    group = [case for case in cases if case.get("window") == "90d"]
+    if not group:
+        return dict(BONE_SPRING_90_BLEND)
+    ratio = _eur_ratio(group)
+    predictor = EURPredictor()
+    bare = dict(prior or {})
+    bare.pop("blend_90", None)
+    specs = [
+        (float(m), float(a_prior), float(k))
+        for m in M_GRID
+        for a_prior in A_GRID
+        for k in K_GRID
+    ]
+    records = []
+    horizon_names = ("12m", "24m", "36m")
+    for case in group:
+        t = np.asarray(case["t"], dtype=float)
+        q = np.asarray(case["q"], dtype=float)
+        hdays = {name: case["hday"].get(name) for name in horizon_names}
+        actual = case.get("actual") or {}
+        if len(t) < EURPredictor.min_fit_points or np.any(q <= 0):
+            try:
+                packed, _method = predictor.forecast_parameters(
+                    t, q, bare,
+                    early_uptime=case.get("early_uptime", 1.0),
+                    early_until=case.get("early_until", 0.0),
+                    early_days=90.0,
+                )
+                grid = np.arange(1, predictor.forecast_days + 1, dtype=float)
+                rate = np.asarray(predictor.curve(grid, *packed), dtype=float)
+                fixed = {name: _trap(rate, hdays[name]) for name in horizon_names}
+            except (ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+                continue
+            records.append({"fixed": fixed, "actual": actual})
+            continue
+        try:
+            qi, di, b = (float(x) for x in predictor.fit_modified_hyperbolic(t, q))
+        except (ValueError, RuntimeError, FloatingPointError):
+            continue
+        grid = np.arange(1, predictor.forecast_days + 1, dtype=float)
+        hyperbolic = np.asarray(predictor.rate(grid, qi, di, b), dtype=float)
+        hyp_cum = {name: _trap(hyperbolic, hdays[name]) for name in horizon_names}
+        duong_cum = {}
+        for m, a_prior, k in specs:
+            try:
+                q1, a = _fit_a(t, q, m, a_prior, k)
+                duong = np.asarray(predictor.forecast_rate(grid, q1, a, m), dtype=float)
+            except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError):
+                continue
+            duong_cum[(m, a_prior, k)] = {name: _trap(duong, hdays[name]) for name in horizon_names}
+        records.append({"hyp": hyp_cum, "duong": duong_cum, "actual": actual})
+    if not records:
+        return dict(BONE_SPRING_90_BLEND)
+
+    def _errors(weight, spec):
+        buckets = {name: [] for name in TARGETS}
+        for record in records:
+            actual = record["actual"]
+            if "fixed" in record:
+                forecast = record["fixed"]
+            else:
+                duong = record["duong"].get(spec)
+                if duong is None:
+                    continue
+                forecast = {
+                    name: None
+                    if record["hyp"][name] is None or duong[name] is None
+                    else (1.0 - weight) * record["hyp"][name] + weight * duong[name]
+                    for name in horizon_names
+                }
+            forecast_36 = forecast.get("36m")
+            for name in horizon_names:
+                value = forecast.get(name)
+                truth = actual.get(name)
+                if value is None or truth is None or truth <= 0 or not np.isfinite(value):
+                    buckets[name].append(np.nan)
+                else:
+                    buckets[name].append((value - truth) / truth * 100.0)
+            truth_eur = actual.get("eur")
+            if (
+                ratio is None
+                or forecast_36 is None
+                or truth_eur is None
+                or truth_eur <= 0
+                or not np.isfinite(forecast_36)
+            ):
+                buckets["eur"].append(np.nan)
+            else:
+                buckets["eur"].append((forecast_36 * float(ratio) - truth_eur) / truth_eur * 100.0)
+        scored = {}
+        for name, values in buckets.items():
+            stats = _cell_stats(values)
+            if stats is None and name != "eur":
+                return None
+            scored[name] = stats
+        return scored
+
+    published = (
+        float(BONE_SPRING_90_BLEND["weight"]),
+        float(BONE_SPRING_90_BLEND["m"]),
+        float(BONE_SPRING_90_BLEND["a_prior"]),
+        float(BONE_SPRING_90_BLEND["k"]),
+    )
+    base = _errors(0.0, published[1:])
+    if base is None:
+        return dict(BONE_SPRING_90_BLEND)
+    best = None
+    best_rank = None
+    for spec in specs:
+        for weight in BLEND_W_GRID:
+            if weight <= 0.0:
+                continue
+            scored = _errors(weight, spec)
+            if scored is None:
+                continue
+            if any(
+                scored[name] is not None
+                and base[name] is not None
+                and scored[name]["med"] > base[name]["med"] + BLEND_SLACK + 1e-9
+                for name in TARGETS
+            ):
+                continue
+            if scored["36m"]["med"] > base["36m"]["med"] - MIN_GAIN:
+                continue
+            cell = (float(weight), spec[0], spec[1], spec[2])
+            rank = (
+                scored["36m"]["med"],
+                abs(scored["36m"]["bias"]),
+                0 if cell == published else 1,
+                float(weight),
+            )
+            if best_rank is None or rank < best_rank:
+                best_rank = rank
+                best = cell
+    if best is None:
+        return {"weight": 0.0, "m": published[1], "a_prior": published[2], "k": published[3]}
+    weight, m, a_prior, k = best
+    return {"weight": weight, "m": m, "a_prior": a_prior, "k": k}
+
+
+def _with_bone_spring_blend(play, prior, cases=None):
     """Attach the 90-day blend. Other plays and other windows ignore it."""
     if play != "bone_spring":
         return prior
     out = dict(prior)
-    out["blend_90"] = dict(BONE_SPRING_90_BLEND)
+    if cases:
+        out["blend_90"] = choose_blend_90(cases, prior)
+    else:
+        out["blend_90"] = dict(BONE_SPRING_90_BLEND)
     return out
 
 
@@ -1042,6 +1207,7 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
     chosen = {}
     report = []
     for play, play_cases in by_play.items():
+        print(f"held-out priors {play} ({len({case['well_id'] for case in play_cases})} wells)", flush=True)
         # One row per well, so folds split wells rather than well-windows.
         well_ids = [case["well_id"] for case in play_cases]
         folds = assign_folds(well_ids, n_folds=n_folds, seed=seed)
@@ -1051,7 +1217,7 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
             if not test_ids:
                 continue
             prior = choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR)
-            prior = _with_bone_spring_blend(play, prior)
+            prior = _with_bone_spring_blend(play, prior, train)
             prior = _with_bone_spring_180(play, prior, train)
             prior = _with_one_rate_profile(prior, train)
             prior = _with_hyperbolic_60(play, prior)
@@ -1074,6 +1240,7 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
                 )
             }
             blend_60 = prior.get("blend_60") if isinstance(prior.get("blend_60"), dict) else None
+            blend_90 = prior.get("blend_90") if isinstance(prior.get("blend_90"), dict) else None
             blend_180 = prior.get("blend_180") if isinstance(prior.get("blend_180"), dict) else None
             report.append({
                 "play": play,
@@ -1092,6 +1259,10 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
                 "anchor_w": None if anchor is None else anchor["w"],
                 "anchor_q": None if anchor is None else anchor["q_med"],
                 "w_60": None if blend_60 is None else blend_60.get("weight"),
+                "w_90": None if blend_90 is None else blend_90.get("weight"),
+                "m_90": None if blend_90 is None else blend_90.get("m"),
+                "a_90": None if blend_90 is None else blend_90.get("a_prior"),
+                "k_90": None if blend_90 is None else blend_90.get("k"),
                 "w_180": None if blend_180 is None else blend_180.get("weight"),
             })
     return chosen, report
@@ -1104,7 +1275,7 @@ def full_sample_priors(cases, grids=None):
         by_play.setdefault(case["play"], []).append(case)
     table = {}
     for play, play_cases in by_play.items():
-        prior = _with_bone_spring_blend(play, choose_prior(play_cases, grids=grids))
+        prior = _with_bone_spring_blend(play, choose_prior(play_cases, grids=grids), play_cases)
         prior = _with_bone_spring_180(play, prior, play_cases)
         prior = _with_one_rate_profile(prior, play_cases)
         prior = _with_hyperbolic_60(play, prior)
