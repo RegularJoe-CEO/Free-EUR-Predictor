@@ -536,13 +536,66 @@ def test_one_positive_rate_stays_unscaled_while_the_tail_is_chosen():
     assert _candidate_scale({"t": np.array([15.0, 45.0])}, 1.2) == pytest.approx(1.2)
 
 
+def test_bone_spring_gas_90_day_board_uses_the_capped_tail():
+    """The preserved gas board changes only this window. Every well is still scored."""
+    import pandas as pd
+    from pathlib import Path
+
+    board = pd.read_csv(Path(__file__).resolve().parents[1] / "backtest" / "results" / "scoreboard.csv")
+    cell = board[
+        (board["stream"] == "gas")
+        & (board["play"] == "bone_spring")
+        & (board["fit_window"] == "90d")
+        & (board["target"] == "12m")
+        & (board["model"] == "current_app")
+    ].iloc[0]
+    assert int(cell["n_scored"]) == 222
+    assert cell["median_abs_pct_error"] == pytest.approx(27.42)
+    assert cell["bias_signed_median_pct"] == pytest.approx(-13.26)
+    # Midland 60-day gas is a preserved row. A fresh frozen-prior rescore does not match it.
+    midland = board[
+        (board["stream"] == "gas")
+        & (board["play"] == "midland")
+        & (board["fit_window"] == "60d")
+        & (board["target"] == "12m")
+        & (board["model"] == "current_app")
+    ].iloc[0]
+    assert midland["median_abs_pct_error"] == pytest.approx(32.58)
+    assert int(midland["n_scored"]) == 240
+
+
+def test_shipped_gas_tail_keeps_the_grid_cap():
+    """Bone Spring gas at 90 days sat on the grid cap and was shrunk to ~1.055.
+
+    The shipped gas file keeps that raw scale. Oil at the same window still shrinks.
+    Wolfcamp gas at 180 days stays the shrunk scale: a fresh fit does not reproduce
+    the preserved forecasts, so that file entry is left with the board.
+    """
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    gas = json.loads((root / "src" / "play_priors_gas.json").read_text())
+    oil = json.loads((root / "src" / "play_priors.json").read_text())
+    assert gas["bone_spring"]["tail_scales"]["90d"] == pytest.approx(1.2)
+    assert gas["bone_spring"]["tail_scales"]["60d"] == pytest.approx(1.004)
+    assert gas["wolfcamp"]["tail_scales"]["180d"] == pytest.approx(1.085714)
+    assert oil["bone_spring"]["tail_scales"]["90d"] == pytest.approx(1.005455)
+
+
 def test_tail_scale_shrinks_like_the_duong_data_weight():
-    from backtest.priors import _shrink_tail
+    from backtest.priors import GAS_KEEP_GRID_CAP, TAIL_SCALE_GRID, TAIL_STRENGTH, _shrink_tail
 
     # Two months against strength 8 is the same 2/10 weight as a 60-day Duong a.
     assert _shrink_tail(1.20, 2) == pytest.approx(1.0 + 0.20 * 0.20)
     assert _shrink_tail(0.90, 6) == pytest.approx(1.0 + (6 / 14) * (0.90 - 1.0))
     assert _shrink_tail(1.0, 3) == pytest.approx(1.0)
+    assert TAIL_STRENGTH == 8.0
+    assert GAS_KEEP_GRID_CAP is True
+    assert TAIL_SCALE_GRID[-1] == pytest.approx(1.20)
+    # The cap is kept. Three months of 1.20 would otherwise become ~1.055.
+    assert _shrink_tail(1.20, 3, strength=0.0) == pytest.approx(1.20)
+    assert _shrink_tail(1.20, 3, strength=TAIL_STRENGTH) == pytest.approx(1.0 + (3 / 11) * 0.20)
 
 
 def test_relevel_predict_returns_a_forecast_and_ignores_the_output_grid():

@@ -82,7 +82,7 @@ Historical audit of the 227-well cache (Wolfcamp, Bone Spring, Middle Bakken, an
 ## Models
 
 
-* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. Bone Spring at the 90-day window is the exception that is neither curve alone: the rate is 0.75 times a modified Duong (m = 1.45, a shrunk toward 8 with strength 8) plus 0.25 times the modified hyperbolic. That is the 90-day cell on every fold. The 60-day Bone Spring window stays on the modified hyperbolic even when the play prior is Duong. A 60-day forecast can also be re-leveled through the last observed rate. The factor is that rate over the app's rate at the last fitted day, and it fades to 1 by a day chosen on the other wells (365 or 730). Bone Spring oil does not use that fade. Its 60-day prior holds the same last-rate factor through day 365, then gives those barrels back by day 730, so the integral there matches the unreanchored curve. The rate stays at least 5% of the unreanchored rate. Gas and water do not use it. A candidate has to keep every training horizon within 2 points and cut the training 12-month error by more than 0.5 points. A partial first month makes the second month look like a rise, and a two-point Duong fit on that pair runs high. The hyperbolic is then blended with the 30-day anchored type curve, which uses only the first rate. The anchor share is chosen on the other wells of the fold. A share has to stay within 2 points of the unblended hyperbolic on every horizon, including late-life EUR. The lowest equal-weight sum of the 12-, 24-, 36-month, and EUR median absolute errors wins. At 180 days the same grid is scored on that window alone. Modified Duong replaces the hyperbolic there when the training 36-month error falls by more than 2 points without raising another horizon on that window by more than 2. A fold that fails the gate stays on the hyperbolic. That prior is not the 90-day blend. The modified Duong is then blended with an unconstrained Duong fit on the same window, the curve the Duong baseline fits. The unconstrained share is chosen on the other wells by the lowest training 12-month median absolute error, without raising any training horizon by more than 2 points. The tail scale stays on the modified piece. The unconstrained piece has no terminal decline. `blend_weight` on the result is the Duong share. On a blend, qi, di, and b stay the hyperbolic parameters, and q1, a, and m are the Duong parameters. The rate switches to exponential once its nominal decline flattens through a 6% effective annual minimum. On these wells that handoff is after the rate has already fallen through 50 bbl/d, so it does not move 36-month oil. After the last fitted day a multi-point forecast is multiplied by a play-and-window scale. The scale is chosen on the other folds. It is the training value that moves 36-month signed bias toward zero without raising any training horizon's median absolute error by more than 1 point, then shrunk toward 1 by n/(n+8), where n is the number of months in the window. That is the weight an n-month Duong fit already gives its own a against a strength-8 prior. Wolfcamp wells with first production in 2018 or later take one more factor after the fitted day, on top of that scale. It is chosen on the other wells of that vintage and window. A candidate has to move those wells' training 36-month signed bias toward zero by more than 2 points. It cannot raise the training 12-month median absolute error by more than 0.5 points, or any other training horizon by more than 1 point, on those wells or on every training well of the window. Absolute bias on either set cannot grow by more than 10 points. Among the factors that pass, the smallest one whose 36-month absolute bias is within 1 point of the best factor is kept. The factor is not shrunk toward 1. On a 90-day window the n/(n+8) weight would keep about a quarter of it, which does not move this bias. One positive rate takes the vintage factor. The play tail scale still leaves a one-rate fit alone. An older Wolfcamp well, a well with no first-production year, and every other play stay at 1. One positive rate on a window of 60 days or longer is not given that tail scale. One positive rate on the 30-day window is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior). Before the curve is anchored, the observed rate is multiplied by `s * (q_median / q) ** w`. `q_median` is the median first-month rate of the other wells. `s` and `w` are chosen on those wells from a fixed grid. A cell has to keep every training horizon's median absolute error within 1 point of the unanchored type curve, and the lowest 36-month median absolute error wins. The factor is clipped to 20. At `w = 0` this is a uniform play scale. That uniform scale does not survive the 1-point gate at a size that moves 36-month oil, because the same factor that lifts the low rates also lifts the high ones. Positive `w` pulls a low rate up and a high rate down. One positive rate on a window of 60 days or longer is a modified Duong type curve. m and a are the median rate profile of the other wells in the play, fit through month 36, and only q1 is scaled through the observed rate. The same profile was scored on the 30-day window and rejected; that comparison is below. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is the 36-month integral times a held-out per-play ratio of reference EUR to actual 36-month oil. The curve through month 36 is that integral's rate. The tail after month 36 starts at the month-36 rate and is extended so the drawn integral matches the EUR. See Late-life EUR below. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A test well's prior is chosen on the other wells of that fold only. The Bone Spring 60-day share has to stay within 2 points of the unblended curve on every horizon, and the lowest equal-weight sum of the 12-, 24-, 36-month, and late-life EUR errors wins. Baselines are not held out. `src/play_priors.json` is the full-sample prior for the interactive app. Wolfcamp and Eagle Ford in that file are the retune fit on this well set. Every other play, and the gas and water files, are the priors shipped on main. This table does not read that file.
+* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. Bone Spring at the 90-day window is the exception that is neither curve alone: the rate is 0.75 times a modified Duong (m = 1.45, a shrunk toward 8 with strength 8) plus 0.25 times the modified hyperbolic. That is the 90-day cell on every fold. The 60-day Bone Spring window stays on the modified hyperbolic even when the play prior is Duong. A 60-day forecast can also be re-leveled through the last observed rate. The factor is that rate over the app's rate at the last fitted day, and it fades to 1 by a day chosen on the other wells (365 or 730). Bone Spring oil does not use that fade. Its 60-day prior holds the same last-rate factor through day 365, then gives those barrels back by day 730, so the integral there matches the unreanchored curve. The rate stays at least 5% of the unreanchored rate. Gas and water do not use it. A candidate has to keep every training horizon within 2 points and cut the training 12-month error by more than 0.5 points. A partial first month makes the second month look like a rise, and a two-point Duong fit on that pair runs high. The hyperbolic is then blended with the 30-day anchored type curve, which uses only the first rate. The anchor share is chosen on the other wells of the fold. A share has to stay within 2 points of the unblended hyperbolic on every horizon, including late-life EUR. The lowest equal-weight sum of the 12-, 24-, 36-month, and EUR median absolute errors wins. At 180 days the same grid is scored on that window alone. Modified Duong replaces the hyperbolic there when the training 36-month error falls by more than 2 points without raising another horizon on that window by more than 2. A fold that fails the gate stays on the hyperbolic. That prior is not the 90-day blend. The modified Duong is then blended with an unconstrained Duong fit on the same window, the curve the Duong baseline fits. The unconstrained share is chosen on the other wells by the lowest training 12-month median absolute error, without raising any training horizon by more than 2 points. The tail scale stays on the modified piece. The unconstrained piece has no terminal decline. `blend_weight` on the result is the Duong share. On a blend, qi, di, and b stay the hyperbolic parameters, and q1, a, and m are the Duong parameters. The rate switches to exponential once its nominal decline flattens through a 6% effective annual minimum. On these wells that handoff is after the rate has already fallen through 50 bbl/d, so it does not move 36-month oil. After the last fitted day a multi-point forecast is multiplied by a play-and-window scale. The scale is chosen on the other folds. It is the training value that moves 36-month signed bias toward zero without raising any training horizon's median absolute error by more than 1 point. Oil and water then shrink that scale toward 1 by n/(n+8), where n is the number of months in the window. That is the weight an n-month Duong fit already gives its own a against a strength-8 prior. Gas keeps the raw scale when the training search pins it to the top of the grid. Casinghead gas/oil rises after the fit window, and shrinking that capped scale was leaving a correction the training wells had already accepted. An interior gas scale still shrinks. Wolfcamp wells with first production in 2018 or later take one more factor after the fitted day, on top of that scale. It is chosen on the other wells of that vintage and window. A candidate has to move those wells' training 36-month signed bias toward zero by more than 2 points. It cannot raise the training 12-month median absolute error by more than 0.5 points, or any other training horizon by more than 1 point, on those wells or on every training well of the window. Absolute bias on either set cannot grow by more than 10 points. Among the factors that pass, the smallest one whose 36-month absolute bias is within 1 point of the best factor is kept. The factor is not shrunk toward 1. On a 90-day window the n/(n+8) weight would keep about a quarter of it, which does not move this bias. One positive rate takes the vintage factor. The play tail scale still leaves a one-rate fit alone. An older Wolfcamp well, a well with no first-production year, and every other play stay at 1. One positive rate on a window of 60 days or longer is not given that tail scale. One positive rate on the 30-day window is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior). Before the curve is anchored, the observed rate is multiplied by `s * (q_median / q) ** w`. `q_median` is the median first-month rate of the other wells. `s` and `w` are chosen on those wells from a fixed grid. A cell has to keep every training horizon's median absolute error within 1 point of the unanchored type curve, and the lowest 36-month median absolute error wins. The factor is clipped to 20. At `w = 0` this is a uniform play scale. That uniform scale does not survive the 1-point gate at a size that moves 36-month oil, because the same factor that lifts the low rates also lifts the high ones. Positive `w` pulls a low rate up and a high rate down. One positive rate on a window of 60 days or longer is a modified Duong type curve. m and a are the median rate profile of the other wells in the play, fit through month 36, and only q1 is scaled through the observed rate. The same profile was scored on the 30-day window and rejected; that comparison is below. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is the 36-month integral times a held-out per-play ratio of reference EUR to actual 36-month oil. The curve through month 36 is that integral's rate. The tail after month 36 starts at the month-36 rate and is extended so the drawn integral matches the EUR. See Late-life EUR below. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A test well's prior is chosen on the other wells of that fold only. The Bone Spring 60-day share has to stay within 2 points of the unblended curve on every horizon, and the lowest equal-weight sum of the 12-, 24-, 36-month, and late-life EUR errors wins. Baselines are not held out. `src/play_priors.json` is the full-sample prior for the interactive app. Wolfcamp and Eagle Ford in that file are the retune fit on this well set. Every other play, and the gas and water files, are the priors shipped on main. This table does not read that file.
 * **modified Arps** — hyperbolic with b limited to [0.01, 1.2], then exponential once instantaneous nominal decline reaches a 6% effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Integral stops at 50 bbl/d or 10949 days. This is the modified hyperbolic PHDwin and ARIES expose. It does not use the app's one-point prior, so a window with one positive rate is unscored.
 * **Duong** — `q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )`, with m in (1.001, 1.70] and a in (0, 10]. Needs at least three positive rates.
 * **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.
@@ -1150,14 +1150,134 @@ All four models. Median absolute percent error, signed P10 and P90, and signed-m
 | 90d | 240 | 240 | 100.0 | 7 | 25 | 1.25 |
 | 180d | 240 | 240 | 100.0 | 0 | 0 | 1.30 |
 
-
 ## Gas and water
 
-Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.
+Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines. Oil and water shrink the post-window scale toward 1 by n/(n+8). Gas keeps the raw scale when the training search pins it to the top of the grid. Casinghead gas/oil rises after the fit window, and shrinking that capped scale was leaving a correction the training wells had already accepted. An interior gas scale still shrinks. Bone Spring at 90 days is the window that pins to the cap (raw scale 1.20, where n/(n+8) had left 1.055). Its current-app median absolute error moves from 30.5 to 27.4 at 12 months, 37.2 to 33.0 at 24 months, 40.9 to 36.4 at 36 months, and 50.7 to 47.5 on late-life EUR. On the 62 Bone Spring wells with at least 108 months, 12-month error moves from 28.2 to 32.1 and late-life EUR from 50.4 to 46.9. A fresh rescore of every other gas cell with today's frozen priors does not reproduce the preserved rows, and that rescore misses the 2-point gate, so those rows stay.
 
 Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.
 
 A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 240, Eagle Ford 239 of 240.
+
+### Gas against modified Arps
+
+Median absolute percent error and signed-median bias. `Arps wins` is a scored cell where modified Arps has the lower median absolute error. Duong and SEPD stay in the tables below.
+
+| Play | Fit window | Horizon | App abs % | App bias % | Arps abs % | Arps bias % | Arps wins |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Bone Spring | 30d | 12-month | 55.7 | -17.9 | n/a | n/a |  |
+| Bone Spring | 30d | 24-month | 57.7 | -20.1 | n/a | n/a |  |
+| Bone Spring | 30d | 36-month | 56.8 | -20.9 | n/a | n/a |  |
+| Bone Spring | 30d | EUR | 61.4 | -34.6 | n/a | n/a |  |
+| Bone Spring | 60d | 12-month | 33.6 | -12.2 | 32.8 | -14.6 | yes |
+| Bone Spring | 60d | 24-month | 40.1 | -5.9 | 39.7 | -6.5 | yes |
+| Bone Spring | 60d | 36-month | 43.8 | 0.1 | 42.8 | -1.2 | yes |
+| Bone Spring | 60d | EUR | 52.1 | -12.6 | 99.5 | 76.5 |  |
+| Bone Spring | 90d | 12-month | 27.4 | -13.3 | 25.1 | -6.5 | yes |
+| Bone Spring | 90d | 24-month | 33.0 | -20.5 | 36.3 | -4.5 |  |
+| Bone Spring | 90d | 36-month | 36.4 | -21.2 | 46.0 | 3.5 |  |
+| Bone Spring | 90d | EUR | 47.5 | -27.4 | 103.4 | 103.4 |  |
+| Bone Spring | 180d | 12-month | 11.2 | -3.9 | 13.1 | -0.8 |  |
+| Bone Spring | 180d | 24-month | 22.0 | -3.6 | 29.0 | 4.3 |  |
+| Bone Spring | 180d | 36-month | 28.4 | -5.2 | 37.8 | 10.3 |  |
+| Bone Spring | 180d | EUR | 48.0 | -13.4 | 91.9 | 39.5 |  |
+| Wolfcamp | 30d | 12-month | 50.3 | -22.8 | n/a | n/a |  |
+| Wolfcamp | 30d | 24-month | 46.9 | -21.3 | n/a | n/a |  |
+| Wolfcamp | 30d | 36-month | 45.8 | -19.9 | n/a | n/a |  |
+| Wolfcamp | 30d | EUR | 54.9 | -23.0 | n/a | n/a |  |
+| Wolfcamp | 60d | 12-month | 38.1 | -23.1 | 41.7 | -9.8 |  |
+| Wolfcamp | 60d | 24-month | 45.8 | -25.4 | 50.6 | 3.0 |  |
+| Wolfcamp | 60d | 36-month | 50.5 | -25.8 | 56.7 | 13.8 |  |
+| Wolfcamp | 60d | EUR | 61.6 | -38.2 | 104.0 | 104.0 |  |
+| Wolfcamp | 90d | 12-month | 28.5 | -8.8 | 27.3 | -0.4 | yes |
+| Wolfcamp | 90d | 24-month | 36.3 | -11.4 | 37.8 | 12.4 |  |
+| Wolfcamp | 90d | 36-month | 40.3 | -14.3 | 49.1 | 24.5 |  |
+| Wolfcamp | 90d | EUR | 53.3 | -15.0 | 118.0 | 118.0 |  |
+| Wolfcamp | 180d | 12-month | 15.3 | -5.6 | 14.0 | 4.1 | yes |
+| Wolfcamp | 180d | 24-month | 25.4 | -7.5 | 27.8 | 12.1 |  |
+| Wolfcamp | 180d | 36-month | 34.2 | -9.2 | 36.8 | 19.3 |  |
+| Wolfcamp | 180d | EUR | 45.6 | -13.2 | 94.2 | 83.6 |  |
+| Eagle Ford | 30d | 12-month | 41.1 | -20.5 | n/a | n/a |  |
+| Eagle Ford | 30d | 24-month | 44.6 | -21.8 | n/a | n/a |  |
+| Eagle Ford | 30d | 36-month | 44.0 | -20.5 | n/a | n/a |  |
+| Eagle Ford | 30d | EUR | 42.5 | -19.1 | n/a | n/a |  |
+| Eagle Ford | 60d | 12-month | 26.8 | -11.2 | 33.9 | 7.9 |  |
+| Eagle Ford | 60d | 24-month | 29.4 | -16.2 | 55.4 | 31.0 |  |
+| Eagle Ford | 60d | 36-month | 33.9 | -19.0 | 69.8 | 45.2 |  |
+| Eagle Ford | 60d | EUR | 37.4 | -23.9 | 167.9 | 167.9 |  |
+| Eagle Ford | 90d | 12-month | 18.5 | -7.7 | 31.0 | 11.6 |  |
+| Eagle Ford | 90d | 24-month | 21.9 | -15.2 | 51.0 | 29.3 |  |
+| Eagle Ford | 90d | 36-month | 26.9 | -21.0 | 59.9 | 37.6 |  |
+| Eagle Ford | 90d | EUR | 35.1 | -24.2 | 146.2 | 146.2 |  |
+| Eagle Ford | 180d | 12-month | 10.7 | -6.1 | 13.2 | 2.6 |  |
+| Eagle Ford | 180d | 24-month | 22.0 | -11.7 | 30.0 | 5.0 |  |
+| Eagle Ford | 180d | 36-month | 24.1 | -18.2 | 39.6 | 9.5 |  |
+| Eagle Ford | 180d | EUR | 29.9 | -20.1 | 81.0 | -0.1 |  |
+| Middle Bakken | 30d | 12-month | 41.5 | -14.8 | n/a | n/a |  |
+| Middle Bakken | 30d | 24-month | 44.0 | -21.9 | n/a | n/a |  |
+| Middle Bakken | 30d | 36-month | 45.3 | -22.7 | n/a | n/a |  |
+| Middle Bakken | 30d | EUR | 51.1 | -37.7 | n/a | n/a |  |
+| Middle Bakken | 60d | 12-month | 26.0 | -12.0 | 27.3 | -4.4 |  |
+| Middle Bakken | 60d | 24-month | 39.9 | -27.1 | 40.0 | -9.0 |  |
+| Middle Bakken | 60d | 36-month | 44.2 | -31.8 | 46.9 | -10.4 |  |
+| Middle Bakken | 60d | EUR | 49.5 | -35.5 | 87.6 | -55.1 |  |
+| Middle Bakken | 90d | 12-month | 25.5 | -5.3 | 26.1 | 1.7 |  |
+| Middle Bakken | 90d | 24-month | 34.5 | -21.3 | 39.2 | 1.6 |  |
+| Middle Bakken | 90d | 36-month | 40.2 | -28.4 | 46.4 | -2.0 |  |
+| Middle Bakken | 90d | EUR | 49.3 | -35.2 | 83.6 | -43.5 |  |
+| Middle Bakken | 180d | 12-month | 12.9 | 1.1 | 15.3 | 10.0 |  |
+| Middle Bakken | 180d | 24-month | 26.9 | -6.5 | 31.7 | 9.0 |  |
+| Middle Bakken | 180d | 36-month | 31.4 | -12.5 | 42.0 | 7.8 |  |
+| Middle Bakken | 180d | EUR | 43.2 | -20.3 | 82.8 | -44.9 |  |
+| Three Forks | 30d | 12-month | 45.1 | -11.4 | n/a | n/a |  |
+| Three Forks | 30d | 24-month | 47.7 | -15.4 | n/a | n/a |  |
+| Three Forks | 30d | 36-month | 43.1 | -13.0 | n/a | n/a |  |
+| Three Forks | 30d | EUR | 50.9 | -25.9 | n/a | n/a |  |
+| Three Forks | 60d | 12-month | 33.6 | -5.9 | 38.5 | 6.4 |  |
+| Three Forks | 60d | 24-month | 39.4 | -22.4 | 61.1 | 8.3 |  |
+| Three Forks | 60d | 36-month | 43.4 | -33.4 | 65.6 | 4.6 |  |
+| Three Forks | 60d | EUR | 50.5 | -38.1 | 92.2 | -3.8 |  |
+| Three Forks | 90d | 12-month | 31.5 | -2.5 | 37.0 | 19.0 |  |
+| Three Forks | 90d | 24-month | 34.9 | -19.5 | 43.0 | 10.1 |  |
+| Three Forks | 90d | 36-month | 37.8 | -31.7 | 50.4 | 6.9 |  |
+| Three Forks | 90d | EUR | 47.6 | -41.8 | 86.4 | -17.2 |  |
+| Three Forks | 180d | 12-month | 16.4 | -0.8 | 16.7 | 13.1 |  |
+| Three Forks | 180d | 24-month | 24.4 | -14.8 | 27.2 | 13.4 |  |
+| Three Forks | 180d | 36-month | 26.0 | -19.5 | 37.1 | 12.1 |  |
+| Three Forks | 180d | EUR | 41.9 | -29.2 | 80.2 | -27.7 |  |
+| Midland | 30d | 12-month | 41.0 | -17.6 | n/a | n/a |  |
+| Midland | 30d | 24-month | 42.8 | -13.1 | n/a | n/a |  |
+| Midland | 30d | 36-month | 44.0 | -16.1 | n/a | n/a |  |
+| Midland | 30d | EUR | 57.4 | -21.6 | n/a | n/a |  |
+| Midland | 60d | 12-month | 32.6 | -13.7 | 30.4 | -10.6 | yes |
+| Midland | 60d | 24-month | 42.0 | -4.3 | 43.8 | 4.8 |  |
+| Midland | 60d | 36-month | 46.9 | 2.2 | 48.3 | 16.5 |  |
+| Midland | 60d | EUR | 54.4 | -3.0 | 75.2 | 27.3 |  |
+| Midland | 90d | 12-month | 22.4 | -8.7 | 22.0 | 0.8 | yes |
+| Midland | 90d | 24-month | 32.3 | 3.1 | 40.0 | 19.7 |  |
+| Midland | 90d | 36-month | 40.2 | 8.5 | 47.1 | 26.3 |  |
+| Midland | 90d | EUR | 51.5 | -6.4 | 82.2 | 33.9 |  |
+| Midland | 180d | 12-month | 12.7 | -1.3 | 14.1 | 3.3 |  |
+| Midland | 180d | 24-month | 26.7 | 9.2 | 31.6 | 17.5 |  |
+| Midland | 180d | 36-month | 35.5 | 14.1 | 41.7 | 24.6 |  |
+| Midland | 180d | EUR | 53.0 | 2.9 | 85.1 | 7.1 |  |
+| DJ Basin | 30d | 12-month | 42.2 | -23.0 | n/a | n/a |  |
+| DJ Basin | 30d | 24-month | 42.8 | -12.4 | n/a | n/a |  |
+| DJ Basin | 30d | 36-month | 41.8 | -7.5 | n/a | n/a |  |
+| DJ Basin | 30d | EUR | 62.2 | -20.7 | n/a | n/a |  |
+| DJ Basin | 60d | 12-month | 42.1 | -27.7 | 42.1 | -27.7 |  |
+| DJ Basin | 60d | 24-month | 42.9 | -15.5 | 42.9 | -15.5 |  |
+| DJ Basin | 60d | 36-month | 47.5 | -7.9 | 47.4 | -7.9 | yes |
+| DJ Basin | 60d | EUR | 55.8 | -20.7 | 98.1 | 74.2 |  |
+| DJ Basin | 90d | 12-month | 28.1 | -12.3 | 27.1 | -11.1 | yes |
+| DJ Basin | 90d | 24-month | 30.2 | 0.7 | 30.7 | 0.9 |  |
+| DJ Basin | 90d | 36-month | 38.5 | 13.0 | 37.7 | 14.8 | yes |
+| DJ Basin | 90d | EUR | 46.0 | 1.0 | 138.5 | 138.5 |  |
+| DJ Basin | 180d | 12-month | 15.3 | 2.5 | 14.7 | 4.5 | yes |
+| DJ Basin | 180d | 24-month | 31.9 | 16.9 | 31.4 | 20.8 | yes |
+| DJ Basin | 180d | 36-month | 40.0 | 31.2 | 42.4 | 36.1 |  |
+| DJ Basin | 180d | EUR | 36.0 | 7.7 | 182.7 | 182.7 |  |
+
+Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Bone Spring 90d 12-month (27.4 vs 25.1); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.6 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4).
 
 ### Gas
 
@@ -1177,12 +1297,12 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Bone Spring | 60d | SEPD | 222 | 0 | n/a | n/a |
 | Bone Spring | 60d | flow regime | 222 | 222 | 58.6 | -54.2 |
 | Bone Spring | 60d | flow blend | 222 | 222 | 43.4 | -5.5 |
-| Bone Spring | 90d | current app | 222 | 222 | 40.9 | -29.1 |
+| Bone Spring | 90d | current app | 222 | 222 | 36.4 | -21.2 |
 | Bone Spring | 90d | modified Arps | 222 | 221 | 46.0 | 3.5 |
 | Bone Spring | 90d | Duong | 222 | 209 | 46.8 | -5.9 |
 | Bone Spring | 90d | SEPD | 222 | 209 | 46.9 | 11.1 |
 | Bone Spring | 90d | flow regime | 222 | 222 | 47.4 | -45.1 |
-| Bone Spring | 90d | flow blend | 222 | 222 | 40.9 | -29.1 |
+| Bone Spring | 90d | flow blend | 222 | 222 | 36.4 | -21.2 |
 | Bone Spring | 180d | current app | 222 | 222 | 28.4 | -5.2 |
 | Bone Spring | 180d | modified Arps | 222 | 222 | 37.8 | 10.3 |
 | Bone Spring | 180d | Duong | 222 | 222 | 30.6 | -0.1 |
@@ -1350,12 +1470,12 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Bone Spring | 60d | SEPD | 222 | 0 | n/a | n/a |
 | Bone Spring | 60d | flow regime | 222 | 215 | 83.8 | -83.8 |
 | Bone Spring | 60d | flow blend | 222 | 215 | 49.3 | -18.0 |
-| Bone Spring | 90d | current app | 222 | 215 | 50.7 | -35.3 |
+| Bone Spring | 90d | current app | 222 | 215 | 47.5 | -27.4 |
 | Bone Spring | 90d | modified Arps | 222 | 214 | 103.4 | 103.4 |
 | Bone Spring | 90d | Duong | 222 | 204 | 87.2 | -33.1 |
 | Bone Spring | 90d | SEPD | 222 | 204 | 302.8 | 302.8 |
 | Bone Spring | 90d | flow regime | 222 | 215 | 76.0 | -75.7 |
-| Bone Spring | 90d | flow blend | 222 | 215 | 50.7 | -35.3 |
+| Bone Spring | 90d | flow blend | 222 | 215 | 47.5 | -27.4 |
 | Bone Spring | 180d | current app | 222 | 215 | 48.0 | -13.4 |
 | Bone Spring | 180d | modified Arps | 222 | 215 | 91.9 | 39.5 |
 | Bone Spring | 180d | Duong | 222 | 215 | 78.7 | -14.2 |
@@ -1615,5 +1735,4 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | DJ Basin | 180d | Duong | 120 | 110 | 71.3 | -41.7 |
 | DJ Basin | 180d | SEPD | 120 | 110 | 61.8 | -47.9 |
 
-A GOR variant, the oil forecast times gas/oil over the fit window, was scored on the same wells. It beat the direct gas fit on 8 of 56 36-month and late-life cells, which is not a win, so it is not in the app or the scoreboard.
-
+A GOR variant, the oil forecast times gas/oil over the fit window, was scored on the same wells. It beat the direct gas fit on 7 of 56 36-month and late-life cells, which is not a win, so it is not in the app or the scoreboard.

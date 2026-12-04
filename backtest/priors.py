@@ -92,6 +92,12 @@ MULTI_WINDOWS = ("60d", "90d", "180d")
 TAIL_SCALE_GRID = tuple(round(0.90 + 0.02 * i, 2) for i in range(16))
 TAIL_SLACK = 1.0
 TAIL_STRENGTH = 8.0
+# Gas does not shrink a scale the training search pins to the top of the grid.
+# Casinghead gas/oil rises after the fit window, so that capped scale is a
+# real correction, and n/(n+8) was leaving most of it on the table. An
+# interior gas scale still shrinks, and so do oil and water. The raw scale
+# is still chosen on the training wells.
+GAS_KEEP_GRID_CAP = True
 # Newer Wolfcamp only. The factor multiplies the rate after the fitted day,
 # on top of the play tail scale. It is not shrunk by n/(n+8): on a 3-month
 # window that weight keeps about a quarter of the factor, which does not
@@ -794,20 +800,29 @@ def _best_raw_tail(group, prior):
     return best_scale
 
 
-def choose_tail_scales(cases, prior):
-    """Shrunk post-window scales for 60, 90, and 180 days. One rate is left at 1."""
+def choose_tail_scales(cases, prior, strength=TAIL_STRENGTH, keep_grid_cap=False):
+    """Post-window scales for 60, 90, and 180 days. One rate is left at 1.
+
+    ``strength`` 8 shrinks the training scale toward 1 by n/(n+8). When
+    ``keep_grid_cap`` is set and the training search sits on the top of the
+    grid, the raw scale is kept. The raw scale is the same search either way.
+    """
+    cap = float(TAIL_SCALE_GRID[-1])
     scales = {}
     for window in MULTI_WINDOWS:
         group = [case for case in cases if case.get("window") == window]
         n_months = int(WINDOW_MONTHS[window])
         raw = _best_raw_tail(group, prior) if group else 1.0
-        scales[window] = round(_shrink_tail(raw, n_months), 6)
+        used = 0.0 if keep_grid_cap and raw >= cap - 1e-9 else strength
+        scales[window] = round(_shrink_tail(raw, n_months, strength=used), 6)
     return scales
 
 
-def _with_tail_scales(prior, cases):
+def _with_tail_scales(prior, cases, strength=TAIL_STRENGTH, keep_grid_cap=False):
     out = dict(prior)
-    out["tail_scales"] = choose_tail_scales(cases, prior)
+    out["tail_scales"] = choose_tail_scales(
+        cases, prior, strength=strength, keep_grid_cap=keep_grid_cap,
+    )
     return out
 
 
@@ -1587,7 +1602,10 @@ def _with_relevel(play, prior, cases):
 RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
 
 
-def _training_frozen_prior(play, frozen, train, blend_objective, with_relevel=False):
+def _training_frozen_prior(
+    play, frozen, train, blend_objective, with_relevel=False,
+    tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
+):
     """Main's structural prior, with this fold's training statistics."""
     import copy
 
@@ -1595,7 +1613,7 @@ def _training_frozen_prior(play, frozen, train, blend_objective, with_relevel=Fa
     prior = _with_one_rate_profile(prior, train)
     prior = _with_hyperbolic_60(play, prior)
     prior = _with_bone_spring_180(play, prior, train)
-    prior = _with_tail_scales(prior, train)
+    prior = _with_tail_scales(prior, train, strength=tail_strength, keep_grid_cap=keep_grid_cap)
     # s and w are re-chosen on this fold. Keeping the old well-set's anchor
     # under-forecasts the added Bone Spring, Bakken, and Three Forks wells.
     anchor = choose_one_anchor(train, prior)
@@ -1610,14 +1628,17 @@ def _training_frozen_prior(play, frozen, train, blend_objective, with_relevel=Fa
     return prior
 
 
-def _training_searched_prior(play, train, grids, blend_objective, with_relevel=False, with_vintage=False):
+def _training_searched_prior(
+    play, train, grids, blend_objective, with_relevel=False, with_vintage=False,
+    tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
+):
     """The full grid search on this fold's training wells."""
     prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
     prior = _with_one_rate_profile(prior, train)
     prior = _with_bone_spring_blend(play, prior, train)
     prior = _with_bone_spring_180(play, prior, train)
     prior = _with_hyperbolic_60(play, prior)
-    prior = _with_tail_scales(prior, train)
+    prior = _with_tail_scales(prior, train, strength=tail_strength, keep_grid_cap=keep_grid_cap)
     prior = _with_one_anchor(prior, train)
     prior = _with_blend_60(play, prior, train, objective=blend_objective)
     prior = _with_blend_180(play, prior, train)
@@ -1631,7 +1652,7 @@ def _training_searched_prior(play, train, grids, blend_objective, with_relevel=F
 def held_out_priors(
     cases, n_folds=N_FOLDS, seed=SEED, grids=None,
     frozen_plays=None, frozen_priors=None, blend_objective="equal", with_relevel=False,
-    with_vintage=False,
+    with_vintage=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
 ):
     """Map well id to the prior fit without that well.
 
@@ -1662,11 +1683,13 @@ def held_out_priors(
             if play in frozen_plays and play in frozen_priors:
                 prior = _training_frozen_prior(
                     play, frozen_priors[play], train, blend_objective, with_relevel=with_relevel,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
                 )
             else:
                 prior = _training_searched_prior(
                     play, train, grids, blend_objective,
                     with_relevel=with_relevel, with_vintage=with_vintage,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
                 )
             for well_id in test_ids:
                 chosen[well_id] = prior

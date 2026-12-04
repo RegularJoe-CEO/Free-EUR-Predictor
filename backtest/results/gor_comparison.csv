@@ -43,8 +43,8 @@ bone_spring,30d,36m,222,56.76,62.0,-44.73,False,False
 bone_spring,30d,eur,215,61.38,73.21,-64.2,False,False
 bone_spring,60d,36m,222,43.81,41.18,-11.63,True,False
 bone_spring,60d,eur,215,52.12,52.93,-40.36,False,False
-bone_spring,90d,36m,222,40.85,40.47,-34.03,True,False
-bone_spring,90d,eur,215,50.66,58.26,-54.56,False,False
+bone_spring,90d,36m,222,36.36,40.47,-34.03,False,False
+bone_spring,90d,eur,215,47.51,58.26,-54.56,False,False
 bone_spring,180d,36m,222,28.39,25.7,-21.87,True,False
 bone_spring,180d,eur,215,48.03,48.05,-44.12,False,False
 middle_bakken,30d,36m,120,45.32,38.24,-19.2,True,False
