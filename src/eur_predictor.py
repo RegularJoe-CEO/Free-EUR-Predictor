@@ -855,9 +855,9 @@ class EURPredictor:
             )
         if abs(county_scale - 1.0) > 1e-6:
             reason += (
-                f" After the fitted day the rate includes {county_scale:.2f} for "
-                f"{str(county).strip().upper()}, chosen on the other wells in that county "
-                "and shrunk toward 1."
+                f" Through day 365 the rate includes {county_scale:.2f} for "
+                f"{str(county).strip().upper()}, chosen on the other wells in that county. "
+                "Those barrels are given back by day 730."
             )
         level, _rele = _split_tail(relevel)
         if level is not None:
@@ -890,8 +890,9 @@ class EURPredictor:
                 dtype=float,
             )
             cum36 = float(np.trapezoid(month_rate, month_days))
+            eur_level = county_scale if abs(county_scale - 1.0) > 1e-12 else 1.0
             days, rate, volume = extend_curve(
-                month_days, month_rate, cum36 * eur_ratio,
+                month_days, month_rate, cum36 * eur_ratio * eur_level,
                 float(self.forecast_days), dmin_per_day(self.dmin_effective_annual),
             )
             reason += (
@@ -900,6 +901,11 @@ class EURPredictor:
                 "month 36 is unchanged. After that the tail starts at the month-36 rate "
                 "and is extended so the integral matches that EUR."
             )
+            if abs(eur_level - 1.0) > 1e-12:
+                reason += (
+                    f" The county factor {eur_level:.2f} is included in that tail, "
+                    "not in months 24 and 36."
+                )
         else:
             eur_ratio = None
         if play:
@@ -1407,16 +1413,28 @@ def county_factor(prior, window, county):
     return factor
 
 
+# Same days the backtest uses. Held through the first year, paid back by the
+# day every 24-month horizon has closed, so month 24 and month 36 match the
+# unscaled integral.
+COUNTY_HOLD_DAY = 365.0
+COUNTY_PAY_DAY = 730.0
+COUNTY_PAY_FLOOR = 0.05
+
+
 def _with_county_tail(packed, prior, days, early_days, county):
-    """Multiply the packed tail by the county factor. The fitted day stays put."""
+    """Re-anchor to the county factor through day 365 and give it back by day 730.
+
+    The fitted day stays put. A factor of 1 leaves the row alone. The late-life
+    EUR still carries the factor; this shape does not.
+    """
     factor = county_factor(prior, _vintage_window(days, early_days), county)
     if abs(factor - 1.0) < 1e-12:
         return packed
-    scale = float(packed[10]) * factor
-    after = float(packed[11])
-    if after <= 0.0:
-        after = float(np.max(np.asarray(days, dtype=float)))
-    return packed[:10] + (scale, after)
+    start = float(np.max(np.asarray(days, dtype=float)))
+    if start >= COUNTY_HOLD_DAY:
+        return packed
+    # The fitted day itself stays on the observed rate. The level starts after it.
+    return packed + (factor, start + 1e-6, COUNTY_HOLD_DAY, COUNTY_PAY_DAY, COUNTY_PAY_FLOOR)
 
 
 def _county_name(frame):

@@ -254,38 +254,20 @@ def _forecast_volumes(model, params, frame):
     return out
 
 
-def _county_basis(params, frame, prior, window, county, volumes):
-    """36-month integral with the county factor divided back out.
+def _county_scale(prior, window, county):
+    """County factor for this window, or 1. It is not in the 36-month integral.
 
-    The factor is a level on one county's 30-day curve. It must not move the
-    shrinkage of the late-life ratio, which is shared with other plays. The
-    published 36-month volume keeps the factor. Returns that published volume
-    when this fit has no county factor.
+    The early rate carries it through day 365 and gives it back by day 730.
+    Late-life EUR multiplies by it after the play ratio.
     """
-    forecast, _actual = volumes.get("36m", (None, None))
-    if forecast is None or not isinstance(prior, dict) or len(params) < 12:
-        return forecast
+    if not isinstance(prior, dict):
+        return 1.0
     from src.eur_predictor import county_factor
 
-    name = "30d" if window == "30d" else window
-    factor = county_factor(prior, name, county)
-    if abs(factor - 1.0) < 1e-12:
-        return forecast
-    after = float(params[11])
-    fn = rate_function("current_app", params)
-
-    def unscaled(time, fn=fn, factor=factor, after=after):
-        rate = np.asarray(fn(time), dtype=float)
-        time = np.asarray(time, dtype=float)
-        return np.where(time > after, rate / factor, rate)
-
-    day = horizon_day(frame, 36)
-    if day is None:
-        return forecast
-    try:
-        return integrate_daily(unscaled, day)
-    except (ValueError, FloatingPointError, OverflowError):
-        return forecast
+    factor = county_factor(prior, window, county)
+    if not np.isfinite(factor) or factor <= 0.0:
+        return 1.0
+    return float(factor)
 
 
 def hindcast_well(frame, app_prior=None):
@@ -336,7 +318,7 @@ def hindcast_well(frame, app_prior=None):
                     params = FITTERS[model](days, rates)
                 volumes = _forecast_volumes(model, params, frame)
                 if model == "current_app":
-                    volumes["basis_36"] = _county_basis(params, frame, app_prior, window, county, volumes)
+                    volumes["county_scale"] = _county_scale(app_prior, window, county)
             except Exception:
                 params = None
                 volumes = None
@@ -362,10 +344,10 @@ def hindcast_well(frame, app_prior=None):
                     "pct_error": error,
                 }
                 if target == "36m" and model == "current_app":
-                    # The EUR-ratio shrinkage is chosen on this integral, before
-                    # the county factor. The published 36-month volume above
-                    # keeps the factor.
-                    row["forecast_basis_bbl"] = volumes.get("basis_36", forecast)
+                    # Late-life EUR multiplies by this after the play ratio.
+                    # The 36-month integral above has already given the early
+                    # county barrels back.
+                    row["county_scale"] = volumes.get("county_scale", 1.0)
                 rows.append(row)
             actual_eur = reference["eur_bbl"] if reference else np.nan
             forecast_eur = volumes["eur"]

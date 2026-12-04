@@ -61,6 +61,15 @@ def test_county_basis_does_not_move_the_ratio_for_other_windows():
         else:
             np.testing.assert_allclose(after, before * 1.2)
     assert "forecast_basis_bbl" not in scaled_eur.columns
+    # The county factor is applied after the ratio, and only to EUR.
+    scaled.loc[mask, "county_scale"] = 1.1
+    county_eur, _county_report = apply_eur_ratios(scaled)
+    boosted = county_eur[(county_eur.fit_window == "30d") & (county_eur.target == "eur")]["forecast_bbl"].to_numpy()
+    plain_30 = scaled_eur[(scaled_eur.fit_window == "30d") & (scaled_eur.target == "eur")]["forecast_bbl"].to_numpy()
+    np.testing.assert_allclose(boosted, plain_30 * 1.1)
+    untouched = county_eur[(county_eur.fit_window == "180d") & (county_eur.target == "eur")]["forecast_bbl"].to_numpy()
+    base_180 = scaled_eur[(scaled_eur.fit_window == "180d") & (scaled_eur.target == "eur")]["forecast_bbl"].to_numpy()
+    np.testing.assert_allclose(untouched, base_180)
 
 
 def test_shrink_ratio_stays_between_the_play_and_the_pool():

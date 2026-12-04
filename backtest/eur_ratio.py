@@ -57,6 +57,8 @@ def _well_frame(errors):
     columns = ["well_id", "play", "fit_window", "actual_bbl", "forecast_bbl"]
     if "forecast_basis_bbl" in current.columns:
         columns.append("forecast_basis_bbl")
+    if "county_scale" in current.columns:
+        columns.append("county_scale")
     month = current[current["target"] == "36m"][columns].rename(
         columns={"actual_bbl": "actual_36", "forecast_bbl": "forecast_36"}
     )
@@ -68,6 +70,10 @@ def _well_frame(errors):
         month = month.drop(columns=["forecast_basis_bbl"])
     else:
         month["forecast_basis"] = month["forecast_36"]
+    if "county_scale" in month.columns:
+        month["county_scale"] = pd.to_numeric(month["county_scale"], errors="coerce").fillna(1.0)
+    else:
+        month["county_scale"] = 1.0
     late = current[current["target"] == "eur"][
         ["well_id", "play", "fit_window", "actual_bbl"]
     ].rename(columns={"actual_bbl": "actual_eur"})
@@ -183,7 +189,9 @@ def apply_eur_ratios(errors, incumbents=None):
                     assignments[str(well_id)] = ratio
     updated = errors.copy()
     updated["well_id"] = updated["well_id"].astype(str)
-    forecast_36 = rows.set_index(["well_id", "fit_window"])["forecast_36"]
+    indexed = rows.set_index(["well_id", "fit_window"])
+    forecast_36 = indexed["forecast_36"]
+    county_scale = indexed["county_scale"] if "county_scale" in indexed.columns else None
     mask = (updated["model"] == "current_app") & (updated["target"] == "eur")
     for index in updated.index[mask]:
         well_id = str(updated.at[index, "well_id"])
@@ -198,11 +206,18 @@ def apply_eur_ratios(errors, incumbents=None):
             continue
         # A well can have duplicate index labels if the merge was not unique.
         value = float(forecast.iloc[0] if isinstance(forecast, pd.Series) else forecast)
-        predicted = value * float(ratio)
+        level = 1.0
+        if county_scale is not None and key in county_scale.index:
+            raw_level = county_scale.loc[key]
+            raw_level = raw_level.iloc[0] if isinstance(raw_level, pd.Series) else raw_level
+            if raw_level is not None and np.isfinite(raw_level) and float(raw_level) > 0.0:
+                level = float(raw_level)
+        predicted = value * float(ratio) * level
         updated.at[index, "forecast_bbl"] = predicted
         updated.at[index, "pct_error"] = (predicted - float(actual)) / float(actual) * 100.0
-    if "forecast_basis_bbl" in updated.columns:
-        updated = updated.drop(columns=["forecast_basis_bbl"])
+    drop = [name for name in ("forecast_basis_bbl", "county_scale") if name in updated.columns]
+    if drop:
+        updated = updated.drop(columns=drop)
     return updated, report
 
 
