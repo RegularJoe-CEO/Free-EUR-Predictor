@@ -24,6 +24,7 @@ finite multiple of the forecast.
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +37,9 @@ COVERAGE_PATH = ROOT / "backtest" / "results" / "fit_diagnostics.csv"
 
 FIT_WINDOWS = (30, 60, 90, 180)
 WINDOW_MONTHS = {30: 1, 60: 2, 90: 3, 180: 6}
+# Nominal month. N months of history is N times this, which is what
+# "largest window <= N*30.4 days" measures.
+NOMINAL_MONTH_DAYS = 30.4375
 PLAYS = (
     ("wolfcamp", "Wolfcamp"),
     ("bone_spring", "Bone Spring"),
@@ -57,25 +61,63 @@ PLAY_SAMPLE = {
 }
 
 
-def default_fit_window(last_day: float, days=None, rates=None) -> int:
-    """Largest standard window the history reaches that still holds a positive rate.
+def monthly_history_end(last_day: float, frame=None) -> float:
+    """Day the last month ends on, on the same clock as the midpoints.
 
-    A file whose last rate is on day 105 covers 90 days and not 180, so the
-    page starts at 90. If that window holds no positive rate, the smallest
-    longer window that does is used, so a lone rate on day 45 is not hidden
-    behind a 30-day default. The selector still offers the shorter windows.
-    A history shorter than 30 days stays on the 30-day row.
+    A monthly point is stored at the middle of its month, about 15 days
+    before the month ends. Two months therefore reach about 60 days, not 45.
     """
-    day = float(last_day)
-    covered = [window for window in FIT_WINDOWS if day + 1e-9 >= window]
+    if frame is not None and "date" in getattr(frame, "columns", []):
+        dates = pd.to_datetime(frame["date"], errors="coerce")
+        days = pd.to_numeric(frame["days"], errors="coerce")
+        usable = dates.notna() & days.notna()
+        if bool(usable.any()):
+            idx = days[usable].idxmax()
+            stamp = pd.Timestamp(dates.loc[idx])
+            length = calendar.monthrange(int(stamp.year), int(stamp.month))[1]
+            return float(days.loc[idx]) + length / 2.0
+    return float(last_day) + NOMINAL_MONTH_DAYS / 2.0
+
+
+def default_fit_window(last_day: float, days=None, rates=None, *, history_end=None) -> int:
+    """Largest standard window the history reaches that still holds its rates.
+
+    Daily history is measured at the last point. Monthly history is measured
+    at the end of the last month (``history_end``), so N months lands on the
+    largest window at or under N*30.4 days and the last month stays inside
+    the fit. If that window holds no positive rate, or a monthly file still
+    has a later positive month, the window steps out to the smallest one
+    that includes it. A history shorter than 30 days stays on 30.
+    """
+    span = float(last_day if history_end is None else history_end)
+    covered = [window for window in FIT_WINDOWS if span + 1e-9 >= window]
     chosen = covered[-1] if covered else FIT_WINDOWS[0]
     positive = _positive_rate_days(days, rates)
-    if positive is None or len(positive) == 0 or np.any(positive <= chosen + 1e-9):
+    if positive is None or len(positive) == 0:
         return chosen
+    last_positive = float(np.max(positive))
+    if last_positive <= chosen + 1e-9:
+        return chosen
+    if not np.any(positive <= chosen + 1e-9):
+        return _smallest_window(float(np.min(positive)))
+    if history_end is not None:
+        return _smallest_window(last_positive)
+    return chosen
+
+
+def _smallest_window(day: float) -> int:
     for window in FIT_WINDOWS:
-        if np.any(positive <= window + 1e-9):
+        if day <= window + 1e-9:
             return window
     return FIT_WINDOWS[-1]
+
+
+def fit_window_for(parsed) -> int:
+    """Default fit window for one parsed upload."""
+    frame = parsed.frame
+    rates = frame["rate_bblpd"] if "rate_bblpd" in frame.columns else None
+    history_end = monthly_history_end(parsed.last_day, frame) if parsed.cadence == "monthly" else None
+    return default_fit_window(parsed.last_day, frame["days"], rates, history_end=history_end)
 
 
 def _positive_rate_days(days, rates):

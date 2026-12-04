@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from src.eur_predictor import EURPredictor
-from ui.forecast import compute_case, make_pdf, parameter_text, short_history_text
-from ui.hindcast_band import default_fit_window
+from ui.forecast import compute_case, make_pdf, parameter_text
+from ui.hindcast_band import default_fit_window, fit_window_for
 from ui.parse_production import ProductionError, list_wells, load_production
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -252,28 +252,46 @@ def test_default_window_includes_the_only_positive_rate():
     assert "No positive rates" not in case.reason
 
 
-def test_short_pdq_lease_uses_the_largest_window_the_history_covers():
+def _monthly(months: int) -> str:
+    lines = ["Date,Oil (BBL)"]
+    oils = (6200, 5600, 5000, 4400, 4000, 3600)
+    names = ("Jan", "Feb", "Mar", "Apr", "May", "Jun")
+    for index in range(months):
+        lines.append(f"{names[index]} 2019,{oils[index]}")
+    return "\n".join(lines) + "\n"
+
+
+def test_monthly_files_default_to_the_window_their_months_cover():
+    # Midpoints sit ~15 days before month-end. The window is the largest
+    # standard one at or under N*30.4 days, and every month is inside it.
+    expected = {2: 60, 3: 90, 6: 180}
+    for months, window in expected.items():
+        parsed = load_production(_monthly(months))
+        assert parsed.n_months == months
+        assert fit_window_for(parsed) == window
+        assert float(parsed.frame["days"].max()) <= window
+
+
+def test_smith_unit_keeps_the_last_month_in_the_fit():
     parsed = load_production(PDQ.read_bytes(), well=_smith_key())
-    window = default_fit_window(parsed.last_day)
+    window = fit_window_for(parsed)
     assert parsed.n_rows == 4
-    assert parsed.last_day >= 90
-    assert parsed.last_day < 180
-    assert window == 90
+    assert window == 180
+    positive = parsed.frame.loc[parsed.frame["rate_bblpd"] > 0, "days"]
+    assert float(positive.max()) <= window
     case = compute_case(parsed, fit_window=window, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
     assert case.ok
-    assert case.short_history is False
-    assert short_history_text(case) is None
-    # The same file on a 180-day window is the warning the page used to show by default.
-    long = compute_case(parsed, fit_window=180, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
-    assert long.short_history is True
-    assert "wider than the history" in short_history_text(long)
+    assert case.n_points == 3
+    # Day 90 stops before April and keeps only the first two rates.
+    short = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert short.n_points == 2
 
 
 def test_first_year_decline_caption_stays_inside_0_to_100_percent():
     parsed = load_production(PDQ.read_bytes(), well=_smith_key())
     case = compute_case(
         parsed,
-        fit_window=default_fit_window(parsed.last_day),
+        fit_window=fit_window_for(parsed),
         play="wolfcamp",
         rate_col="rate_bblpd",
         economic_limit=50,
