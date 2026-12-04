@@ -1551,7 +1551,7 @@ oil,scoop_stack,30d,1,eur,current_app,240,240,70.57,-96.94,109.98,-44.28
 oil,scoop_stack,30d,1,eur,modified_arps,240,0,,,,
 oil,scoop_stack,30d,1,eur,duong,240,0,,,,
 oil,scoop_stack,30d,1,eur,sepd,240,0,,,,
-oil,scoop_stack,60d,2,12m,current_app,240,240,28.49,-69.83,16.36,-25.49
+oil,scoop_stack,60d,2,12m,current_app,240,240,25.76,-63.88,35.36,-12.17
 oil,scoop_stack,60d,2,12m,modified_arps,240,237,32.82,-32.57,77.42,24.01
 oil,scoop_stack,60d,2,12m,duong,240,0,,,,
 oil,scoop_stack,60d,2,12m,sepd,240,0,,,,
@@ -1567,7 +1567,7 @@ oil,scoop_stack,60d,2,eur,current_app,240,240,34.45,-76.14,31.39,-26.37
 oil,scoop_stack,60d,2,eur,modified_arps,240,237,305.28,-84.93,1040.93,305.28
 oil,scoop_stack,60d,2,eur,duong,240,0,,,,
 oil,scoop_stack,60d,2,eur,sepd,240,0,,,,
-oil,scoop_stack,90d,3,12m,current_app,240,240,18.11,-53.23,10.75,-15.16
+oil,scoop_stack,90d,3,12m,current_app,240,240,17.32,-47.98,23.54,-3.20
 oil,scoop_stack,90d,3,12m,modified_arps,240,239,34.14,-20.57,68.37,29.86
 oil,scoop_stack,90d,3,12m,duong,240,236,28.95,-18.43,134.63,22.43
 oil,scoop_stack,90d,3,12m,sepd,240,236,33.41,-21.46,71.64,27.89
@@ -1583,7 +1583,7 @@ oil,scoop_stack,90d,3,eur,current_app,240,240,27.14,-61.79,38.58,-13.47
 oil,scoop_stack,90d,3,eur,modified_arps,240,239,257.42,-80.96,976.37,257.42
 oil,scoop_stack,90d,3,eur,duong,240,236,68.46,-83.51,935.92,-13.58
 oil,scoop_stack,90d,3,eur,sepd,240,236,1049.73,-80.53,2117.63,1049.73
-oil,scoop_stack,180d,6,12m,current_app,240,240,10.24,-34.01,5.14,-9.07
+oil,scoop_stack,180d,6,12m,current_app,240,240,8.42,-27.40,14.55,0.20
 oil,scoop_stack,180d,6,12m,modified_arps,240,239,12.43,-8.78,31.04,10.61
 oil,scoop_stack,180d,6,12m,duong,240,240,8.74,-9.23,24.52,4.36
 oil,scoop_stack,180d,6,12m,sepd,240,240,13.83,-8.55,32.61,11.35

@@ -154,7 +154,27 @@
   },
   "scoop_stack": {
     "eur_ratio": 1.40384389319749,
-    "eur_ratio_k": 0.0
+    "eur_ratio_k": 0.0,
+    "year_scale": {
+      "180d": {
+        "floor": 0.05,
+        "hold_day": 365.0,
+        "pay_day": 730.0,
+        "scale": 1.25
+      },
+      "60d": {
+        "floor": 0.05,
+        "hold_day": 365.0,
+        "pay_day": 730.0,
+        "scale": 1.25
+      },
+      "90d": {
+        "floor": 0.05,
+        "hold_day": 365.0,
+        "pay_day": 730.0,
+        "scale": 1.15
+      }
+    }
   },
   "three_forks": {
     "a_prior": 2.0,
