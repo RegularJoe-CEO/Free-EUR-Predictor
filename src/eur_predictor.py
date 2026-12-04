@@ -349,6 +349,17 @@ class EURPredictor:
             return _pack(
                 qi, di, b, 1.0, 0.0, 2.0, q1, a, float(blend["m"]), weight, scale, after
             ), "blended"
+        # An explicit zero Duong share means the 90-day search rejected the blend
+        # and kept the hyperbolic. Dropping the key would fall through to a Duong
+        # play prior and forecast the curve the search did not pick.
+        spec90 = prior.get("blend_90")
+        if (
+            isinstance(spec90, dict)
+            and fit_window_name(t, early_days) == "90d"
+            and float(spec90.get("weight", 1.0)) <= 0.0
+        ):
+            qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
+            return _pack(qi, di, b, 1.0, 0.0, 1.0, tail_scale=scale, tail_after=after), "modified_hyperbolic"
         window_duong = _window_duong(prior, t, early_days)
         if window_duong is not None:
             q1, a = _fit_a(

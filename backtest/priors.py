@@ -1217,9 +1217,9 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
             if not test_ids:
                 continue
             prior = choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR)
+            prior = _with_one_rate_profile(prior, train)
             prior = _with_bone_spring_blend(play, prior, train)
             prior = _with_bone_spring_180(play, prior, train)
-            prior = _with_one_rate_profile(prior, train)
             prior = _with_hyperbolic_60(play, prior)
             prior = _with_tail_scales(prior, train)
             prior = _with_one_anchor(prior, train)
@@ -1275,9 +1275,9 @@ def full_sample_priors(cases, grids=None):
         by_play.setdefault(case["play"], []).append(case)
     table = {}
     for play, play_cases in by_play.items():
-        prior = _with_bone_spring_blend(play, choose_prior(play_cases, grids=grids), play_cases)
+        prior = _with_one_rate_profile(choose_prior(play_cases, grids=grids), play_cases)
+        prior = _with_bone_spring_blend(play, prior, play_cases)
         prior = _with_bone_spring_180(play, prior, play_cases)
-        prior = _with_one_rate_profile(prior, play_cases)
         prior = _with_hyperbolic_60(play, prior)
         prior = _with_tail_scales(prior, play_cases)
         prior = _with_one_anchor(prior, play_cases)
