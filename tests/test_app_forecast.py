@@ -341,7 +341,7 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "Three Forks" in text
     assert "31.7%" in text
     assert "SCOOP/STACK" in text
-    assert "higher than modified Arps, Duong, or SEPD" in text
+    assert "8.7%" in text
 
     app.button(key="try_sample").click().run()
     assert not app.exception

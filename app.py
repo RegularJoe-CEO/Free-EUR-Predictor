@@ -380,8 +380,6 @@ def _accuracy() -> None:
         "Lower is closer to the oil the wells actually made. "
         "n/a means that model was not scored. "
         "Duong needs three rates, so the 30-day and 60-day Duong cells are blank. "
-        "A fit with q1 under 10% of the peak rate, a curve that is still rising, "
-        "or fewer than two rates after the peak is blank too. "
         "Modified Arps needs two rates, so its 30-day cells are blank."
     )
     st.dataframe(comparison_36m(), hide_index=True, width="stretch")

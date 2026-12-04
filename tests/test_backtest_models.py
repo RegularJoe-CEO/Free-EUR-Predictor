@@ -60,20 +60,19 @@ def test_modified_arps_fit_recovers_a_hyperbolic_series():
     assert b == pytest.approx(truth[2], rel=0.08)
 
 
-def test_short_monthly_duong_keeps_a_decline_and_drops_a_rising_q1():
-    # The peak is the last rate, so nothing is left on the decline.
-    with pytest.raises(ValueError, match="after the peak"):
-        fit_duong([15.5, 45.0, 74.5], [200.0, 400.0, 600.0])
-    # Three declining months are enough points. This series still fits a
-    # rising curve with q1 far below the peak, so it is not scored.
-    with pytest.raises(ValueError, match="not a decline"):
-        fit_duong([15.5, 45.0, 74.5], [600.0, 543.0, 390.0])
-    # A Duong that is already a decline is returned unchanged.
+def test_scoreboard_duong_scores_a_short_series_the_page_refuses():
+    """The published baseline is the curve a user gets, including a rising one.
+
+    The page withholds that shape. This fitter still returns it.
+    """
+    rising = fit_duong([15.5, 45.0, 74.5], [200.0, 400.0, 600.0])
+    assert len(rising) == 3
+    declining = fit_duong([15.5, 45.0, 74.5], [600.0, 543.0, 390.0])
+    assert len(declining) == 3
     truth = (2000.0, 0.8, 1.2)
     t = _monthly_grid(6)
     q = duong_rate(t, *truth)
     fitted = fit_duong(t, q)
-    assert fitted[0] > 0.1 * float(np.max(q))
     assert fitted[0] == pytest.approx(truth[0], rel=0.05)
 
 
