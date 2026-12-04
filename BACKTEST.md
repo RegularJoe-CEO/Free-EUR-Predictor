@@ -87,7 +87,7 @@ Historical audit of the 227-well cache (Wolfcamp, Bone Spring, Middle Bakken, an
 * **Duong** — `q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )`, with m in (1.001, 1.70] and a in (0, 10]. Needs at least three positive rates.
 * **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.
 * **flow regime** — transient linear flow `q(t) = q1 * t^(-n)` with n near 0.5, then exponential or low-b hyperbolic decline after `t_elf`. The early window sets q1 and n. `t_elf` and the post-boundary decline are a held-out per-play prior from training wells whose full history shows the regime change (5-fold by well, seed 4860). EUR is the integral to 50 per day or 30 years, not the 36-month ratio.
-* **flow blend** — `(1 - w)` times the current app plus `w` times the flow regime. `w` for a fold is fit on the other folds only. A weight that raises any training horizon by more than 2 points is dropped. The current app keeps a play and window only when the held-out late-life EUR falls by at least 2 points and no horizon is more than 2 points worse.
+* **flow blend** — `(1 - w)` times the current app plus `w` times the flow regime. `w` for a fold is fit on the other folds only. A weight that raises any training horizon by more than 2 points, or grows training late-life EUR absolute bias by more than 10 points, is dropped. The page ships that same rule on every well. The current app keeps a play and window only when the held-out late-life EUR falls by at least 2 points, no horizon is more than 2 points worse, held-out EUR absolute bias does not grow by more than 10 points, and a play with wells under 108 months does not get worse on that subset.
 
 Percent error is `(forecast - actual) / actual * 100`. Positive means the forecast is high. Median percent error in the tables is the median of the absolute percent errors. Bias is the median of the signed percent errors. P10 and P90 are the 10th and 90th percentiles of the signed errors. A well counts as scored only when that model returned a finite forecast and the actual is positive. `Wells` is every cached well in the play. `Scored` is the subset with a forecast.
 
@@ -101,7 +101,7 @@ Current app, held out by well, against modified Arps and Duong. Median absolute 
 | bone_spring | 30d (1 mo) | 36-month cum | current app | 222 | 222 | 44.7 | -64.0 | 178.9 | -15.6 |
 | bone_spring | 30d (1 mo) | 36-month cum | modified Arps | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | 36-month cum | Duong | 222 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 60d (2 mo) | 36-month cum | current app | 222 | 222 | 37.8 | -53.0 | 124.0 | 11.4 |
+| bone_spring | 60d (2 mo) | 36-month cum | current app | 222 | 222 | 48.6 | -42.7 | 155.5 | 31.5 |
 | bone_spring | 60d (2 mo) | 36-month cum | modified Arps | 222 | 214 | 57.6 | -53.9 | 191.2 | 37.3 |
 | bone_spring | 60d (2 mo) | 36-month cum | Duong | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 90d (3 mo) | 36-month cum | current app | 222 | 222 | 27.1 | -53.7 | 58.0 | -4.5 |
@@ -183,7 +183,7 @@ Current app, held out by well, against modified Arps and Duong. Median absolute 
 | dj_basin | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 66.3 | -15.8 | 155.2 | 66.3 |
 | dj_basin | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 31.8 | -4.0 | 95.1 | 31.8 |
 
-The current app does not beat every baseline in every cell. Bone Spring at the 60d window on 12-month cum loses to modified Arps: the app is 33.2% against 29.9%. Wolfcamp at the 60d window on 12-month cum loses to modified Arps: the app is 33.9% against 32.5%.
+The current app does not beat every baseline in every cell. Bone Spring at the 60d window on 12-month cum loses to modified Arps: the app is 31.5% against 29.9%. Wolfcamp at the 60d window on 12-month cum loses to modified Arps: the app is 33.9% against 32.5%.
 
 
 The late-life EUR rows in the scoreboard include every well with a reference. Where a play also has wells under 108 months, the same EUR restricted to wells with at least 108 months is:
@@ -195,7 +195,7 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | Wolfcamp | 90d | 240 | 36.7 | 116 | 37.3 |
 | Wolfcamp | 180d | 240 | 31.1 | 116 | 30.7 |
 | Bone Spring | 30d | 222 | 41.9 | 62 | 58.1 |
-| Bone Spring | 60d | 222 | 43.8 | 62 | 39.2 |
+| Bone Spring | 60d | 222 | 49.2 | 62 | 32.9 |
 | Bone Spring | 90d | 222 | 41.2 | 62 | 53.0 |
 | Bone Spring | 180d | 222 | 34.0 | 62 | 48.3 |
 | Eagle Ford | 30d | 240 | 32.9 | 141 | 41.5 |
@@ -294,19 +294,19 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | bone_spring | 30d (1 mo) | late-life EUR | modified Arps | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | late-life EUR | Duong | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | late-life EUR | SEPD | 222 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 60d (2 mo) | 12-month cum | current app | 222 | 222 | 33.2 | -58.2 | 57.4 | -11.2 |
+| bone_spring | 60d (2 mo) | 12-month cum | current app | 222 | 222 | 31.5 | -52.5 | 70.8 | 1.3 |
 | bone_spring | 60d (2 mo) | 12-month cum | modified Arps | 222 | 214 | 29.9 | -51.5 | 72.8 | 0.7 |
 | bone_spring | 60d (2 mo) | 12-month cum | Duong | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 60d (2 mo) | 12-month cum | SEPD | 222 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 60d (2 mo) | 24-month cum | current app | 222 | 222 | 35.4 | -55.7 | 89.7 | 2.2 |
+| bone_spring | 60d (2 mo) | 24-month cum | current app | 222 | 222 | 37.1 | -45.2 | 114.6 | 18.8 |
 | bone_spring | 60d (2 mo) | 24-month cum | modified Arps | 222 | 214 | 47.4 | -54.0 | 140.8 | 19.4 |
 | bone_spring | 60d (2 mo) | 24-month cum | Duong | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 60d (2 mo) | 24-month cum | SEPD | 222 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 60d (2 mo) | 36-month cum | current app | 222 | 222 | 37.8 | -53.0 | 124.0 | 11.4 |
+| bone_spring | 60d (2 mo) | 36-month cum | current app | 222 | 222 | 48.6 | -42.7 | 155.5 | 31.5 |
 | bone_spring | 60d (2 mo) | 36-month cum | modified Arps | 222 | 214 | 57.6 | -53.9 | 191.2 | 37.3 |
 | bone_spring | 60d (2 mo) | 36-month cum | Duong | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 60d (2 mo) | 36-month cum | SEPD | 222 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 60d (2 mo) | late-life EUR | current app | 222 | 222 | 43.8 | -66.2 | 125.7 | -4.3 |
+| bone_spring | 60d (2 mo) | late-life EUR | current app | 222 | 222 | 49.2 | -54.6 | 177.0 | 19.0 |
 | bone_spring | 60d (2 mo) | late-life EUR | modified Arps | 222 | 214 | 262.9 | -88.6 | 919.4 | 262.9 |
 | bone_spring | 60d (2 mo) | late-life EUR | Duong | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 60d (2 mo) | late-life EUR | SEPD | 222 | 0 | n/a | n/a | n/a | n/a |
@@ -797,7 +797,7 @@ Applying `src/play_priors.json` to every well, including wells that were in the 
 
 ## Flow regime
 
-Transient linear flow, `q = q1 * t^(-n)` with `n` fit near 0.5, then exponential (`b = 0`) or low-b hyperbolic decline after `t_elf`. The early window sets `q1` and `n`. `t_elf` and the decline come from training wells whose full history leaves the half-slope. A play with fewer than 5 breaks uses the group prior as-is. A play with 5 or more uses its own decline and `b`, and shrinks only `t_elf` toward the group median by `n/(n+8)`. Folds are the same 5-fold by-well split, seed 4860. The blend weight for a fold is fit on the other folds only: each training well's flow prior excludes that test fold and the training well's own fold. The flow-regime EUR is the integral to 50 per day or 30 years. It does not use the 36-month ratio. 12-, 24-, and 36-month integrals do not stop at that limit, matching the other models. The blend weight has to keep every training horizon within 2 points of the current app. A cell is copied into the current app only when the held-out late-life EUR falls by at least 2 points and no held-out horizon is more than 2 points worse. The page EUR of a blend is that same volume blend, `(1 - w)` times the app EUR plus `w` times the flow EUR. P50 stays the scoreboard bias correction applied once. The band still starts on the model rate at the end of the fit.
+Transient linear flow, `q = q1 * t^(-n)` with `n` fit near 0.5, then exponential (`b = 0`) or low-b hyperbolic decline after `t_elf`. The early window sets `q1` and `n`. `t_elf` and the decline come from training wells whose full history leaves the half-slope. A play with fewer than 5 breaks uses the group prior as-is. A play with 5 or more uses its own decline and `b`, and shrinks only `t_elf` toward the group median by `n/(n+8)`. Folds are the same 5-fold by-well split, seed 4860. The blend weight for a fold is fit on the other folds only: each training well's flow prior excludes that test fold and the training well's own fold. The flow-regime EUR is the integral to 50 per day or 30 years. It does not use the 36-month ratio. 12-, 24-, and 36-month integrals do not stop at that limit, matching the other models. A weight that raises any training horizon by more than 2 points, or grows training late-life EUR absolute bias by more than 10 points, is dropped, and a lighter weight is kept when it still has the lower training EUR error. The page weight is that same rule on every well of the play, with the full-sample flow prior. `src/play_priors.json` is the full-sample structural prior and this score does not rewrite it. A cell is copied into the current app only when the held-out late-life EUR falls by at least 2 points, no held-out horizon is more than 2 points worse, held-out EUR absolute bias does not grow by more than 10 points, and a play with wells under 108 months does not get worse on that 108-month subset. The page EUR of a blend is that same volume blend, `(1 - w)` times the app EUR plus `w` times the flow EUR. P50 stays the scoreboard bias correction applied once. The band still starts on the model rate at the end of the fit.
 
 Full-sample priors, the ones the page uses on an adopted cell. `Breaks` is how many wells in the play showed the regime change.
 
@@ -811,9 +811,9 @@ Full-sample priors, the ones the page uses on an adopted cell. `Breaks` is how m
 | Three Forks | 69 | 1377 | 23.5 | 0.0 |
 | Wolfcamp | 158 | 949 | 30.7 | 0.0 |
 
-Oil cells adopted: bone_spring 60d (flow_blend), three_forks 90d (flow_blend)
+Oil cells adopted: three_forks 90d (flow_blend)
 
-Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midland 60d (flow_blend), midland 90d (flow_blend), wolfcamp 180d (flow_blend).
+Gas cells adopted: midland 90d (flow_blend), wolfcamp 60d (flow_blend).
 
 **36-month cum.** Median absolute percent error and signed-median bias.
 
@@ -824,7 +824,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Bone Spring | 30d | flow blend | 222 | 44.7 | -15.6 |
 | Bone Spring | 30d | modified Arps | 0 | n/a | n/a |
 | Bone Spring | 30d | Duong | 0 | n/a | n/a |
-| Bone Spring | 60d | current app | 222 | 37.8 | 11.4 |
+| Bone Spring | 60d | current app | 222 | 48.6 | 31.5 |
 | Bone Spring | 60d | flow regime | 222 | 52.4 | -42.0 |
 | Bone Spring | 60d | flow blend | 222 | 37.8 | 11.4 |
 | Bone Spring | 60d | modified Arps | 214 | 57.6 | 37.3 |
@@ -837,7 +837,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Bone Spring | 180d | current app | 222 | 19.7 | 1.7 |
 | Bone Spring | 180d | flow regime | 222 | 23.4 | -3.1 |
 | Bone Spring | 180d | flow blend | 222 | 18.0 | 0.9 |
-| Bone Spring | 180d | modified Arps | 222 | 44.2 | 31.9 |
+| Bone Spring | 180d | modified Arps | 222 | 44.3 | 31.9 |
 | Bone Spring | 180d | Duong | 222 | 23.7 | 9.5 |
 | Wolfcamp | 30d | current app | 240 | 41.1 | -8.3 |
 | Wolfcamp | 30d | flow regime | 240 | 79.3 | -79.3 |
@@ -850,18 +850,18 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Wolfcamp | 60d | modified Arps | 220 | 70.6 | 48.4 |
 | Wolfcamp | 60d | Duong | 0 | n/a | n/a |
 | Wolfcamp | 90d | current app | 240 | 30.5 | -15.8 |
-| Wolfcamp | 90d | flow regime | 240 | 35.0 | -24.5 |
+| Wolfcamp | 90d | flow regime | 240 | 34.9 | -24.5 |
 | Wolfcamp | 90d | flow blend | 240 | 30.4 | -15.3 |
 | Wolfcamp | 90d | modified Arps | 230 | 68.0 | 62.9 |
 | Wolfcamp | 90d | Duong | 218 | 46.2 | 31.7 |
-| Wolfcamp | 180d | current app | 240 | 15.8 | -8.1 |
+| Wolfcamp | 180d | current app | 240 | 15.8 | -8.0 |
 | Wolfcamp | 180d | flow regime | 240 | 22.2 | 2.5 |
 | Wolfcamp | 180d | flow blend | 240 | 16.2 | -7.2 |
 | Wolfcamp | 180d | modified Arps | 239 | 53.7 | 50.4 |
 | Wolfcamp | 180d | Duong | 238 | 23.2 | 6.9 |
 | Eagle Ford | 30d | current app | 240 | 37.0 | -10.8 |
 | Eagle Ford | 30d | flow regime | 240 | 56.8 | -54.9 |
-| Eagle Ford | 30d | flow blend | 240 | 38.1 | -13.1 |
+| Eagle Ford | 30d | flow blend | 240 | 37.1 | -12.8 |
 | Eagle Ford | 30d | modified Arps | 0 | n/a | n/a |
 | Eagle Ford | 30d | Duong | 0 | n/a | n/a |
 | Eagle Ford | 60d | current app | 240 | 25.8 | -16.0 |
@@ -873,9 +873,9 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Eagle Ford | 90d | flow regime | 240 | 39.0 | 15.4 |
 | Eagle Ford | 90d | flow blend | 240 | 17.5 | -7.7 |
 | Eagle Ford | 90d | modified Arps | 240 | 82.9 | 78.8 |
-| Eagle Ford | 90d | Duong | 235 | 36.0 | 18.0 |
+| Eagle Ford | 90d | Duong | 235 | 36.1 | 18.0 |
 | Eagle Ford | 180d | current app | 240 | 10.1 | -1.9 |
-| Eagle Ford | 180d | flow regime | 240 | 32.3 | 21.9 |
+| Eagle Ford | 180d | flow regime | 240 | 32.3 | 22.0 |
 | Eagle Ford | 180d | flow blend | 240 | 10.1 | -1.9 |
 | Eagle Ford | 180d | modified Arps | 240 | 28.5 | 11.7 |
 | Eagle Ford | 180d | Duong | 240 | 17.2 | 5.6 |
@@ -890,15 +890,15 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Middle Bakken | 60d | modified Arps | 109 | 50.7 | -3.2 |
 | Middle Bakken | 60d | Duong | 0 | n/a | n/a |
 | Middle Bakken | 90d | current app | 120 | 25.5 | -14.2 |
-| Middle Bakken | 90d | flow regime | 120 | 32.1 | 7.6 |
+| Middle Bakken | 90d | flow regime | 120 | 32.2 | 7.6 |
 | Middle Bakken | 90d | flow blend | 120 | 25.9 | -13.7 |
 | Middle Bakken | 90d | modified Arps | 115 | 50.0 | -1.5 |
 | Middle Bakken | 90d | Duong | 108 | 42.6 | 6.5 |
 | Middle Bakken | 180d | current app | 120 | 23.6 | -5.8 |
 | Middle Bakken | 180d | flow regime | 120 | 32.5 | 19.0 |
 | Middle Bakken | 180d | flow blend | 120 | 23.6 | -5.8 |
-| Middle Bakken | 180d | modified Arps | 120 | 30.6 | 13.2 |
-| Middle Bakken | 180d | Duong | 120 | 32.6 | 19.2 |
+| Middle Bakken | 180d | modified Arps | 120 | 30.7 | 13.2 |
+| Middle Bakken | 180d | Duong | 120 | 32.6 | 19.3 |
 | Three Forks | 30d | current app | 120 | 24.6 | -8.2 |
 | Three Forks | 30d | flow regime | 120 | 37.7 | -31.0 |
 | Three Forks | 30d | flow blend | 120 | 26.6 | -8.6 |
@@ -906,7 +906,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Three Forks | 30d | Duong | 0 | n/a | n/a |
 | Three Forks | 60d | current app | 120 | 28.3 | -17.0 |
 | Three Forks | 60d | flow regime | 120 | 42.0 | 8.3 |
-| Three Forks | 60d | flow blend | 120 | 28.9 | -13.3 |
+| Three Forks | 60d | flow blend | 120 | 28.8 | -13.3 |
 | Three Forks | 60d | modified Arps | 109 | 54.4 | 14.3 |
 | Three Forks | 60d | Duong | 0 | n/a | n/a |
 | Three Forks | 90d | current app | 120 | 23.1 | -11.8 |
@@ -918,7 +918,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Three Forks | 180d | flow regime | 120 | 36.2 | 27.1 |
 | Three Forks | 180d | flow blend | 120 | 19.1 | 1.6 |
 | Three Forks | 180d | modified Arps | 120 | 31.3 | 12.0 |
-| Three Forks | 180d | Duong | 120 | 30.9 | 24.0 |
+| Three Forks | 180d | Duong | 120 | 31.0 | 24.0 |
 | Midland | 30d | current app | 240 | 30.2 | -9.7 |
 | Midland | 30d | flow regime | 240 | 56.9 | -55.9 |
 | Midland | 30d | flow blend | 240 | 30.2 | -9.7 |
@@ -937,8 +937,8 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Midland | 180d | current app | 240 | 12.4 | -1.9 |
 | Midland | 180d | flow regime | 240 | 28.4 | 23.6 |
 | Midland | 180d | flow blend | 240 | 12.1 | 0.2 |
-| Midland | 180d | modified Arps | 240 | 31.4 | 1.1 |
-| Midland | 180d | Duong | 240 | 15.8 | 1.1 |
+| Midland | 180d | modified Arps | 240 | 31.5 | 1.1 |
+| Midland | 180d | Duong | 240 | 15.8 | 1.0 |
 | DJ Basin | 30d | current app | 120 | 40.9 | -13.8 |
 | DJ Basin | 30d | flow regime | 120 | 61.3 | -56.5 |
 | DJ Basin | 30d | flow blend | 120 | 40.9 | -13.8 |
@@ -949,7 +949,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | DJ Basin | 60d | flow blend | 120 | 30.2 | -11.4 |
 | DJ Basin | 60d | modified Arps | 120 | 101.6 | 101.6 |
 | DJ Basin | 60d | Duong | 0 | n/a | n/a |
-| DJ Basin | 90d | current app | 120 | 18.4 | 0.7 |
+| DJ Basin | 90d | current app | 120 | 18.5 | 0.7 |
 | DJ Basin | 90d | flow regime | 120 | 31.4 | 21.1 |
 | DJ Basin | 90d | flow blend | 120 | 18.6 | 2.2 |
 | DJ Basin | 90d | modified Arps | 120 | 113.9 | 113.9 |
@@ -957,7 +957,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | DJ Basin | 180d | current app | 120 | 18.0 | 14.9 |
 | DJ Basin | 180d | flow regime | 120 | 40.1 | 40.1 |
 | DJ Basin | 180d | flow blend | 120 | 19.0 | 16.7 |
-| DJ Basin | 180d | modified Arps | 120 | 66.3 | 66.3 |
+| DJ Basin | 180d | modified Arps | 120 | 66.4 | 66.4 |
 | DJ Basin | 180d | Duong | 120 | 31.8 | 31.8 |
 
 **late-life EUR.** Median absolute percent error and signed-median bias.
@@ -969,13 +969,13 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Bone Spring | 30d | flow blend | 222 | 41.9 | -9.2 |
 | Bone Spring | 30d | modified Arps | 0 | n/a | n/a |
 | Bone Spring | 30d | Duong | 0 | n/a | n/a |
-| Bone Spring | 60d | current app | 222 | 43.8 | -4.3 |
+| Bone Spring | 60d | current app | 222 | 49.2 | 19.0 |
 | Bone Spring | 60d | flow regime | 222 | 77.5 | -74.7 |
 | Bone Spring | 60d | flow blend | 222 | 43.8 | -4.3 |
 | Bone Spring | 60d | modified Arps | 214 | 262.9 | 262.9 |
 | Bone Spring | 60d | Duong | 0 | n/a | n/a |
 | Bone Spring | 90d | current app | 222 | 41.2 | -10.5 |
-| Bone Spring | 90d | flow regime | 222 | 64.3 | -61.1 |
+| Bone Spring | 90d | flow regime | 222 | 64.3 | -61.2 |
 | Bone Spring | 90d | flow blend | 222 | 41.5 | -10.6 |
 | Bone Spring | 90d | modified Arps | 221 | 328.8 | 328.8 |
 | Bone Spring | 90d | Duong | 211 | 89.1 | 38.0 |
@@ -983,9 +983,9 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Bone Spring | 180d | flow regime | 222 | 46.2 | -36.6 |
 | Bone Spring | 180d | flow blend | 222 | 34.4 | 0.1 |
 | Bone Spring | 180d | modified Arps | 222 | 100.0 | 43.5 |
-| Bone Spring | 180d | Duong | 222 | 63.3 | -4.3 |
+| Bone Spring | 180d | Duong | 222 | 63.3 | -4.4 |
 | Wolfcamp | 30d | current app | 240 | 44.7 | -11.3 |
-| Wolfcamp | 30d | flow regime | 240 | 96.0 | -96.0 |
+| Wolfcamp | 30d | flow regime | 240 | 95.9 | -95.9 |
 | Wolfcamp | 30d | flow blend | 240 | 44.7 | -11.3 |
 | Wolfcamp | 30d | modified Arps | 0 | n/a | n/a |
 | Wolfcamp | 30d | Duong | 0 | n/a | n/a |
@@ -1001,12 +1001,12 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Wolfcamp | 90d | Duong | 218 | 72.4 | 1.6 |
 | Wolfcamp | 180d | current app | 240 | 31.1 | -12.6 |
 | Wolfcamp | 180d | flow regime | 240 | 40.2 | -26.3 |
-| Wolfcamp | 180d | flow blend | 240 | 31.6 | -14.4 |
+| Wolfcamp | 180d | flow blend | 240 | 31.5 | -14.4 |
 | Wolfcamp | 180d | modified Arps | 239 | 192.5 | 192.5 |
-| Wolfcamp | 180d | Duong | 238 | 57.2 | -17.4 |
+| Wolfcamp | 180d | Duong | 238 | 57.2 | -17.3 |
 | Eagle Ford | 30d | current app | 240 | 32.9 | -6.3 |
 | Eagle Ford | 30d | flow regime | 240 | 82.9 | -82.7 |
-| Eagle Ford | 30d | flow blend | 240 | 35.0 | -13.6 |
+| Eagle Ford | 30d | flow blend | 240 | 33.5 | -12.2 |
 | Eagle Ford | 30d | modified Arps | 0 | n/a | n/a |
 | Eagle Ford | 30d | Duong | 0 | n/a | n/a |
 | Eagle Ford | 60d | current app | 240 | 33.9 | -16.9 |
@@ -1024,7 +1024,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Eagle Ford | 180d | flow blend | 240 | 16.4 | -2.3 |
 | Eagle Ford | 180d | modified Arps | 240 | 58.7 | -15.1 |
 | Eagle Ford | 180d | Duong | 240 | 43.2 | -30.1 |
-| Middle Bakken | 30d | current app | 120 | 31.1 | -9.8 |
+| Middle Bakken | 30d | current app | 120 | 31.0 | -9.8 |
 | Middle Bakken | 30d | flow regime | 120 | 72.6 | -69.7 |
 | Middle Bakken | 30d | flow blend | 120 | 33.0 | -11.4 |
 | Middle Bakken | 30d | modified Arps | 0 | n/a | n/a |
@@ -1034,14 +1034,14 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Middle Bakken | 60d | flow blend | 120 | 37.1 | -26.4 |
 | Middle Bakken | 60d | modified Arps | 109 | 79.6 | -41.3 |
 | Middle Bakken | 60d | Duong | 0 | n/a | n/a |
-| Middle Bakken | 90d | current app | 120 | 34.8 | -18.9 |
+| Middle Bakken | 90d | current app | 120 | 34.8 | -18.8 |
 | Middle Bakken | 90d | flow regime | 120 | 53.9 | -1.5 |
 | Middle Bakken | 90d | flow blend | 120 | 35.7 | -19.2 |
 | Middle Bakken | 90d | modified Arps | 115 | 74.9 | -33.9 |
 | Middle Bakken | 90d | Duong | 108 | 77.2 | -25.3 |
-| Middle Bakken | 180d | current app | 120 | 32.3 | -9.8 |
-| Middle Bakken | 180d | flow regime | 120 | 54.9 | 3.5 |
-| Middle Bakken | 180d | flow blend | 120 | 32.3 | -9.8 |
+| Middle Bakken | 180d | current app | 120 | 32.3 | -9.7 |
+| Middle Bakken | 180d | flow regime | 120 | 54.9 | 3.6 |
+| Middle Bakken | 180d | flow blend | 120 | 32.3 | -9.7 |
 | Middle Bakken | 180d | modified Arps | 120 | 55.2 | -20.3 |
 | Middle Bakken | 180d | Duong | 120 | 73.2 | 4.0 |
 | Three Forks | 30d | current app | 120 | 31.5 | -10.6 |
@@ -1055,7 +1055,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Three Forks | 60d | modified Arps | 109 | 89.1 | -19.8 |
 | Three Forks | 60d | Duong | 0 | n/a | n/a |
 | Three Forks | 90d | current app | 120 | 31.8 | -15.7 |
-| Three Forks | 90d | flow regime | 120 | 60.6 | -0.6 |
+| Three Forks | 90d | flow regime | 120 | 60.6 | -0.5 |
 | Three Forks | 90d | flow blend | 120 | 31.8 | -15.7 |
 | Three Forks | 90d | modified Arps | 118 | 83.8 | 2.1 |
 | Three Forks | 90d | Duong | 107 | 72.4 | -4.3 |
@@ -1079,7 +1079,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | Midland | 90d | flow blend | 240 | 26.6 | -6.0 |
 | Midland | 90d | modified Arps | 240 | 508.4 | 508.4 |
 | Midland | 90d | Duong | 238 | 59.6 | -0.2 |
-| Midland | 180d | current app | 240 | 19.3 | -2.4 |
+| Midland | 180d | current app | 240 | 19.3 | -2.3 |
 | Midland | 180d | flow regime | 240 | 37.4 | 16.5 |
 | Midland | 180d | flow blend | 240 | 19.2 | -1.6 |
 | Midland | 180d | modified Arps | 240 | 62.1 | -34.3 |
@@ -1101,7 +1101,7 @@ Gas cells adopted: bone_spring 60d (flow_blend), midland 180d (flow_blend), midl
 | DJ Basin | 90d | Duong | 120 | 62.3 | 20.5 |
 | DJ Basin | 180d | current app | 120 | 16.5 | 13.7 |
 | DJ Basin | 180d | flow regime | 120 | 38.8 | 34.4 |
-| DJ Basin | 180d | flow blend | 120 | 16.9 | 14.7 |
+| DJ Basin | 180d | flow blend | 120 | 16.8 | 14.7 |
 | DJ Basin | 180d | modified Arps | 120 | 78.9 | 71.2 |
 | DJ Basin | 180d | Duong | 120 | 41.2 | -11.7 |
 
@@ -1124,8 +1124,8 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Bone Spring | 30d | Duong | 222 | 0 | n/a | n/a |
 | Bone Spring | 30d | SEPD | 222 | 0 | n/a | n/a |
 | Bone Spring | 30d | flow regime | 222 | 222 | 81.8 | -81.3 |
-| Bone Spring | 30d | flow blend | 222 | 222 | 57.6 | -26.8 |
-| Bone Spring | 60d | current app | 222 | 222 | 43.4 | -5.5 |
+| Bone Spring | 30d | flow blend | 222 | 222 | 56.6 | -25.7 |
+| Bone Spring | 60d | current app | 222 | 222 | 43.8 | 0.1 |
 | Bone Spring | 60d | modified Arps | 222 | 214 | 42.8 | -1.2 |
 | Bone Spring | 60d | Duong | 222 | 0 | n/a | n/a |
 | Bone Spring | 60d | SEPD | 222 | 0 | n/a | n/a |
@@ -1142,26 +1142,26 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Bone Spring | 180d | Duong | 222 | 222 | 30.6 | -0.1 |
 | Bone Spring | 180d | SEPD | 222 | 222 | 39.8 | 15.6 |
 | Bone Spring | 180d | flow regime | 222 | 222 | 27.9 | -22.2 |
-| Bone Spring | 180d | flow blend | 222 | 222 | 25.6 | -7.9 |
+| Bone Spring | 180d | flow blend | 222 | 222 | 25.7 | -7.0 |
 | Wolfcamp | 30d | current app | 238 | 238 | 45.8 | -19.9 |
 | Wolfcamp | 30d | modified Arps | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | Duong | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | SEPD | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | flow regime | 238 | 238 | 83.2 | -83.2 |
 | Wolfcamp | 30d | flow blend | 238 | 238 | 46.7 | -19.9 |
-| Wolfcamp | 60d | current app | 238 | 238 | 53.6 | -23.1 |
+| Wolfcamp | 60d | current app | 238 | 238 | 50.5 | -25.8 |
 | Wolfcamp | 60d | modified Arps | 238 | 217 | 56.7 | 13.8 |
 | Wolfcamp | 60d | Duong | 238 | 0 | n/a | n/a |
 | Wolfcamp | 60d | SEPD | 238 | 0 | n/a | n/a |
 | Wolfcamp | 60d | flow regime | 238 | 238 | 62.1 | -60.6 |
-| Wolfcamp | 60d | flow blend | 238 | 238 | 50.3 | -30.7 |
+| Wolfcamp | 60d | flow blend | 238 | 238 | 50.5 | -25.8 |
 | Wolfcamp | 90d | current app | 238 | 238 | 40.3 | -14.3 |
 | Wolfcamp | 90d | modified Arps | 238 | 228 | 49.1 | 24.5 |
 | Wolfcamp | 90d | Duong | 238 | 215 | 51.2 | 19.4 |
 | Wolfcamp | 90d | SEPD | 238 | 215 | 50.0 | 30.8 |
 | Wolfcamp | 90d | flow regime | 238 | 238 | 48.1 | -41.5 |
-| Wolfcamp | 90d | flow blend | 238 | 238 | 41.4 | -18.3 |
-| Wolfcamp | 180d | current app | 238 | 238 | 31.9 | -9.7 |
+| Wolfcamp | 90d | flow blend | 238 | 238 | 41.3 | -15.4 |
+| Wolfcamp | 180d | current app | 238 | 238 | 34.2 | -9.2 |
 | Wolfcamp | 180d | modified Arps | 238 | 237 | 36.8 | 19.3 |
 | Wolfcamp | 180d | Duong | 238 | 235 | 32.9 | 7.7 |
 | Wolfcamp | 180d | SEPD | 238 | 235 | 39.5 | 21.6 |
@@ -1172,7 +1172,7 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Eagle Ford | 30d | Duong | 239 | 0 | n/a | n/a |
 | Eagle Ford | 30d | SEPD | 239 | 0 | n/a | n/a |
 | Eagle Ford | 30d | flow regime | 239 | 239 | 69.1 | -69.1 |
-| Eagle Ford | 30d | flow blend | 239 | 239 | 44.4 | -25.2 |
+| Eagle Ford | 30d | flow blend | 239 | 239 | 43.0 | -23.0 |
 | Eagle Ford | 60d | current app | 239 | 239 | 33.9 | -19.0 |
 | Eagle Ford | 60d | modified Arps | 239 | 238 | 69.8 | 45.2 |
 | Eagle Ford | 60d | Duong | 239 | 0 | n/a | n/a |
@@ -1214,7 +1214,7 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Middle Bakken | 180d | Duong | 120 | 120 | 40.0 | 13.3 |
 | Middle Bakken | 180d | SEPD | 120 | 120 | 47.0 | 11.6 |
 | Middle Bakken | 180d | flow regime | 120 | 120 | 27.8 | -9.3 |
-| Middle Bakken | 180d | flow blend | 120 | 120 | 30.9 | -9.2 |
+| Middle Bakken | 180d | flow blend | 120 | 120 | 31.4 | -12.5 |
 | Three Forks | 30d | current app | 120 | 120 | 43.1 | -13.0 |
 | Three Forks | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | Three Forks | 30d | Duong | 120 | 0 | n/a | n/a |
@@ -1245,24 +1245,24 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Midland | 30d | SEPD | 240 | 0 | n/a | n/a |
 | Midland | 30d | flow regime | 240 | 240 | 81.0 | -80.8 |
 | Midland | 30d | flow blend | 240 | 240 | 44.3 | -17.3 |
-| Midland | 60d | current app | 240 | 240 | 38.7 | -15.4 |
+| Midland | 60d | current app | 240 | 240 | 46.9 | 2.2 |
 | Midland | 60d | modified Arps | 240 | 237 | 48.3 | 16.5 |
 | Midland | 60d | Duong | 240 | 0 | n/a | n/a |
 | Midland | 60d | SEPD | 240 | 0 | n/a | n/a |
 | Midland | 60d | flow regime | 240 | 240 | 53.7 | -50.5 |
-| Midland | 60d | flow blend | 240 | 240 | 38.7 | -15.4 |
-| Midland | 90d | current app | 240 | 240 | 34.5 | 2.3 |
+| Midland | 60d | flow blend | 240 | 240 | 46.9 | 2.2 |
+| Midland | 90d | current app | 240 | 240 | 40.2 | 8.5 |
 | Midland | 90d | modified Arps | 240 | 239 | 47.1 | 26.3 |
 | Midland | 90d | Duong | 240 | 237 | 52.5 | 8.0 |
 | Midland | 90d | SEPD | 240 | 237 | 50.0 | 28.9 |
 | Midland | 90d | flow regime | 240 | 240 | 40.1 | -35.8 |
-| Midland | 90d | flow blend | 240 | 240 | 34.5 | 2.3 |
-| Midland | 180d | current app | 240 | 240 | 25.7 | -2.1 |
+| Midland | 90d | flow blend | 240 | 240 | 40.2 | 8.5 |
+| Midland | 180d | current app | 240 | 240 | 35.5 | 14.1 |
 | Midland | 180d | modified Arps | 240 | 239 | 41.7 | 24.6 |
 | Midland | 180d | Duong | 240 | 239 | 32.1 | -4.1 |
 | Midland | 180d | SEPD | 240 | 239 | 46.6 | 30.8 |
 | Midland | 180d | flow regime | 240 | 240 | 26.0 | -17.0 |
-| Midland | 180d | flow blend | 240 | 240 | 25.7 | -2.1 |
+| Midland | 180d | flow blend | 240 | 240 | 30.1 | 6.0 |
 | DJ Basin | 30d | current app | 120 | 120 | 41.8 | -7.5 |
 | DJ Basin | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | Duong | 120 | 0 | n/a | n/a |
@@ -1274,7 +1274,7 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | DJ Basin | 60d | Duong | 120 | 0 | n/a | n/a |
 | DJ Basin | 60d | SEPD | 120 | 0 | n/a | n/a |
 | DJ Basin | 60d | flow regime | 120 | 120 | 54.2 | -52.5 |
-| DJ Basin | 60d | flow blend | 120 | 120 | 50.0 | -8.8 |
+| DJ Basin | 60d | flow blend | 120 | 120 | 47.5 | -7.9 |
 | DJ Basin | 90d | current app | 120 | 120 | 38.5 | 13.0 |
 | DJ Basin | 90d | modified Arps | 120 | 120 | 37.7 | 14.8 |
 | DJ Basin | 90d | Duong | 120 | 118 | 91.6 | 91.6 |
@@ -1297,8 +1297,8 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Bone Spring | 30d | Duong | 222 | 0 | n/a | n/a |
 | Bone Spring | 30d | SEPD | 222 | 0 | n/a | n/a |
 | Bone Spring | 30d | flow regime | 222 | 215 | 96.8 | -96.8 |
-| Bone Spring | 30d | flow blend | 222 | 215 | 65.1 | -38.8 |
-| Bone Spring | 60d | current app | 222 | 215 | 49.3 | -18.0 |
+| Bone Spring | 30d | flow blend | 222 | 215 | 64.7 | -38.8 |
+| Bone Spring | 60d | current app | 222 | 215 | 52.1 | -12.6 |
 | Bone Spring | 60d | modified Arps | 222 | 208 | 99.5 | 76.5 |
 | Bone Spring | 60d | Duong | 222 | 0 | n/a | n/a |
 | Bone Spring | 60d | SEPD | 222 | 0 | n/a | n/a |
@@ -1315,26 +1315,26 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Bone Spring | 180d | Duong | 222 | 215 | 78.7 | -14.2 |
 | Bone Spring | 180d | SEPD | 222 | 215 | 237.0 | 237.0 |
 | Bone Spring | 180d | flow regime | 222 | 215 | 61.7 | -61.7 |
-| Bone Spring | 180d | flow blend | 222 | 215 | 46.7 | -27.5 |
+| Bone Spring | 180d | flow blend | 222 | 215 | 45.2 | -21.0 |
 | Wolfcamp | 30d | current app | 238 | 229 | 54.9 | -23.0 |
 | Wolfcamp | 30d | modified Arps | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | Duong | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | SEPD | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | flow regime | 238 | 229 | 96.5 | -96.5 |
 | Wolfcamp | 30d | flow blend | 238 | 229 | 55.9 | -23.5 |
-| Wolfcamp | 60d | current app | 238 | 229 | 63.9 | -31.7 |
+| Wolfcamp | 60d | current app | 238 | 229 | 61.6 | -38.2 |
 | Wolfcamp | 60d | modified Arps | 238 | 209 | 104.0 | 104.0 |
 | Wolfcamp | 60d | Duong | 238 | 0 | n/a | n/a |
 | Wolfcamp | 60d | SEPD | 238 | 0 | n/a | n/a |
 | Wolfcamp | 60d | flow regime | 238 | 229 | 82.6 | -81.6 |
-| Wolfcamp | 60d | flow blend | 238 | 229 | 62.4 | -45.8 |
+| Wolfcamp | 60d | flow blend | 238 | 229 | 61.6 | -38.2 |
 | Wolfcamp | 90d | current app | 238 | 229 | 53.3 | -15.0 |
 | Wolfcamp | 90d | modified Arps | 238 | 219 | 118.0 | 118.0 |
 | Wolfcamp | 90d | Duong | 238 | 207 | 86.8 | -7.1 |
 | Wolfcamp | 90d | SEPD | 238 | 207 | 327.9 | 327.9 |
 | Wolfcamp | 90d | flow regime | 238 | 229 | 73.8 | -72.9 |
-| Wolfcamp | 90d | flow blend | 238 | 229 | 54.6 | -29.7 |
-| Wolfcamp | 180d | current app | 238 | 229 | 43.1 | -19.8 |
+| Wolfcamp | 90d | flow blend | 238 | 229 | 55.2 | -18.1 |
+| Wolfcamp | 180d | current app | 238 | 229 | 45.6 | -13.2 |
 | Wolfcamp | 180d | modified Arps | 238 | 228 | 94.2 | 83.6 |
 | Wolfcamp | 180d | Duong | 238 | 226 | 76.4 | -15.5 |
 | Wolfcamp | 180d | SEPD | 238 | 226 | 256.8 | 256.8 |
@@ -1345,7 +1345,7 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Eagle Ford | 30d | Duong | 239 | 0 | n/a | n/a |
 | Eagle Ford | 30d | SEPD | 239 | 0 | n/a | n/a |
 | Eagle Ford | 30d | flow regime | 239 | 227 | 94.6 | -94.6 |
-| Eagle Ford | 30d | flow blend | 239 | 227 | 43.0 | -28.9 |
+| Eagle Ford | 30d | flow blend | 239 | 227 | 42.4 | -25.1 |
 | Eagle Ford | 60d | current app | 239 | 227 | 37.4 | -23.9 |
 | Eagle Ford | 60d | modified Arps | 239 | 226 | 167.9 | 167.9 |
 | Eagle Ford | 60d | Duong | 239 | 0 | n/a | n/a |
@@ -1387,7 +1387,7 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Middle Bakken | 180d | Duong | 120 | 120 | 84.1 | -34.4 |
 | Middle Bakken | 180d | SEPD | 120 | 120 | 91.7 | 5.8 |
 | Middle Bakken | 180d | flow regime | 120 | 120 | 56.8 | -54.5 |
-| Middle Bakken | 180d | flow blend | 120 | 120 | 49.6 | -21.1 |
+| Middle Bakken | 180d | flow blend | 120 | 120 | 43.2 | -20.3 |
 | Three Forks | 30d | current app | 120 | 120 | 50.9 | -25.9 |
 | Three Forks | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | Three Forks | 30d | Duong | 120 | 0 | n/a | n/a |
@@ -1418,24 +1418,24 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | Midland | 30d | SEPD | 240 | 0 | n/a | n/a |
 | Midland | 30d | flow regime | 240 | 237 | 97.5 | -97.5 |
 | Midland | 30d | flow blend | 240 | 237 | 57.4 | -22.3 |
-| Midland | 60d | current app | 240 | 237 | 51.1 | -29.2 |
+| Midland | 60d | current app | 240 | 237 | 54.4 | -3.0 |
 | Midland | 60d | modified Arps | 240 | 234 | 75.2 | 27.3 |
 | Midland | 60d | Duong | 240 | 0 | n/a | n/a |
 | Midland | 60d | SEPD | 240 | 0 | n/a | n/a |
 | Midland | 60d | flow regime | 240 | 237 | 81.0 | -80.1 |
-| Midland | 60d | flow blend | 240 | 237 | 51.1 | -29.2 |
-| Midland | 90d | current app | 240 | 237 | 46.8 | -15.3 |
+| Midland | 60d | flow blend | 240 | 237 | 54.4 | -3.0 |
+| Midland | 90d | current app | 240 | 237 | 51.5 | -6.4 |
 | Midland | 90d | modified Arps | 240 | 236 | 82.2 | 33.9 |
 | Midland | 90d | Duong | 240 | 234 | 85.5 | -53.9 |
 | Midland | 90d | SEPD | 240 | 234 | 151.7 | 151.7 |
 | Midland | 90d | flow regime | 240 | 237 | 74.0 | -73.7 |
-| Midland | 90d | flow blend | 240 | 237 | 46.8 | -15.3 |
-| Midland | 180d | current app | 240 | 237 | 48.9 | -24.9 |
+| Midland | 90d | flow blend | 240 | 237 | 51.5 | -6.4 |
+| Midland | 180d | current app | 240 | 237 | 53.0 | 2.9 |
 | Midland | 180d | modified Arps | 240 | 236 | 85.1 | 7.1 |
 | Midland | 180d | Duong | 240 | 236 | 78.3 | -61.9 |
 | Midland | 180d | SEPD | 240 | 236 | 113.4 | 113.4 |
 | Midland | 180d | flow regime | 240 | 237 | 62.9 | -62.0 |
-| Midland | 180d | flow blend | 240 | 237 | 48.9 | -24.9 |
+| Midland | 180d | flow blend | 240 | 237 | 54.1 | -8.2 |
 | DJ Basin | 30d | current app | 120 | 108 | 62.2 | -20.7 |
 | DJ Basin | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | Duong | 120 | 0 | n/a | n/a |
@@ -1447,7 +1447,7 @@ A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 
 | DJ Basin | 60d | Duong | 120 | 0 | n/a | n/a |
 | DJ Basin | 60d | SEPD | 120 | 0 | n/a | n/a |
 | DJ Basin | 60d | flow regime | 120 | 108 | 73.1 | -72.3 |
-| DJ Basin | 60d | flow blend | 120 | 108 | 56.8 | -25.1 |
+| DJ Basin | 60d | flow blend | 120 | 108 | 55.8 | -20.7 |
 | DJ Basin | 90d | current app | 120 | 108 | 46.0 | 1.0 |
 | DJ Basin | 90d | modified Arps | 120 | 108 | 138.5 | 138.5 |
 | DJ Basin | 90d | Duong | 120 | 106 | 449.8 | 449.8 |

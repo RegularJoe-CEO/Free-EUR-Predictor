@@ -700,7 +700,7 @@ Historical audit of the 227-well cache (Wolfcamp, Bone Spring, Middle Bakken, an
 * **Duong** — `q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )`, with m in (1.001, 1.70] and a in (0, 10]. Needs at least three positive rates.
 * **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.
 * **flow regime** — transient linear flow `q(t) = q1 * t^(-n)` with n near 0.5, then exponential or low-b hyperbolic decline after `t_elf`. The early window sets q1 and n. `t_elf` and the post-boundary decline are a held-out per-play prior from training wells whose full history shows the regime change (5-fold by well, seed 4860). EUR is the integral to 50 per day or 30 years, not the 36-month ratio.
-* **flow blend** — `(1 - w)` times the current app plus `w` times the flow regime. `w` for a fold is fit on the other folds only, and each training well's flow prior also excludes that well's own fold. A weight that raises any training horizon by more than 2 points is dropped. The current app keeps a play and window only when the held-out late-life EUR falls by at least 2 points and no horizon is more than 2 points worse. The reported blend EUR is that volume blend, not a second integral of the drawn curve.
+* **flow blend** — `(1 - w)` times the current app plus `w` times the flow regime. `w` for a fold is fit on the other folds only, and each training well's flow prior also excludes that well's own fold. A weight that raises any training horizon by more than 2 points, or grows training late-life EUR absolute bias by more than 10 points, is dropped. The page ships the same rule on every well of the play. `src/play_priors.json` is not that file and is left as the full-sample structural prior. The current app keeps a play and window only when the held-out late-life EUR falls by at least 2 points, no horizon is more than 2 points worse, held-out EUR absolute bias does not grow by more than 10 points, and a play that has wells under 108 months does not get worse on the 108-month subset. The reported blend EUR is that volume blend, not a second integral of the drawn curve.
 
 Percent error is `(forecast - actual) / actual * 100`. Positive means the forecast is high. Median percent error in the tables is the median of the absolute percent errors. Bias is the median of the signed percent errors. P10 and P90 are the 10th and 90th percentiles of the signed errors. A well counts as scored only when that model returned a finite forecast and the actual is positive. `Wells` is every cached well in the play. `Scored` is the subset with a forecast.
 
@@ -815,10 +815,14 @@ def main():
     )
     errors, references = run_hindcast(wells, production, app_priors=app_priors)
     errors, eur_ratio_rows = apply_eur_ratios(errors)
-    from backtest.flow_regime import apply_adoption, attach_flow, merge_stream_adoption, _weights_map
+    from backtest.flow_regime import (
+        apply_adoption, attach_flow, merge_stream_adoption, _shipped_map, _weights_map,
+    )
 
     errors, flow_adopted, flow_full, flow_report = attach_flow(errors, wells, production)
-    merge_stream_adoption("oil", flow_adopted, flow_full, _weights_map(flow_report))
+    merge_stream_adoption(
+        "oil", flow_adopted, flow_full, _weights_map(flow_report), _shipped_map(flow_report),
+    )
     score_errors = apply_adoption(errors, errors, flow_adopted)
     table = scoreboard_table(score_errors)
     texas_errors = errors[errors["play"].isin(list(TEXAS_PLAYS))]

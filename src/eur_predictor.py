@@ -767,7 +767,7 @@ class EURPredictor:
                         reason = reason[: reason.index(marker)]
                     reason += (
                         f" Blended with linear-then-boundary flow. The flow share is {cell['weight']:.0%}, "
-                        f"chosen on the other wells of the play. The switch is day {cell['t_elf']:.0f}, "
+                        f"the full-play choice of the same rule the held-out folds use. The switch is day {cell['t_elf']:.0f}, "
                         f"then decline {cell['d']:.5f} per day, b={cell['b']:.1f}. "
                         "EUR is the integral of the blend. P50 is corrected once from the held-out bias."
                     )

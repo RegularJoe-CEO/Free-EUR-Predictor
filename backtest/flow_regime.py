@@ -56,6 +56,11 @@ TARGETS = ("12m", "24m", "36m", "eur")
 # and no horizon is worse by more than ADOPT_SLACK. Both bars are 2 points.
 ADOPT_SLACK = 2.0
 ADOPT_WIN = 2.0
+# A heavier blend that swings the signed EUR bias by more than this is rejected.
+# The training search then keeps a lighter weight that still fits the other limits.
+BIAS_GROWTH = 10.0
+# Plays with wells on both sides of this age have a long-history EUR subset.
+LONG_MONTHS = 108.0
 DEFAULT_PRIOR = {
     "t_elf": 730.0,
     "d": float(-np.log(1.0 - 0.20) / 365.0),
@@ -459,41 +464,73 @@ def _actuals(errors):
     return table
 
 
-def _median_abs(values):
+def _finite(values):
     arr = np.asarray(list(values), dtype=float)
-    arr = arr[np.isfinite(arr)]
+    return arr[np.isfinite(arr)]
+
+
+def _median_abs(values):
+    arr = _finite(values)
     if len(arr) == 0:
         return None
     return float(np.median(np.abs(arr)))
+
+
+def _median_signed(values):
+    arr = _finite(values)
+    if len(arr) == 0:
+        return None
+    return float(np.median(arr))
+
+
+def _bias_within_cap(candidate, baseline):
+    """True when absolute signed-median EUR bias does not grow by more than 10 points."""
+    if candidate is None or baseline is None:
+        return True
+    return abs(candidate) <= abs(baseline) + BIAS_GROWTH + 1e-9
+
+
+def _blend_errors(train, weight, target):
+    errors = []
+    for row in train:
+        app_err = row["app"][target]
+        flow_err = row["flow"][target]
+        if not np.isfinite(app_err) or not np.isfinite(flow_err):
+            errors.append(np.nan)
+        else:
+            errors.append((1.0 - weight) * app_err + weight * flow_err)
+    return errors
 
 
 def choose_blend_weight(train):
     """Weight on the flow-regime forecast. 0 leaves the current app.
 
     ``train`` is a list of ``{"app": {target: error}, "flow": {target: error}}``.
-    Blended percent error is the same weighted sum, because both errors share
-    an actual. A weight that raises any training horizon by more than 2 points
-    is dropped. The lowest training EUR median absolute error wins.
+    The caller passes training wells only. Blended percent error is the same
+    weighted sum, because both errors share an actual. A weight that raises any
+    horizon by more than 2 points, or grows absolute EUR bias by more than 10
+    points, is dropped. The lowest EUR median absolute error wins, and a lighter
+    weight wins a tie, so a heavy weight that breaks the bias cap loses to a
+    lighter one that does not.
     """
     base = {target: _median_abs(row["app"][target] for row in train) for target in TARGETS}
+    base_bias = _median_signed(row["app"]["eur"] for row in train)
     best_w = 0.0
     best_rank = None
     for weight in BLEND_WEIGHTS:
         med = {}
         ok = True
+        eur_errors = None
         for target in TARGETS:
-            errors = []
-            for row in train:
-                app_err = row["app"][target]
-                flow_err = row["flow"][target]
-                if not np.isfinite(app_err) or not np.isfinite(flow_err):
-                    errors.append(np.nan)
-                else:
-                    errors.append((1.0 - weight) * app_err + weight * flow_err)
+            errors = _blend_errors(train, weight, target)
+            if target == "eur":
+                eur_errors = errors
             med[target] = _median_abs(errors)
             if med[target] is None and target != "eur":
                 ok = False
         if not ok or med["eur"] is None:
+            continue
+        if not _bias_within_cap(_median_signed(eur_errors), base_bias):
             continue
         if any(
             med[target] is not None
@@ -513,15 +550,36 @@ def _cell_medians(rows, key):
     return {target: _median_abs(row[key][target] for row in rows) for target in TARGETS}
 
 
+def _long_history_ok(rows, key):
+    """A play with wells under 108 months must not get worse on the long ones.
+
+    The subset is the wells with ``long`` true. A play whose wells are all
+    long, or whose ages are unknown, has no separate subset.
+    """
+    if not any(row.get("long") is False for row in rows):
+        return True
+    long_rows = [row for row in rows if row.get("long") is True]
+    if not long_rows:
+        return True
+    base = _median_abs(row["app"]["eur"] for row in long_rows)
+    got = _median_abs(row[key]["eur"] for row in long_rows)
+    if base is None or got is None:
+        return True
+    return got <= base + 1e-9
+
+
 def winning_model(rows):
     """``flow_regime`` or ``flow_blend`` when held-out EUR falls by at least 2 points.
 
-    No horizon may rise by more than 2 points. ``rows`` are the test wells of
-    one play and window. Each has ``app``, ``flow``, and ``blend`` error maps.
+    No horizon may rise by more than 2 points. Absolute late-life EUR bias may
+    not grow by more than 10 points. Where the play has wells under 108 months,
+    the 108-month subset's EUR must not get worse. ``rows`` are the test wells
+    of one play and window. Each has ``app``, ``flow``, and ``blend`` error maps.
     """
     base = _cell_medians(rows, "app")
     if base["eur"] is None:
         return None
+    base_bias = _median_signed(row["app"]["eur"] for row in rows)
     best = None
     for name in ("flow_regime", "flow_blend"):
         key = "flow" if name == "flow_regime" else "blend"
@@ -535,12 +593,60 @@ def winning_model(rows):
             for target in TARGETS
         ):
             continue
+        if not _bias_within_cap(_median_signed(row[key]["eur"] for row in rows), base_bias):
+            continue
+        if not _long_history_ok(rows, key):
+            continue
         rank = (got["eur"], 0 if name == "flow_regime" else 1)
         if best is None or rank < best[0]:
             best = (rank, name)
     if best is None:
         return None
     return best[1]
+
+
+def _well_ages(wells):
+    """Months on production, from the frame or the cached well files."""
+    months = {}
+
+    def _take(frame):
+        if "n_months" not in frame.columns or "well_id" not in frame.columns:
+            return
+        aged = frame.drop_duplicates("well_id")
+        for record in aged.itertuples(index=False):
+            value = getattr(record, "n_months", None)
+            if value is None or not np.isfinite(value):
+                continue
+            months[str(record.well_id)] = float(value)
+
+    _take(wells)
+    if months:
+        return months
+    from backtest.run_scoreboard import DATA_DIR
+
+    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv"):
+        path = DATA_DIR / name
+        if path.exists():
+            _take(pd.read_csv(path, dtype={"well_id": str}, usecols=["well_id", "n_months"]))
+    return months
+
+
+def _refit_flow_errors(row, prior, frames, actual, window):
+    """Signed percent errors of one well, with ``prior`` instead of its held-out prior."""
+    frame = frames[row["well_id"]]
+    uptime, until = first_month_uptime(frame)
+    days, rates = fit_rates(frame, row["fit_months"])
+    try:
+        q1, n = fit_flow(days, rates, prior)
+        volumes = _volumes(q1, n, prior, frame, uptime, until)
+    except (ValueError, FloatingPointError, OverflowError):
+        volumes = {target: None for target in TARGETS}
+    flow_err = {}
+    for target in TARGETS:
+        slot = actual.get((row["well_id"], window), {}).get(target)
+        actual_bbl = None if slot is None else slot[0]
+        flow_err[target] = _percent(volumes.get(target), actual_bbl)
+    return flow_err
 
 
 def score_stream(wells, production, actual_errors):
@@ -551,6 +657,7 @@ def score_stream(wells, production, actual_errors):
     uses those forecasts. This does not refit Arps, Duong, or the app.
     """
     meta = wells.drop_duplicates("well_id").set_index("well_id")["play"].to_dict()
+    months = _well_ages(wells)
     actual = _actuals(actual_errors)
     frames = {}
     breaks = {}
@@ -631,9 +738,11 @@ def score_stream(wells, production, actual_errors):
                     "forecast_bbl": flow_fc[target],
                     "pct_error": error,
                 })
+            age = months.get(well_id)
             per_well.append({
                 **base,
                 "prior": prior,
+                "long": None if age is None else bool(age >= LONG_MONTHS),
                 "app": app,
                 "flow": flow_err,
                 "flow_fc": flow_fc,
@@ -660,21 +769,27 @@ def score_stream(wells, production, actual_errors):
                     prior = prior_excluding(
                         breaks, well_plays, folds, play, {fold, row["fold"]}
                     )
-                    frame = frames[row["well_id"]]
-                    uptime, until = first_month_uptime(frame)
-                    days, rates = fit_rates(frame, row["fit_months"])
-                    try:
-                        q1, n = fit_flow(days, rates, prior)
-                        volumes = _volumes(q1, n, prior, frame, uptime, until)
-                    except (ValueError, FloatingPointError, OverflowError):
-                        volumes = {target: None for target in TARGETS}
-                    flow_err = {}
-                    for target in TARGETS:
-                        slot = actual.get((row["well_id"], window), {}).get(target)
-                        actual_bbl = None if slot is None else slot[0]
-                        flow_err[target] = _percent(volumes.get(target), actual_bbl)
-                    train.append({"app": row["app"], "flow": flow_err})
+                    train.append({
+                        "app": row["app"],
+                        "flow": _refit_flow_errors(row, prior, frames, actual, window),
+                    })
                 weights[(play, window, fold)] = choose_blend_weight(train) if train else 0.0
+    # The page weight is the same rule on every well, with the full-sample flow
+    # prior. That is the file the app ships, the way play_priors.json is the
+    # full-sample structural prior. The scoreboard above stays on the fold weights.
+    shipped = {}
+    for play in sorted(set(well_plays.values())):
+        prior = full.get(play, DEFAULT_PRIOR)
+        for window in WINDOW_MONTHS:
+            train = []
+            for row in per_well:
+                if row["play"] != play or row["fit_window"] != window:
+                    continue
+                train.append({
+                    "app": row["app"],
+                    "flow": _refit_flow_errors(row, prior, frames, actual, window),
+                })
+            shipped[(play, window)] = choose_blend_weight(train) if train else 0.0
     adopted = {}
     for play in sorted(set(well_plays.values())):
         for window in WINDOW_MONTHS:
@@ -732,6 +847,9 @@ def score_stream(wells, production, actual_errors):
         "full": full,
         "adopted": {f"{play}:{window}": model for (play, window), model in adopted.items()},
         "weights": {f"{play}:{window}:{fold}": weight for (play, window, fold), weight in weights.items()},
+        "shipped_weights": {
+            f"{play}:{window}": weight for (play, window), weight in shipped.items()
+        },
     }
     return pd.DataFrame(rows), adopted, full, report
 
@@ -871,17 +989,25 @@ def attach_flow(errors, wells, production):
     return combined, adopted, full, report
 
 
-def _stream_payload(adopted, full, weights):
+def _stream_payload(adopted, full, weights, shipped=None):
     stream_payload = {}
+    shipped = shipped or {}
     for (play, window), model in adopted.items():
         prior = full.get(play) or DEFAULT_PRIOR
-        # The page uses one weight, the median of the fold weights on this cell.
-        fold_weights = [
-            weights[(play, window, fold)]
-            for fold in range(N_FOLDS)
-            if (play, window, fold) in weights
-        ]
-        weight = 1.0 if model == "flow_regime" else float(np.median(fold_weights or [0.0]))
+        if model == "flow_regime":
+            weight = 1.0
+        elif (play, window) in shipped:
+            # Full-sample choice of the same training rule. Not the median of the folds.
+            weight = float(shipped[(play, window)])
+        else:
+            fold_weights = [
+                weights[(play, window, fold)]
+                for fold in range(N_FOLDS)
+                if (play, window, fold) in weights
+            ]
+            weight = float(np.median(fold_weights or [0.0]))
+        if model == "flow_blend" and weight <= 1e-9:
+            continue
         stream_payload.setdefault(play, {})[window] = {
             "model": model,
             "weight": weight,
@@ -900,27 +1026,34 @@ def _dump_adoption(payload):
     return payload
 
 
-def write_adoption(full_by_stream, weights_by_stream, adopted_by_stream):
-    """Replace the adoption file with these streams. Other streams are dropped."""
+def write_adoption(full_by_stream, weights_by_stream, adopted_by_stream, shipped_by_stream=None):
+    """Replace the adoption file with these streams. Other streams are dropped.
+
+    ``shipped_by_stream`` is the full-sample weight. The fold weights stay in
+    the scoreboard. This does not write ``src/play_priors.json``.
+    """
     payload = {}
+    shipped_by_stream = shipped_by_stream or {}
     for stream, adopted in adopted_by_stream.items():
         stream_payload = _stream_payload(
             adopted,
             full_by_stream.get(stream) or {},
             weights_by_stream.get(stream) or {},
+            shipped_by_stream.get(stream),
         )
         if stream_payload:
             payload[stream] = stream_payload
     return _dump_adoption(payload)
 
 
-def merge_stream_adoption(stream, adopted, full, weights):
+def merge_stream_adoption(stream, adopted, full, weights, shipped=None):
     """Write one stream's cells and leave every other stream in the file alone.
 
     An empty decision removes that stream, including a cell that no longer wins.
+    ``shipped`` is the full-sample weight for the page. Fold ``weights`` are the fallback.
     """
     payload = load_adoption()
-    stream_payload = _stream_payload(adopted, full, weights)
+    stream_payload = _stream_payload(adopted, full, weights, shipped)
     if stream_payload:
         payload[stream] = stream_payload
     else:
@@ -933,6 +1066,14 @@ def _weights_map(report):
     for key, weight in report["weights"].items():
         play, window, fold = key.split(":")
         mapped[(play, window, int(fold))] = float(weight)
+    return mapped
+
+
+def _shipped_map(report):
+    mapped = {}
+    for key, weight in (report.get("shipped_weights") or {}).items():
+        play, window = key.split(":")
+        mapped[(play, window)] = float(weight)
     return mapped
 
 
@@ -1026,6 +1167,10 @@ def publish():
     gas = gas[~gas["model"].isin(["flow_regime", "flow_blend"])]
     print("gas", flush=True)
     gas_wells = gas_prod[["well_id", "play"]].drop_duplicates("well_id")
+    if "n_months" in wells.columns:
+        aged = wells[["well_id", "n_months"]].drop_duplicates("well_id")
+        aged["well_id"] = aged["well_id"].astype(str)
+        gas_wells = gas_wells.merge(aged, on="well_id", how="left")
     gas_combined, gas_adopted, gas_full, gas_report = attach_flow(gas, gas_wells, gas_prod)
     gas_combined.insert(0, "stream", "gas")
     gas_combined.to_csv(gas_path, index=False)
@@ -1034,29 +1179,13 @@ def publish():
         {"oil": oil_full, "gas": gas_full},
         {"oil": _weights_map(oil_report), "gas": _weights_map(gas_report)},
         {"oil": oil_adopted, "gas": gas_adopted},
+        {"oil": _shipped_map(oil_report), "gas": _shipped_map(gas_report)},
     )
     _write_scoreboard(oil_combined, gas_combined, oil_adopted, gas_adopted)
     _write_section(oil_combined, oil_report, oil_adopted, gas_adopted, payload)
     _splice_report()
     print("adopted oil", oil_adopted, flush=True)
     print("adopted gas", gas_adopted, flush=True)
-
-
-def _swap_adopted(previous, fresh, adopted, stream):
-    """Keep published rows. Replace current-app only on cells the candidate won, and append the candidate."""
-    old = previous[previous["stream"] == stream].copy() if "stream" in previous.columns else previous.copy()
-    old = old[~old["model"].isin(["flow_regime", "flow_blend"])]
-    fresh = fresh.copy()
-    fresh.insert(0, "stream", stream)
-    won = fresh["play"].astype(str) + ":" + fresh["fit_window"].astype(str)
-    won = won.isin({f"{play}:{window}" for play, window in adopted})
-    replace = fresh[(fresh["model"] == "current_app") & won]
-    if len(replace):
-        key = old["play"].astype(str) + ":" + old["fit_window"].astype(str)
-        drop = (old["model"] == "current_app") & key.isin({f"{play}:{window}" for play, window in adopted})
-        old = old[~drop]
-    extra = fresh[fresh["model"].isin(["flow_regime", "flow_blend"]) | ((fresh["model"] == "current_app") & won)]
-    return pd.concat([old, extra], ignore_index=True)
 
 
 def _write_scoreboard(oil_errors, gas_errors, oil_adopted, gas_adopted):
@@ -1067,16 +1196,20 @@ def _write_scoreboard(oil_errors, gas_errors, oil_adopted, gas_adopted):
     previous = pd.read_csv(path)
     percent = ["median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"]
 
-    def _fresh(errors, adopted):
+    def _fresh(errors, adopted, stream):
         frame = apply_adoption(errors, errors, adopted)
         frame = frame.drop(columns=["stream"], errors="ignore")
         table = scoreboard_table(frame)
         for column in percent:
             table[column] = table[column].round(2)
+        table.insert(0, "stream", stream)
         return table
 
-    oil = _swap_adopted(previous, _fresh(oil_errors, oil_adopted), oil_adopted, "oil")
-    gas = _swap_adopted(previous, _fresh(gas_errors, gas_adopted), gas_adopted, "gas")
+    # Fresh rows already leave non-winning current-app cells on the unblended
+    # baseline. Do not keep a previous scoreboard's current-app: a second
+    # publish would otherwise leave a blend that this gate dropped.
+    oil = _fresh(oil_errors, oil_adopted, "oil")
+    gas = _fresh(gas_errors, gas_adopted, "gas")
     water = previous[previous["stream"] == "water"] if "stream" in previous.columns else previous.iloc[0:0]
     combined = pd.concat([oil, gas, water], ignore_index=True)
     combined.to_csv(path, index=False)
@@ -1096,7 +1229,7 @@ def _write_section(oil_errors, report, oil_adopted, gas_adopted, payload):
     ) or "none"
     section = f"""## Flow regime
 
-Transient linear flow, `q = q1 * t^(-n)` with `n` fit near 0.5, then exponential (`b = 0`) or low-b hyperbolic decline after `t_elf`. The early window sets `q1` and `n`. `t_elf` and the decline come from training wells whose full history leaves the half-slope. A play with fewer than 5 breaks uses the group prior as-is. A play with 5 or more uses its own decline and `b`, and shrinks only `t_elf` toward the group median by `n/(n+8)`. Folds are the same 5-fold by-well split, seed 4860. The blend weight for a fold is fit on the other folds only: each training well's flow prior excludes that test fold and the training well's own fold. The flow-regime EUR is the integral to 50 per day or 30 years. It does not use the 36-month ratio. 12-, 24-, and 36-month integrals do not stop at that limit, matching the other models. The blend weight has to keep every training horizon within 2 points of the current app. A cell is copied into the current app only when the held-out late-life EUR falls by at least 2 points and no held-out horizon is more than 2 points worse. The page EUR of a blend is that same volume blend, `(1 - w)` times the app EUR plus `w` times the flow EUR. P50 stays the scoreboard bias correction applied once. The band still starts on the model rate at the end of the fit.
+Transient linear flow, `q = q1 * t^(-n)` with `n` fit near 0.5, then exponential (`b = 0`) or low-b hyperbolic decline after `t_elf`. The early window sets `q1` and `n`. `t_elf` and the decline come from training wells whose full history leaves the half-slope. A play with fewer than 5 breaks uses the group prior as-is. A play with 5 or more uses its own decline and `b`, and shrinks only `t_elf` toward the group median by `n/(n+8)`. Folds are the same 5-fold by-well split, seed 4860. The blend weight for a fold is fit on the other folds only: each training well's flow prior excludes that test fold and the training well's own fold. The flow-regime EUR is the integral to 50 per day or 30 years. It does not use the 36-month ratio. 12-, 24-, and 36-month integrals do not stop at that limit, matching the other models. A weight that raises any training horizon by more than 2 points, or grows training late-life EUR absolute bias by more than 10 points, is dropped, and a lighter weight is kept when it still has the lower training EUR error. The page weight is that same rule on every well of the play, with the full-sample flow prior. `src/play_priors.json` is the full-sample structural prior and this score does not rewrite it. A cell is copied into the current app only when the held-out late-life EUR falls by at least 2 points, no held-out horizon is more than 2 points worse, held-out EUR absolute bias does not grow by more than 10 points, and a play with wells under 108 months does not get worse on that 108-month subset. The page EUR of a blend is that same volume blend, `(1 - w)` times the app EUR plus `w` times the flow EUR. P50 stays the scoreboard bias correction applied once. The band still starts on the model rate at the end of the fit.
 
 Full-sample priors, the ones the page uses on an adopted cell. `Breaks` is how many wells in the play showed the regime change.
 
@@ -1125,12 +1258,20 @@ Gas cells adopted: {gas_text}.
         "or 30 years, not the 36-month ratio.\n"
         "* **flow blend** — `(1 - w)` times the current app plus `w` times the flow regime. "
         "`w` for a fold is fit on the other folds only. A weight that raises any training horizon by "
-        "more than 2 points is dropped. The current app keeps a play and window only when the held-out "
-        "late-life EUR falls by at least 2 points and no horizon is more than 2 points worse.\n"
+        "more than 2 points, or grows training late-life EUR absolute bias by more than 10 points, is dropped. "
+        "The page ships that same rule on every well. The current app keeps a play and window only when the held-out "
+        "late-life EUR falls by at least 2 points, no horizon is more than 2 points worse, held-out EUR absolute "
+        "bias does not grow by more than 10 points, and a play with wells under 108 months does not get worse "
+        "on that subset.\n"
     )
     needle = "* **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.\n"
     if "* **flow regime**" not in text:
         text = text.replace(needle, needle + bullet, 1)
+    else:
+        start = text.find("* **flow regime**")
+        end = text.find("\nPercent error is", start)
+        if start != -1 and end != -1:
+            text = text[:start] + bullet + "\n" + text[end + 1:]
     REPORT_PATH.write_text(text)
     _refresh_oil_tables(oil_errors, oil_adopted)
     print(f"updated {REPORT_PATH}", flush=True)
@@ -1154,15 +1295,35 @@ def _refresh_oil_tables(oil_errors, oil_adopted):
     for column in ("median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"):
         primary[column] = primary[column].round(2)
     show, columns = _display_scoreboard(primary)
+    main_path = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "scoreboard_main_1bd6d02.csv"
+    main_show = None
+    if main_path.exists():
+        main_board = pd.read_csv(main_path)
+        main_oil = main_board[(main_board["stream"] == "oil") & (main_board["model"] == "current_app")]
+        main_show, _main_columns = _display_scoreboard(main_oil)
     text = REPORT_PATH.read_text()
     adopted_windows = {f"{play} | {window}" for play, window in oil_adopted}
+    replacements = {}
     for _, row in show[show["Model"] == "current app"].iterrows():
         window = str(row["Fit window"]).split(" ", 1)[0]
         if f"{row['Play']} | {window}" not in adopted_windows:
             continue
         prefix = f"| {row['Play']} | {row['Fit window']} | {row['Target']} | current app |"
-        new = "| " + " | ".join(str(row[col]) for col in columns) + " |"
-        text = "\n".join(new if line.startswith(prefix) else line for line in text.splitlines()) + "\n"
+        replacements[prefix] = "| " + " | ".join(str(row[col]) for col in columns) + " |"
+    if main_show is not None:
+        for _, row in main_show.iterrows():
+            window = str(row["Fit window"]).split(" ", 1)[0]
+            if f"{row['Play']} | {window}" in adopted_windows:
+                continue
+            prefix = f"| {row['Play']} | {row['Fit window']} | {row['Target']} | current app |"
+            replacements.setdefault(prefix, "| " + " | ".join(str(row[col]) for col in columns) + " |")
+    lines = []
+    for line in text.splitlines():
+        prefix = ""
+        if line.startswith("| ") and "| current app |" in line and " mo)" in line:
+            prefix = "|".join(line.split("|")[:5]) + "|"
+        lines.append(replacements.get(prefix, line) if prefix else line)
+    text = "\n".join(lines) + "\n"
     paragraph = _losing_cells_paragraph(primary).strip()
     text = "\n".join(
         paragraph if line.startswith("The current app does not beat every baseline") else line

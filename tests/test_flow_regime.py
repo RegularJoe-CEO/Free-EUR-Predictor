@@ -121,6 +121,26 @@ def test_blend_weight_zero_matches_the_app_and_a_bad_horizon_is_rejected():
     assert choose_blend_weight(worse) == pytest.approx(0.0)
 
 
+def test_a_lighter_weight_is_kept_when_a_heavy_one_grows_eur_bias():
+    """Absolute EUR bias may grow by 10 points. Past that, the lighter weight wins."""
+    app = [50, 40, 30, 20, 10, -10, -20, -30, -40, -50]
+    train = []
+    for value in app:
+        train.append({
+            "app": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": float(value)},
+            "flow": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": -40.0},
+        })
+    weight = choose_blend_weight(train)
+    assert 0.0 < weight < 0.5
+
+    def bias_at(share):
+        blended = [(1.0 - share) * value + share * -40.0 for value in app]
+        return abs(float(np.median(blended)))
+
+    assert bias_at(weight) <= bias_at(0.0) + 10.0 + 1e-9
+    assert bias_at(weight + 0.1) > bias_at(0.0) + 10.0
+
+
 def test_adoption_requires_a_held_out_eur_win_inside_two_points():
     rows = []
     for _ in range(10):
@@ -142,6 +162,38 @@ def test_adoption_requires_a_held_out_eur_win_inside_two_points():
         row["flow"]["12m"] = 10.0 + ADOPT_SLACK + 3.0
         row["blend"]["12m"] = 10.0 + ADOPT_SLACK + 3.0
     assert winning_model(rows) is None
+
+
+def test_adoption_rejects_a_bias_swing_and_a_worse_long_history_subset():
+    app_eur = [45.0, 35.0, 15.0, -15.0, -35.0, -45.0]
+    flow_eur = [12.0, 4.0, -2.0, -22.0, -32.0, -42.0]
+    rows = []
+    for app_value, flow_value in zip(app_eur, flow_eur):
+        rows.append({
+            "app": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": app_value},
+            "flow": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": flow_value},
+            "blend": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": flow_value},
+        })
+    # Absolute error falls, and the signed median moves by more than 10 points.
+    assert winning_model(rows) is None
+    long_ok = []
+    for _ in range(6):
+        long_ok.append({
+            "long": True,
+            "app": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": 40.0},
+            "flow": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": 50.0},
+            "blend": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": 36.0},
+        })
+    for _ in range(6):
+        long_ok.append({
+            "long": False,
+            "app": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": 90.0},
+            "flow": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": 20.0},
+            "blend": {"12m": 10.0, "24m": 10.0, "36m": 10.0, "eur": 30.0},
+        })
+    # The all-well error falls. The 108-month wells get worse, so pure flow is out.
+    # The blend improves those long wells, so it can still be the winner.
+    assert winning_model(long_ok) == "flow_blend"
 
 
 def test_blend_integral_is_the_blend_of_the_integrals():

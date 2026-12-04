@@ -426,13 +426,13 @@ def _score_stream(stream, production, streams):
                 folds.extend(play_folds)
     combined = pd.concat(errors, ignore_index=True)
     combined, ratio_rows = _attach_ratios(combined, shipped)
-    from backtest.flow_regime import attach_flow, merge_stream_adoption, _weights_map
+    from backtest.flow_regime import attach_flow, merge_stream_adoption, _shipped_map, _weights_map
 
     play_wells = frame[["well_id", "play"]].drop_duplicates("well_id")
     # Keep the pre-adoption current-app rows in the file this returns.
     # The scoreboard copy is built in score() from the adoption file.
     combined, adopted, full, report = attach_flow(combined, play_wells, frame)
-    merge_stream_adoption(stream, adopted, full, _weights_map(report))
+    merge_stream_adoption(stream, adopted, full, _weights_map(report), _shipped_map(report))
     combined.insert(0, "stream", stream)
     return combined, shipped, folds, ratio_rows
 
@@ -512,13 +512,15 @@ def score():
         errors = _score_held_out(stream, production, streams)
         if errors is None:
             continue
-        from backtest.flow_regime import apply_adoption, attach_flow, merge_stream_adoption, _weights_map
+        from backtest.flow_regime import (
+            apply_adoption, attach_flow, merge_stream_adoption, _shipped_map, _weights_map,
+        )
 
         plain = errors.drop(columns=["stream"], errors="ignore")
         frame = production_for_stream(production, streams, stream)
         wells = frame[["well_id", "play"]].drop_duplicates("well_id")
         combined, adopted, full, report = attach_flow(plain, wells, frame)
-        merge_stream_adoption(stream, adopted, full, _weights_map(report))
+        merge_stream_adoption(stream, adopted, full, _weights_map(report), _shipped_map(report))
         combined.insert(0, "stream", stream)
         combined.to_csv(RESULTS_DIR / f"{stream}_errors.csv", index=False)
         tables.append((stream, apply_adoption(combined, combined, adopted)))
