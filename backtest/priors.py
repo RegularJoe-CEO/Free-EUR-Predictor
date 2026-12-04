@@ -2528,8 +2528,9 @@ def _with_relevel(play, prior, cases):
 
 
 RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
-# SCOOP/STACK is not in src/play_priors.json. The app uses the default
-# modified-Duong prior. Do not search a prior or refit tail scales for it.
+# SCOOP/STACK stays on the default modified-Duong curve. Do not search a
+# prior or refit tail scales for it. Oil late-life EUR uses the 36-month
+# ratio (OIL_RATIO_PLAYS). Gas scoring does not, so gas EUR stays the integral.
 UNTUNED_PLAYS = frozenset({"scoop_stack"})
 
 

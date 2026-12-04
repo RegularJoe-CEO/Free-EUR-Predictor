@@ -44,9 +44,8 @@ def test_gas_and_water_tables_match_the_scoreboard():
 
 
 def test_oil_board_has_no_cell_behind_a_scored_baseline():
-    """The tuned plays stay ahead. SCOOP/STACK is the default prior, and Duong beats it twice."""
+    """The tuned plays stay ahead. On SCOOP/STACK, Duong still wins 180-day 12-month oil."""
     table = losses()
     assert list(table.itertuples(index=False, name=None)) == [
         ("SCOOP/STACK", "180 days", "12-month oil", "10.2%", "Duong", "8.7%"),
-        ("SCOOP/STACK", "180 days", "late-life EUR", "59.8%", "Duong", "54.2%"),
     ]

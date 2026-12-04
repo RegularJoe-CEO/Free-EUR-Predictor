@@ -494,7 +494,7 @@ def _eur_ratio_section(rows):
     table = _markdown_table(show, list(show.columns))
     return f"""## Late-life EUR
 
-The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland and the DJ Basin each use only their own wells. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A k already stored for that region and fold is kept when no other k cuts that inner error by more than 0.5 points. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
+The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland, the DJ Basin, and SCOOP/STACK oil each use only their own wells. SCOOP/STACK stays on the default curve. Gas for that play is not in this ratio. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A k already stored for that region and fold is kept when no other k cuts that inner error by more than 0.5 points. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
 
 {table}
 
@@ -1078,7 +1078,7 @@ def _with_flow_candidate_rows(errors):
 
 
 def main():
-    from backtest.eur_ratio import apply_eur_ratios, load_eur_k, write_eur_k
+    from backtest.eur_ratio import OIL_RATIO_PLAYS, apply_eur_ratios, load_eur_k, write_eur_k
     from backtest.priors import (
         RETUNE_PLAYS, _with_county_scales, _with_peak_60, _with_relevel, _with_vintage_scales, build_cases,
         held_out_priors, load_shipped_priors, write_shipped_priors,
@@ -1117,7 +1117,9 @@ def main():
         stream="oil",
     )
     errors, references = run_hindcast(wells, production, app_priors=app_priors)
-    errors, eur_ratio_rows = apply_eur_ratios(errors, incumbents=load_eur_k())
+    errors, eur_ratio_rows = apply_eur_ratios(
+        errors, incumbents=load_eur_k(), ratio_plays=OIL_RATIO_PLAYS,
+    )
     write_eur_k(eur_ratio_rows)
     score_errors = _keep_shipped_flow_blends(errors)
     table = scoreboard_table(score_errors)

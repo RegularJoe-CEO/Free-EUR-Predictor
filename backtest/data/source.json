@@ -1691,7 +1691,7 @@
       "sampled": 240,
       "at_least_108_months": 230
     },
-    "prior": "The app has no scoop_stack entry in src/play_priors.json. resolve_prior returns the default modified Duong prior: m=1.35, a_prior=4, k=8, b_one=1.2, de_one=0.70, multi=duong. No tail scale, no EUR ratio, no county factor.",
+    "prior": "The curve is the default modified Duong prior: m=1.35, a_prior=4, k=8, b_one=1.2, de_one=0.70, multi=duong. No tail scale and no county factor. Oil late-life EUR is the 36-month forecast times the play ratio in src/play_priors.json (full-sample 1.40384389319749, k=0). Gas stays on the curve integral.",
     "counts_by_play": {
       "scoop_stack": 240
     },

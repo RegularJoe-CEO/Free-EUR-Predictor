@@ -1,13 +1,17 @@
 """SCOOP/STACK filters: one API per PUN, Woodford or Meramec, netted OTC filings."""
 
+import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+import pytest
 
 from backtest.occ import formation_bench, net_filing_rows, normalize_pun, oil_series, single_well_puns
 from src.eur_predictor import DEFAULT_PRIOR, resolve_prior
 
-DATA = Path(__file__).resolve().parents[1] / "backtest" / "data"
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "backtest" / "data"
 COUNTIES = {
     "BLAINE", "CANADIAN", "CARTER", "CUSTER", "DEWEY",
     "GARVIN", "GRADY", "KINGFISHER", "MCCLAIN", "STEPHENS",
@@ -105,14 +109,19 @@ def test_net_filing_rows_drops_the_nameless_twin_and_sums_purchaser_lines():
     assert totals[("07321873000000", "202609")]["gas"] == 0
 
 
-def test_the_app_uses_the_default_prior_for_this_play():
+def test_the_app_keeps_the_default_curve_and_the_oil_eur_ratio():
     prior = resolve_prior(None, "scoop_stack")
     assert prior["m"] == DEFAULT_PRIOR["m"] == 1.35
     assert prior["a_prior"] == 4.0
     assert prior["k"] == 8.0
     assert prior["multi"] == "duong"
-    assert "eur_ratio" not in prior
+    assert prior["eur_ratio"] == pytest.approx(1.40384389319749)
+    assert prior["eur_ratio_k"] == 0.0
     assert "tail_scales" not in prior
+    raw = json.loads((ROOT / "src" / "play_priors.json").read_text())["scoop_stack"]
+    assert set(raw) == {"eur_ratio", "eur_ratio_k"}
+    gas = json.loads((ROOT / "src" / "play_priors_gas.json").read_text())
+    assert "scoop_stack" not in gas
 
 
 def test_cached_wells_are_single_well_woodford_or_meramec_puns():
@@ -128,6 +137,94 @@ def test_cached_wells_are_single_well_woodford_or_meramec_puns():
     assert wells["n_months"].astype(int).min() >= 36
     assert set(production["well_id"]) == set(wells["well_id"])
     assert production.groupby("well_id").size().min() >= 36
+
+
+def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
+    """Oil EUR is forecast_36 times the other folds' median. Gas cells are untouched."""
+    from backtest.eur_ratio import OIL_RATIO_PLAYS, apply_eur_ratios, shipped_ratios
+    from backtest.score import summarize_percent_errors
+
+    errors = pd.read_csv(ROOT / "backtest" / "results" / "well_errors.csv", dtype={"well_id": str})
+    scoop = errors[(errors["play"] == "scoop_stack") & (errors["model"] == "current_app")].copy()
+    updated, report = apply_eur_ratios(scoop, ratio_plays=OIL_RATIO_PLAYS)
+    assert {float(row["k"]) for row in report} == {0.0}
+    assert {int(row["n_test"]) for row in report} == {48}
+    ratios, ks = shipped_ratios(updated, ratio_plays=OIL_RATIO_PLAYS)
+    raw = json.loads((ROOT / "src" / "play_priors.json").read_text())["scoop_stack"]
+    assert ratios["scoop_stack"] == raw["eur_ratio"]
+    assert ks["scoop_stack"] == raw["eur_ratio_k"] == 0.0
+
+    fresh = updated[(updated["model"] == "current_app") & (updated["target"] == "eur")]
+    stored = scoop[scoop["target"] == "eur"]
+    merged = fresh.merge(
+        stored,
+        on=["well_id", "fit_window"],
+        suffixes=("_fresh", "_stored"),
+    )
+    assert len(merged) == 960
+    assert np.allclose(merged["forecast_bbl_fresh"], merged["forecast_bbl_stored"])
+    assert np.allclose(merged["pct_error_fresh"], merged["pct_error_stored"])
+
+    board = pd.read_csv(ROOT / "backtest" / "results" / "scoreboard.csv")
+    expected = {
+        "30d": (70.57, -44.28),
+        "60d": (34.45, -26.37),
+        "90d": (27.14, -13.47),
+        "180d": (24.50, -3.42),
+    }
+    for window, (abs_error, bias) in expected.items():
+        cell = board[
+            (board["stream"] == "oil")
+            & (board["play"] == "scoop_stack")
+            & (board["fit_window"] == window)
+            & (board["target"] == "eur")
+            & (board["model"] == "current_app")
+        ].iloc[0]
+        stats = summarize_percent_errors(fresh.loc[fresh["fit_window"] == window, "pct_error"])
+        assert int(cell["n_scored"]) == int(cell["n_wells"]) == stats["n_scored"] == 240
+        assert cell["median_abs_pct_error"] == pytest.approx(abs_error)
+        assert cell["bias_signed_median_pct"] == pytest.approx(bias)
+        assert round(stats["median_abs_pct_error"], 2) == pytest.approx(abs_error)
+        assert round(stats["bias_signed_median_pct"], 2) == pytest.approx(bias)
+
+    # 12-month oil is the curve. The ratio does not move it.
+    month = board[
+        (board["stream"] == "oil")
+        & (board["play"] == "scoop_stack")
+        & (board["fit_window"] == "180d")
+        & (board["target"] == "12m")
+        & (board["model"] == "current_app")
+    ].iloc[0]
+    assert month["median_abs_pct_error"] == pytest.approx(10.24)
+    gas = board[
+        (board["stream"] == "gas")
+        & (board["play"] == "scoop_stack")
+        & (board["fit_window"] == "180d")
+        & (board["target"] == "eur")
+        & (board["model"] == "current_app")
+    ].iloc[0]
+    assert gas["median_abs_pct_error"] == pytest.approx(58.78)
+    assert gas["bias_signed_median_pct"] == pytest.approx(-57.90)
+    assert int(gas["n_scored"]) == 190
+    horizons = updated[updated["target"] != "eur"].merge(
+        scoop[scoop["target"] != "eur"],
+        on=["well_id", "fit_window", "target"],
+        suffixes=("_fresh", "_stored"),
+    )
+    assert np.allclose(horizons["forecast_bbl_fresh"], horizons["forecast_bbl_stored"])
+
+    wells = pd.read_csv(DATA / "occ_wells.csv", dtype={"well_id": str})
+    long_ids = set(wells.loc[pd.to_numeric(wells["n_months"]) >= 108, "well_id"].astype(str))
+    assert len(long_ids) == 230
+    long_abs = {}
+    for window in expected:
+        lifted = fresh[(fresh["fit_window"] == window) & (fresh["well_id"].isin(long_ids))]
+        long_abs[window] = summarize_percent_errors(lifted["pct_error"])
+        assert long_abs[window]["n_scored"] == 230
+    assert long_abs["30d"]["median_abs_pct_error"] == pytest.approx(69.785, abs=0.01)
+    assert long_abs["60d"]["median_abs_pct_error"] == pytest.approx(34.288, abs=0.01)
+    assert long_abs["90d"]["median_abs_pct_error"] == pytest.approx(26.872, abs=0.01)
+    assert long_abs["180d"]["median_abs_pct_error"] == pytest.approx(24.497, abs=0.01)
 
 
 def test_untuned_play_keeps_the_curve_eur():
