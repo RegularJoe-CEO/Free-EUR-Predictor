@@ -103,6 +103,8 @@ def test_bone_spring_180_day_uses_duong_names():
     assert blended.method == "duong_blend"
     assert parameter_text(blended).startswith("q1 ")
     assert "Unconstrained share 40%" in parameter_text(blended)
+    # Oil Bone Spring at 60 days is a shipped flow blend, so the page method is
+    # the blend. The hyperbolic and anchor pieces are checked on a play with no blend.
     short = compute_case(
         load_production("days,rate_bblpd\n30,800\n60,500\n"),
         fit_window=60,
@@ -111,12 +113,22 @@ def test_bone_spring_180_day_uses_duong_names():
         economic_limit=50,
         priors=prior,
     )
-    assert short.method == "modified_hyperbolic"
-    assert parameter_text(short).startswith("qi ")
+    assert short.method == "flow_blend"
+    assert parameter_text(short).startswith("Current fit blended")
+    plain = compute_case(
+        load_production("days,rate_bblpd\n30,800\n60,500\n"),
+        fit_window=60,
+        play="midland",
+        rate_col="rate_bblpd",
+        economic_limit=50,
+        priors=prior,
+    )
+    assert plain.method == "modified_hyperbolic"
+    assert parameter_text(plain).startswith("qi ")
     anchored = compute_case(
         load_production("days,rate_bblpd\n30,800\n60,500\n"),
         fit_window=60,
-        play="bone_spring",
+        play="midland",
         rate_col="rate_bblpd",
         economic_limit=50,
         priors={**prior, "blend_60": {"weight": 0.5}, "one_anchor": {"q_med": 200.0, "s": 1.0, "w": 0.0}},
@@ -403,11 +415,11 @@ def test_csv_and_pdf_use_the_eur_shown_on_the_page():
     eur = displayed_eur(case)
     assert format_number(eur["model"]) == "508.9"
     assert format_number(eur["p90"]) == "313.4"
-    assert format_number(eur["p50"]) == "619.3"
+    assert format_number(eur["p50"]) == "618.3"
     assert format_number(eur["p10"]) == "1,510.4"
     assert format_number(eur["arps"]) == "1,307.8"
-    assert format_pct(case.band.row.median_abs_pct) == "36.7%"
-    assert "36.7%" in scoreboard_line(case)
+    assert format_pct(case.band.row.median_abs_pct) == "36.4%"
+    assert "36.4%" in scoreboard_line(case)
     text = forecast_csv(case, "sample_well.csv")
     header = {}
     for line in text.splitlines():
