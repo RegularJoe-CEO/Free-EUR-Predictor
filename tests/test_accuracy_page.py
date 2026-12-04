@@ -23,7 +23,7 @@ def test_wolfcamp_180_day_matches_the_headline_numbers():
     assert row["Modified Arps"] == "53.7%"
     assert row["Duong"] == "23.2%"
     early = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "30 days")].iloc[0]
-    assert early["App"] == "40.3%"
+    assert early["App"] == "41.1%"
     assert early["Modified Arps"] == "n/a"
     assert early["Duong"] == "n/a"
 
@@ -46,6 +46,6 @@ def test_losses_are_twelve_month_cells_against_arps_and_sepd():
     table = losses()
     got = list(table.itertuples(index=False, name=None))
     assert got == [
-        ("Wolfcamp", "60 days", "12-month oil", "33.6%", "Modified Arps", "32.5%"),
-        ("Bone Spring", "60 days", "12-month oil", "31.5%", "Modified Arps", "29.9%"),
+        ("Wolfcamp", "60 days", "12-month oil", "33.9%", "Modified Arps", "32.5%"),
+        ("Bone Spring", "60 days", "12-month oil", "32.3%", "Modified Arps", "29.9%"),
     ]

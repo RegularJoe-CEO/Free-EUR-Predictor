@@ -395,7 +395,7 @@ def _blend90_clause(fold_rows):
             cells.append(cell)
     if len(cells) == 1:
         weight, m, a_prior, k = cells[0]
-        return _one(weight, m, a_prior, k) + ". That weight and that Duong prior are the cell every training fold picked."
+        return _one(weight, m, a_prior, k) + ". That is the 90-day cell on every fold."
     bits = ", ".join(
         f"{weight:.2f} (m = {m:.2f}, a toward {a_prior:.0f}, strength {k:.0f})"
         for weight, m, a_prior, k in cells
@@ -538,7 +538,7 @@ def _history_gate_sentence(wells):
 
 def render_report(
     source, wells, table, diagnostics, references, bakken_diagnostics=None,
-    fold_rows=None, eur_ratio_rows=None, eur_subset_note="",
+    fold_rows=None, eur_ratio_rows=None, eur_subset_note="", insample_note="",
 ):
     counts = wells.groupby("play").size().to_dict()
     count_text = ", ".join(f"{play} {counts.get(play, 0)}" for play in RRC_PLAYS)
@@ -693,7 +693,7 @@ Historical audit of the 227-well cache (Wolfcamp, Bone Spring, Middle Bakken, an
 ## Models
 
 
-* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. Bone Spring at the 90-day window is the exception that is neither curve alone: {blend90_clause} The 60-day Bone Spring window stays on the modified hyperbolic even when the play prior is Duong. A partial first month makes the second month look like a rise, and a two-point Duong fit on that pair runs high. The hyperbolic is then blended with the 30-day anchored type curve, which uses only the first rate. The anchor share is chosen on the other wells of the fold. A share has to leave every training horizon, including late-life EUR, no worse than the unblended hyperbolic. The lowest equal-weight sum of the 12-, 24-, 36-month, and EUR median absolute errors wins. A share that cuts the early horizons while making 36-month oil worse is not chosen. At 180 days the same grid is scored on that window alone. Modified Duong replaces the hyperbolic there when the training 36-month error falls by more than 2 points without raising another horizon on that window by more than 2. A fold that fails the gate stays on the hyperbolic. That prior is not the 90-day blend. The modified Duong is then blended with an unconstrained Duong fit on the same window, the curve the Duong baseline fits. The unconstrained share is chosen on the other wells by the lowest training 12-month median absolute error, without raising any training horizon by more than 2 points. The tail scale stays on the modified piece. The unconstrained piece has no terminal decline. `blend_weight` on the result is the Duong share. On a blend, qi, di, and b stay the hyperbolic parameters, and q1, a, and m are the Duong parameters. The rate switches to exponential once its nominal decline flattens through a {EURPredictor.dmin_effective_annual:.0%} effective annual minimum. On these wells that handoff is after the rate has already fallen through 50 bbl/d, so it does not move 36-month oil. After the last fitted day a multi-point forecast is multiplied by a play-and-window scale. The scale is chosen on the other folds. It is the training value that moves 36-month signed bias toward zero without raising any training horizon's median absolute error by more than 1 point, then shrunk toward 1 by n/(n+8), where n is the number of months in the window. That is the weight an n-month Duong fit already gives its own a against a strength-8 prior. One positive rate on a window of 60 days or longer is not given that tail scale. One positive rate on the 30-day window is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior). Before the curve is anchored, the observed rate is multiplied by `s * (q_median / q) ** w`. `q_median` is the median first-month rate of the other wells. `s` and `w` are chosen on those wells from a fixed grid. A cell has to keep every training horizon's median absolute error within 1 point of the unanchored type curve, and the lowest 36-month median absolute error wins. The factor is clipped to 20. At `w = 0` this is a uniform play scale. That uniform scale does not survive the 1-point gate at a size that moves 36-month oil, because the same factor that lifts the low rates also lifts the high ones. Positive `w` pulls a low rate up and a high rate down. One positive rate on a window of 60 days or longer is a modified Duong type curve. m and a are the median rate profile of the other wells in the play, fit through month 36, and only q1 is scaled through the observed rate. The same profile was scored on the 30-day window and rejected; that comparison is below. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is the 36-month integral times a held-out per-play ratio of reference EUR to actual 36-month oil. The curve through month 36 is that integral's rate. The tail after month 36 starts at the month-36 rate and is extended so the drawn integral matches the EUR. See Late-life EUR below. MBO is the barrel total divided by 1,000. The rows below apply `src/play_priors.json` to every well in the expanded set. They are not a new 5-fold search. Bone Spring, Middle Bakken, Three Forks, Midland, and the DJ Basin are the priors shipped on main, unchanged. Wolfcamp and Eagle Ford keep the retune fit on this set: on both the held-out comparison and the shipped-prior comparison, Wolfcamp at 60 days and Eagle Ford at 30, 60, and 90 days are better at every horizon, and no cell in either play is more than 2.0 points worse than the frozen prior. The largest such move is Wolfcamp 30-day late-life EUR. Bone Spring, Middle Bakken, Three Forks, and Midland stay frozen because at least one cell in each play moved by more than 2.0 points. Bone Spring at 60 days was the large miss. Baselines are not held out. The same file is what the interactive app uses.
+* **current app** — `EURPredictor.predict` in `src/eur_predictor.py`. With two or more rates this is a modified Duong curve, `q(t) = q1 * t^(-m) * exp(a/(1-m) * (t^(1-m) - 1))`, unless the held-out search keeps the legacy modified hyperbolic for that play. m, the shrinkage target for a, and the shrinkage strength are a play prior. They are not fit on the well being forecast. Bone Spring at the 90-day window is the exception that is neither curve alone: {blend90_clause} The 60-day Bone Spring window stays on the modified hyperbolic even when the play prior is Duong. A partial first month makes the second month look like a rise, and a two-point Duong fit on that pair runs high. The hyperbolic is then blended with the 30-day anchored type curve, which uses only the first rate. The anchor share is chosen on the other wells of the fold. A share has to stay within 2 points of the unblended hyperbolic on every horizon, including late-life EUR. The lowest equal-weight sum of the 12-, 24-, 36-month, and EUR median absolute errors wins. At 180 days the same grid is scored on that window alone. Modified Duong replaces the hyperbolic there when the training 36-month error falls by more than 2 points without raising another horizon on that window by more than 2. A fold that fails the gate stays on the hyperbolic. That prior is not the 90-day blend. The modified Duong is then blended with an unconstrained Duong fit on the same window, the curve the Duong baseline fits. The unconstrained share is chosen on the other wells by the lowest training 12-month median absolute error, without raising any training horizon by more than 2 points. The tail scale stays on the modified piece. The unconstrained piece has no terminal decline. `blend_weight` on the result is the Duong share. On a blend, qi, di, and b stay the hyperbolic parameters, and q1, a, and m are the Duong parameters. The rate switches to exponential once its nominal decline flattens through a {EURPredictor.dmin_effective_annual:.0%} effective annual minimum. On these wells that handoff is after the rate has already fallen through 50 bbl/d, so it does not move 36-month oil. After the last fitted day a multi-point forecast is multiplied by a play-and-window scale. The scale is chosen on the other folds. It is the training value that moves 36-month signed bias toward zero without raising any training horizon's median absolute error by more than 1 point, then shrunk toward 1 by n/(n+8), where n is the number of months in the window. That is the weight an n-month Duong fit already gives its own a against a strength-8 prior. One positive rate on a window of 60 days or longer is not given that tail scale. One positive rate on the 30-day window is a modified-hyperbolic type curve (b and a first-year effective decline from the same prior). Before the curve is anchored, the observed rate is multiplied by `s * (q_median / q) ** w`. `q_median` is the median first-month rate of the other wells. `s` and `w` are chosen on those wells from a fixed grid. A cell has to keep every training horizon's median absolute error within 1 point of the unanchored type curve, and the lowest 36-month median absolute error wins. The factor is clipped to 20. At `w = 0` this is a uniform play scale. That uniform scale does not survive the 1-point gate at a size that moves 36-month oil, because the same factor that lifts the low rates also lifts the high ones. Positive `w` pulls a low rate up and a high rate down. One positive rate on a window of 60 days or longer is a modified Duong type curve. m and a are the median rate profile of the other wells in the play, fit through month 36, and only q1 is scaled through the observed rate. The same profile was scored on the 30-day window and rejected; that comparison is below. When that month has fewer days on production than calendar days, the forecast rate during the month is multiplied by that ratio. The 12-, 24-, and 36-month forecasts are the integral of the rate, in barrels, through the last day of the target month, using `numpy.trapezoid` on days 1..T. Those horizons do not stop at the economic limit. The app EUR is the 36-month integral times a held-out per-play ratio of reference EUR to actual 36-month oil. The curve through month 36 is that integral's rate. The tail after month 36 starts at the month-36 rate and is extended so the drawn integral matches the EUR. See Late-life EUR below. MBO is the barrel total divided by 1,000. The rows below are 5-fold held out by well inside each play (hash order, seed 4860). A test well's prior is chosen on the other wells of that fold only. The Bone Spring 60-day share has to stay within 2 points of the unblended curve on every horizon, and the lowest equal-weight sum of the 12-, 24-, 36-month, and late-life EUR errors wins. Baselines are not held out. `src/play_priors.json` is the full-sample prior for the interactive app. Wolfcamp and Eagle Ford in that file are the retune fit on this well set. Every other play, and the gas and water files, are the priors shipped on main. This table does not read that file.
 * **modified Arps** — hyperbolic with b limited to [{B_MIN}, {B_MAX}], then exponential once instantaneous nominal decline reaches a {DMIN_EFFECTIVE_ANNUAL:.0%} effective annual minimum (`Dmin = -ln(1 - 0.06) / 365` per day). Integral stops at {ECONOMIC_LIMIT_BBLPD:.0f} bbl/d or {APP_FORECAST_DAYS} days. This is the modified hyperbolic PHDwin and ARIES expose. It does not use the app's one-point prior, so a window with one positive rate is unscored.
 * **Duong** — `q(t) = q1 * t^(-m) * exp( a/(1-m) * (t^(1-m) - 1) )`, with m in (1.001, 1.70] and a in (0, 10]. Needs at least three positive rates.
 * **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.
@@ -703,7 +703,7 @@ Percent error is `(forecast - actual) / actual * 100`. Positive means the foreca
 {_eur_ratio_section(eur_ratio_rows)}
 ## Headline: 36-month cumulative oil
 
-Current app, using the shipped priors on every well, against modified Arps and Duong. Median absolute percent error, signed P10 and P90, and signed-median bias.
+Current app, held out by well, against modified Arps and Duong. Median absolute percent error, signed P10 and P90, and signed-median bias.
 
 {_markdown_table(headline, columns)}
 
@@ -719,9 +719,11 @@ The app returns a forecast for every well with a positive rate. One positive rat
 
 {diag_md}
 
-## Shipped priors
+## Held-out priors
 
-Wolfcamp and Eagle Ford in `src/play_priors.json` are the retune from the expanded sample. Every other oil play, and the gas and water prior files, are the priors shipped on main. A held-out retune was kept only when that play was better at every horizon of a window on both the held-out board and the shipped-prior board, and no cell in the play moved more than 2.0 points worse than the frozen prior. Bone Spring's 60-day share of 0.20 failed that bar: the old training rule summed 12-, 24-, and 36-month error and accepted a worse 36-month result. That share is not in the shipped file. The 60-day rule now refuses a share that makes any horizon, including late-life EUR, worse than the unblended curve.
+Each row is the prior fit on the other folds and then applied to the test wells. `Multi` is `duong` or `legacy`. `De one` is the 30-day one-point first-year effective decline. `60d+ a` and `60d+ m` are the modified Duong profile for a single rate on a window of 60 days or longer. `60d anchor w` is the 30-day anchor share in the Bone Spring 60-day blend, chosen on the training wells by the equal-weight sum of 12-, 24-, 36-month, and late-life EUR error.
+
+{_fold_markdown(fold_rows or [])}
 
 The same Duong profile was applied to the 30-day window on the previous sample (120 wells in each Texas play, 68 Middle Bakken, 47 Three Forks), held out on that split, and rejected. 36-month median absolute error and bias moved from 38.0 / -3.4 to 70.7 / -0.5 on Wolfcamp, from 48.7 / -31.6 to 74.1 / -3.8 on Bone Spring, from 41.9 / -17.8 to 77.1 / +6.3 on Eagle Ford, from 33.2 / -4.3 to 59.0 / +0.7 on Middle Bakken, and from 26.7 / -9.1 to 59.2 / +1.1 on Three Forks. Twelve- and 24-month median absolute errors rose by more than 2 points on every play. The 30-day window keeps the anchored hyperbolic type curve.
 
@@ -733,6 +735,7 @@ On that same 227-well cache, refitting b and the first-year decline on a wider g
 
 {bakken_section}
 
+{insample_note}
 {stream_note}
 """
 
@@ -763,7 +766,7 @@ def _eur_subset_note(errors, wells):
     app = errors[(errors["model"] == "current_app") & (errors["target"] == "eur")].copy()
     app["well_id"] = app["well_id"].astype(str)
     lines = [
-        "Late-life EUR below is every well with a reference. The same rows restricted to wells with at least 108 months of history:",
+        "The late-life EUR rows in the scoreboard include every well with a reference. Where a play also has wells under 108 months, the same EUR restricted to wells with at least 108 months is:",
         "",
         "| Play | Window | All wells | Abs % | 108+ wells | Abs % |",
         "| --- | --- | --- | --- | --- | --- |",
@@ -793,18 +796,21 @@ def _eur_subset_note(errors, wells):
 
 
 def main():
-    from backtest.priors import load_shipped_priors
+    from backtest.eur_ratio import apply_eur_ratios
+    from backtest.priors import RETUNE_PLAYS, build_cases, held_out_priors, load_shipped_priors
 
     wells, production, source = load_inputs()
-    priors = load_shipped_priors()
-    play_of = wells.set_index("well_id")["play"].astype(str).to_dict()
-    app_priors = {
-        str(well_id): priors[play]
-        for well_id, play in play_of.items()
-        if play in priors
-    }
+    cases = build_cases(wells, production)
+    shipped = load_shipped_priors()
+    frozen_plays = [play for play in shipped if play not in RETUNE_PLAYS]
+    app_priors, fold_rows = held_out_priors(
+        cases,
+        frozen_plays=frozen_plays,
+        frozen_priors=shipped,
+        blend_objective="equal",
+    )
     errors, references = run_hindcast(wells, production, app_priors=app_priors)
-    errors = _apply_shipped_eur(errors, priors)
+    errors, eur_ratio_rows = apply_eur_ratios(errors)
     table = scoreboard_table(errors)
     texas_errors = errors[errors["play"].isin(list(TEXAS_PLAYS))]
     eagle_errors = errors[errors["play"].isin(list(EAGLE_FORD_PLAYS))]
@@ -855,8 +861,8 @@ def main():
         oil_rows.insert(0, "stream", "oil")
         pd.concat([oil_rows, preserved_streams], ignore_index=True).to_csv(scoreboard_path, index=False)
     REPORT_PATH.write_text(render_report(
-        source, wells, oil_written, report_diag, references, bakken_diagnostics, None, None,
-        _eur_subset_note(errors, wells),
+        source, wells, oil_written, report_diag, references, bakken_diagnostics,
+        fold_rows, eur_ratio_rows, _eur_subset_note(errors, wells),
     ))
     print(f"wrote {REPORT_PATH}")
     print(f"wrote {scoreboard_path}")

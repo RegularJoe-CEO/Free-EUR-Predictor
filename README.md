@@ -2,42 +2,42 @@
 
 EUR from the first 30 to 180 days of production. The web app and `run_eur.py` call the same model, `EURPredictor` in `src/eur_predictor.py`.
 
-With two or more rates the decline is modified Duong. m comes from a play prior, and a is fit on the window and shrunk toward that prior. The curve switches to exponential at a 6% effective annual terminal decline and stops at 50 bbl/d or 30 years. After the last fitted day the rate is multiplied by a play-and-window scale chosen on other wells, then shrunk toward 1. One rate on a window of 60 days or longer is not scaled that way. A 30-day one-rate forecast first multiplies the observed rate by `s * (median rate / this rate) ** w`, with `s`, `w`, and the median chosen on other wells, then draws the hyperbolic type curve through that rate. The factor is capped at 20. For oil, EUR is the 36-month forecast times the per-play ratio of reference EUR to actual 36-month oil stored in the prior. The curve through month 36 is unchanged. The tail after month 36 starts at the month-36 rate and is extended so the drawn integral matches that EUR. MBO is barrels / 1,000. Bone Spring at 60 days stays on the modified hyperbolic, then blends it with the 30-day anchored type curve. The shipped prior uses an anchor share of 0.50. A share has to leave every horizon, including late-life EUR, no worse than the unblended hyperbolic, and the equal-weight sum of those horizons wins. At 90 days the shipped prior is a Duong share of 0.75 with m = 1.45 and a shrunk toward 8 at strength 8. At 180 days the shipped prior is m = 1.15 with a shrunk toward 1 at strength 8, and the unconstrained share is 0.40. Those Bone Spring values, and the priors for Middle Bakken, Three Forks, Midland, and the DJ Basin, are the priors shipped on main. Wolfcamp and Eagle Ford keep a retune fit on this well set. Gas and water use the priors shipped on main.
+With two or more rates the decline is modified Duong. m comes from a play prior, and a is fit on the window and shrunk toward that prior. The curve switches to exponential at a 6% effective annual terminal decline and stops at 50 bbl/d or 30 years. After the last fitted day the rate is multiplied by a play-and-window scale chosen on other wells, then shrunk toward 1. One rate on a window of 60 days or longer is not scaled that way. A 30-day one-rate forecast first multiplies the observed rate by `s * (median rate / this rate) ** w`, with `s`, `w`, and the median chosen on other wells, then draws the hyperbolic type curve through that rate. The factor is capped at 20. For oil, EUR is the 36-month forecast times the per-play ratio of reference EUR to actual 36-month oil stored in the prior. The curve through month 36 is unchanged. The tail after month 36 starts at the month-36 rate and is extended so the drawn integral matches that EUR. MBO is barrels / 1,000. Bone Spring at 60 days stays on the modified hyperbolic, then blends it with the 30-day anchored type curve. On the scoreboard the anchor share is chosen on the other wells of each fold. It has to stay within 2 points of the unblended curve on every horizon, and the lowest equal-weight sum of the 12-, 24-, 36-month, and late-life EUR errors wins. Three folds choose 0.45 and two choose 0.40. The prior shipped for the app uses 0.50. At 90 days the shipped prior is a Duong share of 0.75 with m = 1.45 and a shrunk toward 8 at strength 8. At 180 days the shipped prior is m = 1.15 with a shrunk toward 1 at strength 8, and the unconstrained share is 0.40. Those Bone Spring values, and the priors for Middle Bakken, Three Forks, Midland, and the DJ Basin, are the priors shipped on main. Wolfcamp and Eagle Ford in the shipped file are a retune fit on this well set. The scoreboard does not read that file. It re-chooses Wolfcamp and Eagle Ford on each training fold and keeps the other plays on main's structural prior, with the training-fold statistics refit on the other wells.
 
 One rate cannot identify the decline. The app then scales a type curve through a rate and says it is a prior, not a fit. At 30 days the curve is the hyperbolic prior, and the rate is the observed rate moved toward the play median as above. At 60 days and longer it is the play's modified Duong profile: m and a come from the other wells, and only the rate level is scaled to the observed point. On a partial first month, that month of the forecast is scaled by days on production. In the model result, `qi`, `di`, and `b` are Duong `q1`, `a`, and `m` when the fit is Duong. On the 90-day Bone Spring blend they stay the hyperbolic qi, di, and b, and `q1`, `a`, `m`, and `blend_weight` carry the Duong side. On the 60-day blend, qi, di, and b stay the hyperbolic fit and `blend_weight` is the anchor share. On the 180-day blend, qi, di, and b are the modified Duong q1, a, and m, and `blend_weight` is the unconstrained share. The app labels them that way.
 
-The page plots actual rates, the model fit through the fit window, the P50 forecast, a shaded P90 to P10 band, and the modified Arps baseline (the modified hyperbolic PHDwin and ARIES expose, without the play prior). A lower panel shows cumulative volume. The band comes from the scoreboard row for the play, stream, and fit window you select. P50 is the model EUR divided by (1 + median signed percent error / 100). The band is only as wide as that scoreboard row. See [Error band](#error-band).
+The page plots actual rates, the model fit through the fit window, the P50 forecast, a shaded P90 to P10 band, and the modified Arps baseline (the modified hyperbolic PHDwin and ARIES expose, without the play prior). A lower panel shows cumulative volume. The band comes from the held-out scoreboard row for the play, stream, and fit window you select. P50 is the model EUR divided by (1 + median signed percent error / 100). The band is only as wide as that scoreboard row. See [Error band](#error-band).
 
-Median absolute percent error on 36-month cumulative oil is in [BACKTEST.md](BACKTEST.md). The app rows apply the shipped priors to every well in the expanded set. They are not a new held-out search. Baselines are not held out.
+Held-out median absolute percent error on 36-month cumulative oil is in [BACKTEST.md](BACKTEST.md). The app rows are 5-fold by well, seed 4860. A scored well used a prior fit on the other folds. Baselines are not held out.
 
 | Play | 30-day fit | 60-day fit | 90-day fit | 180-day fit |
 | --- | --- | --- | --- | --- |
-| Wolfcamp | 40.3% | 38.7% | 27.6% | 15.8% |
-| Bone Spring | 55.5% | 34.2% | 27.5% | 20.6% |
-| Eagle Ford | 32.4% | 25.9% | 17.4% | 10.2% |
-| Middle Bakken | 28.8% | 29.4% | 24.4% | 20.6% |
-| Three Forks | 24.9% | 29.2% | 25.5% | 19.1% |
-| Midland | 27.5% | 22.1% | 18.2% | 12.2% |
-| DJ Basin | 32.9% | 30.3% | 18.4% | 18.5% |
+| Wolfcamp | 41.1% | 38.6% | 30.5% | 15.8% |
+| Bone Spring | 53.5% | 34.2% | 27.1% | 20.0% |
+| Eagle Ford | 37.0% | 25.8% | 17.5% | 10.1% |
+| Middle Bakken | 29.9% | 29.3% | 23.9% | 20.2% |
+| Three Forks | 29.6% | 28.3% | 23.4% | 19.1% |
+| Midland | 28.1% | 21.9% | 18.1% | 12.4% |
+| DJ Basin | 32.5% | 30.2% | 18.4% | 18.0% |
 
-At 180 days the app is ahead of Duong on Wolfcamp (15.8% vs 23.2%), Bone Spring (20.6% vs 23.7%), Eagle Ford (10.2% vs 17.2%), Middle Bakken (20.6% vs 32.6%), Three Forks (19.1% vs 30.9%), Midland (12.2% vs 15.8%), and DJ Basin (18.5% vs 31.8%). At 90 days the app is ahead of Duong on Wolfcamp (27.6% vs 46.2%), Bone Spring (27.5% vs 48.9%), Eagle Ford (17.4% vs 36.0%), Middle Bakken (24.4% vs 42.6%), Three Forks (25.5% vs 42.9%), Midland (18.2% vs 41.0%), and DJ Basin (18.4% vs 67.2%). Duong is not scored at 30 or 60 days. The app beats Duong and SEPD in every scored oil cell, including Three Forks at 12 months on a 90-day fit: 20.7% against 25.2% for Duong. It does not beat modified Arps in every cell. Bone Spring at 12 months on a 60-day fit is 31.5% against Arps 29.9%. Wolfcamp at 12 months on a 60-day fit is 33.6% against Arps 32.5%. On 36-month oil and late-life EUR the app is ahead of modified Arps, Duong, and SEPD in every play and window. The largest move versus the frozen main priors, on this same well set, is +1.6 points (Wolfcamp 30-day late-life EUR).
+At 180 days the app is ahead of Duong on Wolfcamp (15.8% vs 23.2%), Bone Spring (20.0% vs 23.7%), Eagle Ford (10.1% vs 17.2%), Middle Bakken (20.2% vs 32.6%), Three Forks (19.1% vs 30.9%), Midland (12.4% vs 15.8%), and DJ Basin (18.0% vs 31.8%). At 90 days the app is ahead of Duong on Wolfcamp (30.5% vs 46.2%), Bone Spring (27.1% vs 48.9%), Eagle Ford (17.5% vs 36.0%), Middle Bakken (23.9% vs 42.6%), Three Forks (23.4% vs 42.9%), Midland (18.1% vs 41.0%), and DJ Basin (18.4% vs 67.2%). Duong is not scored at 30 or 60 days. The app beats Duong in every scored oil cell, including Three Forks at 12 months on a 90-day fit: 19.0% against 25.2% for Duong. It does not beat modified Arps in every cell. Bone Spring at 12 months on a 60-day fit is 32.3% against Arps 29.9%. Wolfcamp at 12 months on a 60-day fit is 33.9% against Arps 32.5%. On 36-month oil and late-life EUR the app is ahead of modified Arps, Duong, and SEPD in every play and window.
 
 Gas uses that same model on the gas stream. Water uses it where the public file reports water (Middle Bakken, Three Forks, and the DJ Basin). The gas and water priors are the files shipped on main, applied to every well. Texas RRC oil leases have casinghead gas and no water column. Two Wolfcamp leases and one Eagle Ford lease reported no casinghead gas and are not in the gas rows. Median absolute percent error on 36-month cumulative volume:
 
 | Play | Stream | 30-day fit | 60-day fit | 90-day fit | 180-day fit |
 | --- | --- | --- | --- | --- | --- |
-| Wolfcamp | Gas | 45.9% | 50.5% | 40.5% | 26.5% |
-| Bone Spring | Gas | 58.9% | 40.3% | 40.9% | 25.5% |
-| Eagle Ford | Gas | 44.1% | 35.5% | 31.5% | 26.4% |
-| Middle Bakken | Gas | 35.4% | 52.5% | 49.8% | 41.9% |
-| Three Forks | Gas | 39.8% | 43.8% | 37.6% | 26.0% |
-| Midland | Gas | 46.1% | 64.4% | 46.7% | 40.0% |
-| DJ Basin | Gas | 37.2% | 40.7% | 36.0% | 38.3% |
-| Middle Bakken | Water | 31.9% | 32.9% | 26.4% | 17.1% |
-| Three Forks | Water | 25.8% | 33.6% | 27.9% | 18.4% |
-| DJ Basin | Water | 94.7% | 46.1% | 34.1% | 26.9% |
+| Wolfcamp | Gas | 47.0% | 49.8% | 39.3% | 26.5% |
+| Bone Spring | Gas | 60.0% | 40.0% | 40.9% | 25.5% |
+| Eagle Ford | Gas | 42.8% | 36.2% | 31.6% | 27.0% |
+| Middle Bakken | Gas | 37.4% | 49.8% | 49.1% | 42.6% |
+| Three Forks | Gas | 43.2% | 45.0% | 36.5% | 25.7% |
+| Midland | Gas | 44.6% | 63.2% | 46.7% | 40.0% |
+| DJ Basin | Gas | 38.0% | 41.0% | 36.7% | 38.3% |
+| Middle Bakken | Water | 29.7% | 32.9% | 26.6% | 16.1% |
+| Three Forks | Water | 26.7% | 31.4% | 27.5% | 18.6% |
+| DJ Basin | Water | 95.8% | 45.5% | 35.5% | 27.4% |
 
-Bias, late-life EUR, and the Arps, Duong, and SEPD columns are in [BACKTEST.md](BACKTEST.md). On late-life gas EUR the app is ahead of modified Arps and Duong in every scored cell. On 36-month gas it misses modified Arps at Middle Bakken 60 days (52.5% vs 46.9%), Middle Bakken 90 days (49.8% vs 46.4%), and Midland 60 days (64.4% vs 48.3%). It also misses Arps at 12 months in other cells, including Bone Spring at 60 days (35.3% vs 32.8%) and at 90 days (30.5% vs 25.1%, which also loses to Duong 27.9% and SEPD 24.5%). It misses Duong at Middle Bakken 180 days (41.9% vs 40.0%) and Midland 180 days (40.0% vs 32.1%). A forecast that multiplies the oil curve by early-life gas/oil beat the direct gas fit on 12 of 56 cells, so the app does not use it. DJ Basin water uses the same prior as main. Applied to every well, the 60-day fit is 46.1% against 63.5% for modified Arps. The old 75.3% figure was the held-out board, not this shipped prior.
+Bias, late-life EUR, and the Arps, Duong, and SEPD columns are in [BACKTEST.md](BACKTEST.md). On late-life gas EUR the app is ahead of modified Arps and Duong in every scored cell. On 36-month gas it misses modified Arps at Middle Bakken 60 days (49.8% vs 46.9%) and Midland 60 days (63.2% vs 48.3%). It misses Duong at Middle Bakken 180 days (42.6% vs 40.0%) and Midland 180 days (40.0% vs 32.1%). Bone Spring gas at 90 days and 12 months is 30.5% against Arps 25.1%, Duong 27.9%, and SEPD 24.5%. A forecast that multiplies the oil curve by early-life gas/oil beat the direct gas fit on 12 of 56 cells, so the app does not use it. DJ Basin water at 60 days is 45.5% against 63.5% for modified Arps, on 86 of 120 wells. The other 34 are rising two-point windows, which are left unscored. Water loses to SEPD on several DJ Basin cells, including 90-day 36-month (35.5% vs 31.7%) and 180-day 36-month (27.4% vs 24.8%).
 
 ## Error band
 

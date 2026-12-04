@@ -461,9 +461,16 @@ def _append_scoreboard(stream_tables):
     print(f"wrote {scoreboard_path}", flush=True)
 
 
-def _score_shipped(stream, production, streams):
-    """Apply the prior file already shipped for this stream. Does not search or overwrite it."""
-    from backtest.run_scoreboard import _apply_shipped_eur, run_hindcast
+def _score_held_out(stream, production, streams):
+    """5-fold held-out score. Does not overwrite the shipped prior file.
+
+    Gas and water keep the structural priors shipped on main. Training-fold
+    statistics, including the 60-day share, are fit on the other wells.
+    The shipped file is what the interactive app uses, not this table.
+    """
+    from backtest.eur_ratio import apply_eur_ratios
+    from backtest.priors import build_cases, held_out_priors
+    from backtest.run_scoreboard import run_hindcast
 
     priors = json.loads(PRIOR_PATH[stream].read_text())
     frame = production_for_stream(production, streams, stream)
@@ -472,18 +479,22 @@ def _score_shipped(stream, production, streams):
         return None
     frame["well_id"] = frame["well_id"].astype(str)
     wells = frame[["well_id", "play"]].drop_duplicates("well_id")
-    play = wells.set_index("well_id")["play"].astype(str).to_dict()
-    app_priors = {well_id: priors[name] for well_id, name in play.items() if name in priors}
-    print(f"{stream}: scoring {len(app_priors)} wells from {PRIOR_PATH[stream].name}", flush=True)
+    cases = build_cases(wells, frame)
+    print(f"{stream}: held-out priors", flush=True)
+    app_priors, _folds = held_out_priors(
+        cases,
+        frozen_plays=list(priors),
+        frozen_priors=priors,
+        blend_objective="equal",
+    )
     errors, _references = run_hindcast(wells, frame, app_priors=app_priors)
-    errors["well_id"] = errors["well_id"].astype(str)
-    errors = _apply_shipped_eur(errors, priors)
+    errors, _ratios = apply_eur_ratios(errors)
     errors.insert(0, "stream", stream)
     return errors
 
 
 def score():
-    """Score gas and water with the shipped prior files. Does not search and does not overwrite those files."""
+    """Score gas and water held out on the shipped structural priors. Does not overwrite those files."""
     streams = load_streams()
     _wells, production = load_oil_tables()
     tables = []
@@ -491,7 +502,7 @@ def score():
         if streams[VOLUME[stream]].notna().sum() == 0:
             print(f"{stream}: column is empty", flush=True)
             continue
-        errors = _score_shipped(stream, production, streams)
+        errors = _score_held_out(stream, production, streams)
         if errors is None:
             continue
         errors.to_csv(RESULTS_DIR / f"{stream}_errors.csv", index=False)
@@ -647,7 +658,7 @@ def stream_markdown():
     lines = [
         "## Gas and water",
         "",
-        "Gas and water use the same model on the stream. The priors are the files shipped on main, applied to every well, and were not retuned on this sample. Late-life EUR is the 36-month forecast times the ratio stored in that file. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.",
+        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.",
         "",
         "Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.",
         "",

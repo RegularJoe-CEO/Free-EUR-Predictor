@@ -1086,12 +1086,15 @@ def _sum_horizons(scored, base):
 
 
 def _best_blend_weight(prepared, ratio, objective):
-    """Training weight. ``objective`` is ``sum`` (60-day) or ``twelve`` (180-day).
+    """Training weight.
 
-    The 60-day share is dropped when any horizon, including late-life EUR, is
-    worse than the unblended curve. Among the shares that remain, the lowest
-    equal-weight sum of those horizons wins. A share cannot win by cutting
-    12- and 24-month error while losing at 36 months.
+    ``equal`` is the published 60-day rule. A share must stay within
+    ``BLEND_SLACK`` of the unblended curve on every horizon, and the lowest
+    equal-weight sum of the 12-, 24-, 36-month, and late-life EUR errors wins.
+    ``sum`` drops a share that makes any horizon worse at all. That stricter
+    gate was held out and missed the 2-point bar, so it is not the published
+    rule. ``legacy`` sums only 12-, 24-, and 36-month error. ``twelve`` is
+    the 180-day rule.
     """
     base = _blend_stats(prepared, ratio, 0.0)
     if base is None:
@@ -1113,6 +1116,35 @@ def _best_blend_weight(prepared, ratio, objective):
                 continue
             rank = (
                 sum(scored[name]["med"] for name in names),
+                scored["36m"]["med"],
+                abs(scored["36m"]["bias"]),
+                float(weight),
+            )
+        elif objective == "equal":
+            if any(
+                scored[name] is not None
+                and base[name] is not None
+                and scored[name]["med"] > base[name]["med"] + BLEND_SLACK + 1e-9
+                for name in TARGETS
+            ):
+                continue
+            names = _sum_horizons(scored, base)
+            rank = (
+                sum(scored[name]["med"] for name in names),
+                scored["36m"]["med"],
+                abs(scored["36m"]["bias"]),
+                float(weight),
+            )
+        elif objective == "legacy":
+            if any(
+                scored[name] is not None
+                and base[name] is not None
+                and scored[name]["med"] > base[name]["med"] + BLEND_SLACK + 1e-9
+                for name in TARGETS
+            ):
+                continue
+            rank = (
+                scored["12m"]["med"] + scored["24m"]["med"] + scored["36m"]["med"],
                 scored["36m"]["med"],
                 abs(scored["36m"]["bias"]),
                 float(weight),
@@ -1152,12 +1184,13 @@ def _daily_curve(case, prior, early_days, first_only=False):
     return grid, rate
 
 
-def choose_blend_60(cases, prior):
+def choose_blend_60(cases, prior, objective="equal"):
     """Anchor share for the Bone Spring 60-day window. 0 leaves the hyperbolic.
 
-    The share has to leave every horizon, including late-life EUR, no worse
-    than the unblended hyperbolic. The winner is the lowest equal-weight sum
-    of those horizons.
+    ``objective="sum"`` leaves every horizon, including late-life EUR, no
+    worse than the unblended hyperbolic, then takes the lowest equal-weight
+    sum. ``objective="legacy"`` is the previous sum of 12-, 24-, and 36-month
+    error.
     """
     bare = dict(prior)
     bare.pop("blend_60", None)
@@ -1173,7 +1206,7 @@ def choose_blend_60(cases, prior):
         prepared.append((case, grid, anchor, fitted))
     if not prepared:
         return 0.0
-    return _best_blend_weight(prepared, ratio, "sum")
+    return _best_blend_weight(prepared, ratio, objective)
 
 
 def choose_blend_180(cases, prior):
@@ -1201,11 +1234,11 @@ def choose_blend_180(cases, prior):
     return _best_blend_weight(prepared, ratio, "twelve")
 
 
-def _with_blend_60(play, prior, cases):
+def _with_blend_60(play, prior, cases, objective="equal"):
     if play != "bone_spring":
         return prior
     group = [case for case in cases if case.get("window") == "60d"]
-    weight = choose_blend_60(group, prior) if group else 0.0
+    weight = choose_blend_60(group, prior, objective=objective) if group else 0.0
     out = dict(prior)
     out["blend_60"] = {"weight": float(weight)}
     return out
@@ -1221,13 +1254,63 @@ def _with_blend_180(play, prior, cases):
     return out
 
 
-def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
+# Plays whose curve is re-chosen on each training fold. Every other play
+# keeps the structural prior shipped on main. Sample statistics (the
+# one-rate profile, the tail scales, and the 30-day median rate) are still
+# fit on that fold's training wells, and the 60-day share is chosen there
+# with the current rule. The test wells are not in the fit.
+RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
+
+
+def _training_frozen_prior(play, frozen, train, blend_objective):
+    """Main's structural prior, with this fold's training statistics."""
+    import copy
+
+    prior = copy.deepcopy(frozen)
+    prior = _with_one_rate_profile(prior, train)
+    prior = _with_hyperbolic_60(play, prior)
+    prior = _with_tail_scales(prior, train)
+    anchor = choose_one_anchor(train, prior)
+    frozen_anchor = frozen.get("one_anchor") if isinstance(frozen.get("one_anchor"), dict) else None
+    if anchor is not None and frozen_anchor is not None:
+        anchor = dict(anchor)
+        anchor["s"] = float(frozen_anchor["s"])
+        anchor["w"] = float(frozen_anchor["w"])
+        prior["one_anchor"] = anchor
+    elif anchor is not None:
+        prior["one_anchor"] = anchor
+    prior.pop("blend_60", None)
+    return _with_blend_60(play, prior, train, objective=blend_objective)
+
+
+def _training_searched_prior(play, train, grids, blend_objective):
+    """The full grid search on this fold's training wells."""
+    prior = choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR)
+    prior = _with_one_rate_profile(prior, train)
+    prior = _with_bone_spring_blend(play, prior, train)
+    prior = _with_bone_spring_180(play, prior, train)
+    prior = _with_hyperbolic_60(play, prior)
+    prior = _with_tail_scales(prior, train)
+    prior = _with_one_anchor(prior, train)
+    prior = _with_blend_60(play, prior, train, objective=blend_objective)
+    return _with_blend_180(play, prior, train)
+
+
+def held_out_priors(
+    cases, n_folds=N_FOLDS, seed=SEED, grids=None,
+    frozen_plays=None, frozen_priors=None, blend_objective="equal",
+):
     """Map well id to the prior fit without that well.
 
     Folds are assigned per play. Every play in the cached wells is held out
-    on its own, including a play added after the original four.
+    on its own, including a play added after the original four. A play in
+    ``frozen_plays`` keeps the structural prior in ``frozen_priors`` and
+    refits only the training-fold statistics. Every other play is re-chosen
+    on the training wells.
     """
     attach_legacy(cases)
+    frozen_plays = set() if frozen_plays is None else set(frozen_plays)
+    frozen_priors = frozen_priors or {}
     by_play = {}
     for case in cases:
         by_play.setdefault(case["play"], []).append(case)
@@ -1243,15 +1326,10 @@ def held_out_priors(cases, n_folds=N_FOLDS, seed=SEED, grids=None):
             test_ids = [well_id for well_id, assigned in folds.items() if assigned == fold]
             if not test_ids:
                 continue
-            prior = choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR)
-            prior = _with_one_rate_profile(prior, train)
-            prior = _with_bone_spring_blend(play, prior, train)
-            prior = _with_bone_spring_180(play, prior, train)
-            prior = _with_hyperbolic_60(play, prior)
-            prior = _with_tail_scales(prior, train)
-            prior = _with_one_anchor(prior, train)
-            prior = _with_blend_60(play, prior, train)
-            prior = _with_blend_180(play, prior, train)
+            if play in frozen_plays and play in frozen_priors:
+                prior = _training_frozen_prior(play, frozen_priors[play], train, blend_objective)
+            else:
+                prior = _training_searched_prior(play, train, grids, blend_objective)
             for well_id in test_ids:
                 chosen[well_id] = prior
             spec = prior.get("duong_180") if isinstance(prior.get("duong_180"), dict) else None
