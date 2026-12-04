@@ -243,7 +243,10 @@ def compute_case(
         )
 
     band = None
-    if play in scored_plays(stream):
+    # The published row is the Duong current-app fit. A short hyperbolic
+    # fallback is a different forecast, so its bias correction is not that row.
+    fallback = "Duong did not fit" in str(result.get("reason") or "")
+    if play in scored_plays(stream) and not fallback:
         band = display_band(eur_thousands, play, int(fit_window), stream=stream)
 
     case = ForecastCase(
@@ -733,8 +736,11 @@ def parameter_text(case: ForecastCase) -> str:
         b_text = f"b {case.b:.3f} (at the {EURPredictor.b_max:.1f} cap)"
     else:
         b_text = f"b {case.b:.3f}"
+    note = ""
+    if "Duong did not fit" in (case.reason or ""):
+        note = "Duong did not fit this short decline. "
     return (
-        f"qi {case.qi:,.1f} {_rate_unit(case)}, "
+        f"{note}qi {case.qi:,.1f} {_rate_unit(case)}, "
         f"Di {case.di:.5f} /day nominal, {b_text}. "
         f"{case.n_points} rates in the fit window.{_year_life(case)}"
     )
@@ -806,6 +812,11 @@ def arps_text(case: ForecastCase) -> str:
 
 
 def band_summary(case: ForecastCase) -> str:
+    if case.band is None and "Duong did not fit" in (case.reason or ""):
+        return (
+            "P50 and the error band are withheld. This forecast is the modified "
+            "hyperbolic, and the scoreboard row is the Duong fit."
+        )
     if case.band is None and not case.is_oil:
         return (
             f"No held-out {stream_name(case.rate_col)} row for this play. "
@@ -829,7 +840,7 @@ def band_summary(case: ForecastCase) -> str:
 
 
 def short_history_text(case: ForecastCase) -> str | None:
-    if not case.short_history:
+    if not case.short_history or case.band is None:
         return None
     needed = WINDOW_MONTHS[case.fit_window]
     return (
@@ -840,6 +851,11 @@ def short_history_text(case: ForecastCase) -> str | None:
 
 def scoreboard_line(case: ForecastCase) -> str:
     """Play, window, well count, and median error for the row behind the band."""
+    if case.band is None and "Duong did not fit" in (case.reason or ""):
+        return (
+            f"{play_label(case.play)} | {case.fit_window}-day window | "
+            "error band withheld. The scoreboard row is the Duong fit, not this hyperbolic forecast."
+        )
     if case.band is None and not case.is_oil:
         return f"No scoreboard row for this {stream_name(case.rate_col)} forecast."
     if case.band is None:
