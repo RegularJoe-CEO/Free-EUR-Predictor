@@ -92,6 +92,29 @@ MULTI_WINDOWS = ("60d", "90d", "180d")
 TAIL_SCALE_GRID = tuple(round(0.90 + 0.02 * i, 2) for i in range(16))
 TAIL_SLACK = 1.0
 TAIL_STRENGTH = 8.0
+# Newer Wolfcamp only. The factor multiplies the rate after the fitted day,
+# on top of the play tail scale. It is not shrunk by n/(n+8): on a 3-month
+# window that weight keeps about a quarter of the factor, which does not
+# move a 20-point bias. The grid is the training search. 1.00 leaves the
+# curve alone. A candidate has to cut the vintage 36-month absolute bias by
+# more than VINTAGE_MIN_BIAS_DROP and stay inside VINTAGE_SLACK on every
+# horizon, on the vintage wells and on the whole window.
+VINTAGE_PLAYS = frozenset({"wolfcamp"})
+VINTAGE_MIN_YEAR = 2018
+VINTAGE_WINDOWS = ("30d", "60d", "90d", "180d")
+VINTAGE_SCALE_GRID = tuple(round(1.00 + 0.02 * i, 2) for i in range(21))
+VINTAGE_SLACK = 1.0
+# The 12-month cumulative is mostly oil already close to the fit. A tail
+# factor moves it less than 36-month oil, and a factor large enough to center
+# 36-month bias makes some newer wells high at 12 months. Keep that rise small.
+VINTAGE_SLACK_12 = 0.5
+VINTAGE_MIN_WELLS = 12
+VINTAGE_MIN_BIAS_DROP = 2.0
+VINTAGE_BIAS_CAP = 10.0
+# Among factors that pass the gate, keep the smallest one whose 36-month
+# absolute bias is within this many points of the best factor. A larger
+# factor that only shaves another point of bias is the one that misses 12 months.
+VINTAGE_BIAS_TIE = 1.0
 # 30-day one-rate anchor. A uniform scale does not pass this slack: low
 # first-month rates are too low and high ones are too high, so one factor
 # widens the median. s * (q_median / q) ** w can move both tails. The cap
@@ -118,9 +141,20 @@ def assign_folds(well_ids, n_folds=N_FOLDS, seed=SEED):
     return {well_id: i % n_folds for i, well_id in enumerate(ordered)}
 
 
+def _first_year(wells, well_id):
+    """First-production year from the cache, or None when the well has no year."""
+    if "first_ym" not in wells.columns or well_id not in wells.index:
+        return None
+    text = str(wells.at[well_id, "first_ym"])
+    if len(text) < 4 or not text[:4].isdigit():
+        return None
+    return int(text[:4])
+
+
 def build_cases(wells, production):
     """One record per well and fit window. Actuals are for scoring priors, not for fitting a well."""
-    meta = wells.set_index("well_id")["play"].to_dict()
+    indexed = wells.set_index("well_id")
+    meta = indexed["play"].to_dict()
     cases = []
     for well_id, group in production.groupby("well_id", sort=True):
         frame = month_index_frame(group)
@@ -151,6 +185,7 @@ def build_cases(wells, production):
                 "early_uptime": uptime,
                 "early_until": until,
                 "profile": profile,
+                "first_year": _first_year(indexed, well_id),
             })
     return cases
 
@@ -769,6 +804,147 @@ def choose_tail_scales(cases, prior):
 def _with_tail_scales(prior, cases):
     out = dict(prior)
     out["tail_scales"] = choose_tail_scales(cases, prior)
+    return out
+
+
+def _is_newer(case, min_year=VINTAGE_MIN_YEAR):
+    year = case.get("first_year")
+    if year is None:
+        return False
+    try:
+        return int(year) >= int(min_year)
+    except (TypeError, ValueError):
+        return False
+
+
+def _forecast_curve(case, prior):
+    """Daily rate with the play tail and re-level, and the last fitted day.
+
+    The vintage factor is not on this curve. The search multiplies it on.
+    """
+    predictor = EURPredictor()
+    bare = dict(prior)
+    bare.pop("vintage_scales", None)
+    early = WINDOW_DAYS.get(case.get("window"))
+    packed, _method = predictor.forecast_parameters(
+        case["t"],
+        case["q"],
+        bare,
+        early_uptime=case["early_uptime"],
+        early_until=case["early_until"],
+        early_days=early,
+    )
+    grid = np.arange(1, predictor.forecast_days + 1, dtype=float)
+    rate = np.asarray(predictor.curve(grid, *packed), dtype=float)
+    return grid, rate, float(np.max(case["t"]))
+
+
+def _best_vintage_scale(group, prior):
+    """One post-window factor for the newer wells in this window, or 1."""
+    if sum(1 for case in group if _is_newer(case)) < VINTAGE_MIN_WELLS:
+        return 1.0
+    ratio = _eur_ratio(group)
+    prepared = []
+    for case in group:
+        try:
+            prepared.append((case, *_forecast_curve(case, prior)))
+        except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            continue
+    if sum(1 for case, *_rest in prepared if _is_newer(case)) < VINTAGE_MIN_WELLS:
+        return 1.0
+
+    def stats_at(scale):
+        newer = {name: [] for name in TARGETS}
+        whole = {name: [] for name in TARGETS}
+        for case, grid, rate, t_cut in prepared:
+            used = rate
+            if _is_newer(case) and abs(float(scale) - 1.0) > 1e-12:
+                used = np.where(grid > t_cut, rate * float(scale), rate)
+            errors = _horizon_errors(case, grid, used, ratio)
+            for name in TARGETS:
+                whole[name].append(errors[name])
+                if _is_newer(case):
+                    newer[name].append(errors[name])
+        scored_new = {}
+        scored_all = {}
+        for name in TARGETS:
+            cell_new = _cell_stats(newer[name])
+            cell_all = _cell_stats(whole[name])
+            if cell_new is None or cell_all is None:
+                return None
+            scored_new[name] = cell_new
+            scored_all[name] = cell_all
+        return scored_new, scored_all
+
+    base = stats_at(1.0)
+    if base is None:
+        return 1.0
+    base_new, base_all = base
+    passed = []
+    for scale in VINTAGE_SCALE_GRID:
+        scored = stats_at(scale)
+        if scored is None:
+            continue
+        scored_new, scored_all = scored
+        if any(
+            scored_new[name]["med"] > base_new[name]["med"] + _vintage_slack(name) + 1e-9
+            or scored_all[name]["med"] > base_all[name]["med"] + _vintage_slack(name) + 1e-9
+            for name in TARGETS
+        ):
+            continue
+        if any(
+            abs(scored_new[name]["bias"]) > abs(base_new[name]["bias"]) + VINTAGE_BIAS_CAP + 1e-9
+            or abs(scored_all[name]["bias"]) > abs(base_all[name]["bias"]) + VINTAGE_BIAS_CAP + 1e-9
+            for name in TARGETS
+        ):
+            continue
+        if abs(scored_new["36m"]["bias"]) > abs(base_new["36m"]["bias"]) - VINTAGE_MIN_BIAS_DROP + 1e-9:
+            continue
+        passed.append((float(scale), abs(scored_new["36m"]["bias"]), abs(scored_new["eur"]["bias"]), scored_new["36m"]["med"]))
+    if not passed:
+        return 1.0
+    best_bias = min(item[1] for item in passed)
+    near = [item for item in passed if item[1] <= best_bias + VINTAGE_BIAS_TIE + 1e-9]
+    # Smallest factor, then tighter EUR bias, then tighter 36-month error.
+    scale, _bias, _eur, _med = min(near, key=lambda item: (item[0], item[2], item[3]))
+    return float(scale)
+
+
+def _vintage_slack(name):
+    if name == "12m":
+        return VINTAGE_SLACK_12
+    return VINTAGE_SLACK
+
+
+def choose_vintage_scales(cases, prior):
+    """Per-window factor for wells with first production in ``VINTAGE_MIN_YEAR`` or later.
+
+    Returns None when every window stays at 1. The caller then leaves the
+    prior without a vintage key, so older wells and other plays are unchanged.
+    """
+    spec = {"min_year": VINTAGE_MIN_YEAR}
+    moved = False
+    for window in VINTAGE_WINDOWS:
+        group = [case for case in cases if case.get("window") == window]
+        scale = _best_vintage_scale(group, prior) if group else 1.0
+        spec[window] = float(scale)
+        if abs(scale - 1.0) > 1e-12:
+            moved = True
+    if not moved:
+        return None
+    return spec
+
+
+def _with_vintage_scales(play, prior, cases):
+    if play not in VINTAGE_PLAYS:
+        return prior
+    spec = choose_vintage_scales(cases, prior)
+    if not spec:
+        out = dict(prior)
+        out.pop("vintage_scales", None)
+        return out
+    out = dict(prior)
+    out["vintage_scales"] = spec
     return out
 
 
@@ -1424,7 +1600,7 @@ def _training_frozen_prior(play, frozen, train, blend_objective, with_relevel=Fa
     return prior
 
 
-def _training_searched_prior(play, train, grids, blend_objective, with_relevel=False):
+def _training_searched_prior(play, train, grids, blend_objective, with_relevel=False, with_vintage=False):
     """The full grid search on this fold's training wells."""
     prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
     prior = _with_one_rate_profile(prior, train)
@@ -1437,12 +1613,15 @@ def _training_searched_prior(play, train, grids, blend_objective, with_relevel=F
     prior = _with_blend_180(play, prior, train)
     if with_relevel:
         prior = _with_relevel(play, prior, train)
+    if with_vintage:
+        prior = _with_vintage_scales(play, prior, train)
     return prior
 
 
 def held_out_priors(
     cases, n_folds=N_FOLDS, seed=SEED, grids=None,
     frozen_plays=None, frozen_priors=None, blend_objective="equal", with_relevel=False,
+    with_vintage=False,
 ):
     """Map well id to the prior fit without that well.
 
@@ -1476,7 +1655,8 @@ def held_out_priors(
                 )
             else:
                 prior = _training_searched_prior(
-                    play, train, grids, blend_objective, with_relevel=with_relevel,
+                    play, train, grids, blend_objective,
+                    with_relevel=with_relevel, with_vintage=with_vintage,
                 )
             for well_id in test_ids:
                 chosen[well_id] = prior
@@ -1490,11 +1670,13 @@ def held_out_priors(
                 if key not in (
                     "one_duong", "tail_scales", "one_anchor",
                     "blend_60", "blend_180", "hyperbolic_60",
+                    "vintage_scales",
                 )
             }
             blend_60 = prior.get("blend_60") if isinstance(prior.get("blend_60"), dict) else None
             blend_90 = prior.get("blend_90") if isinstance(prior.get("blend_90"), dict) else None
             blend_180 = prior.get("blend_180") if isinstance(prior.get("blend_180"), dict) else None
+            vintage = prior.get("vintage_scales") if isinstance(prior.get("vintage_scales"), dict) else {}
             report.append({
                 "play": play,
                 "fold": fold,
@@ -1517,6 +1699,10 @@ def held_out_priors(
                 "a_90": None if blend_90 is None else blend_90.get("a_prior"),
                 "k_90": None if blend_90 is None else blend_90.get("k"),
                 "w_180": None if blend_180 is None else blend_180.get("weight"),
+                "v_30": vintage.get("30d"),
+                "v_60": vintage.get("60d"),
+                "v_90": vintage.get("90d"),
+                "v_180": vintage.get("180d"),
             })
     return chosen, report
 
