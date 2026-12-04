@@ -759,6 +759,16 @@ def render_report(
         )
     else:
         new_sample = ""
+    scoop_n = counts.get("scoop_stack", 0)
+    scoop_sample = ""
+    if scoop_n:
+        scoop_sample = (
+            f"\nSCOOP/STACK is {scoop_n} horizontal Woodford and Meramec wells. "
+            "The section at the end records the single-well PUN rule, the county round-robin, "
+            "and the score against modified Arps.\n\n"
+            "| Play | Wells |\n| --- | --- |\n"
+            f"| SCOOP/STACK | {scoop_n} |\n"
+        )
 
     pdq_url = source.get("pdq_url", "")
     permit_url = source.get("horizontal_permits_url", "")
@@ -791,7 +801,7 @@ The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_
 {rrc_counts}
 {bakken_sample}
 {new_sample}
-
+{scoop_sample}
 ## Where the data comes from
 
 Oil volumes are lease-month `LEASE_OIL_PROD_VOL` from the RRC Production Data Query dump (`PDQ_DSV.zip`, table `OG_LEASE_CYCLE_DATA_TABLE`).
@@ -842,6 +852,8 @@ Historical audit of the 227-well cache (Wolfcamp, Bone Spring, Middle Bakken, an
 * **flow blend** — `(1 - w)` times the current app plus `w` times the flow regime. `w` for a fold is fit on the other folds only, and each training well's flow prior also excludes that well's own fold. A weight that raises any training horizon by more than 2 points, or grows training late-life EUR absolute bias by more than 10 points, is dropped. The page ships the same rule on every well of the play. `src/play_priors.json` is not that file and is left as the full-sample structural prior. The current app keeps a play and window only when the held-out late-life EUR falls by at least 2 points, no horizon is more than 2 points worse, held-out EUR absolute bias does not grow by more than 10 points, and a play that has wells under 108 months does not get worse on the 108-month subset. The reported blend EUR is that volume blend, not a second integral of the drawn curve.
 
 Percent error is `(forecast - actual) / actual * 100`. Positive means the forecast is high. Median percent error in the tables is the median of the absolute percent errors. Bias is the median of the signed percent errors. P10 and P90 are the 10th and 90th percentiles of the signed errors. A well counts as scored only when that model returned a finite forecast and the actual is positive. `Wells` is every cached well in the play. `Scored` is the subset with a forecast.
+
+The Duong cells above are not filtered. Separately, some of those scored fits are still rising at the last observation: nominal decline is negative there, or the fitted rate at the first observation is under 10% of that observed rate. q1 is the rate at day 1 and is not that comparison. Of the wells with at least three rates, that count is Bone Spring 93 of 211 at 90 days and 27 of 222 at 180 days, Wolfcamp 85 of 218 and 34 of 238, Eagle Ford 69 of 235 and 12 of 240, Middle Bakken 24 of 108 and 13 of 120, Three Forks 16 of 107 and 13 of 120, Midland 63 of 238 and 5 of 240, DJ Basin 51 of 120 and 3 of 120, and SCOOP/STACK 82 of 236 and 13 of 240.
 
 {_eur_ratio_section(eur_ratio_rows)}
 ## Headline: 36-month cumulative oil
@@ -1176,11 +1188,21 @@ def main():
         oil_rows = written.copy()
         oil_rows.insert(0, "stream", "oil")
         pd.concat([oil_rows, preserved_streams], ignore_index=True).to_csv(scoreboard_path, index=False)
-    REPORT_PATH.write_text(render_report(
+    report = render_report(
         source, wells, oil_written, report_diag, references, bakken_diagnostics,
         fold_rows, eur_ratio_rows, _eur_subset_note(errors, wells),
         vintage_note=_wolfcamp_vintage_section(score_errors, wells, fold_rows),
-    ))
+    )
+    # The basin notes after the generated scoreboard are maintained with the
+    # fetch write-up. A rebuild keeps that tail so the file stays reproducible.
+    if REPORT_PATH.exists():
+        previous = REPORT_PATH.read_text()
+        marker = "\n## SCOOP/STACK\n"
+        if marker in previous and marker not in report:
+            report = report.rstrip("\n") + previous[previous.find(marker):]
+            if not report.endswith("\n"):
+                report += "\n"
+    REPORT_PATH.write_text(report)
     print(f"wrote {REPORT_PATH}")
     print(f"wrote {scoreboard_path}")
     headline = written[

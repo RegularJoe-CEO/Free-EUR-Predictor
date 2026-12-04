@@ -63,7 +63,9 @@ def legacy_params(days, rates):
                 bounds=bounds,
                 maxfev=8000,
             )
-        except RuntimeError:
+        except (RuntimeError, ValueError):
+            # A start below the bound (a first rate under 0.001 bbl/d) never
+            # begins the fit. Same fallback as a solver that does not converge.
             return legacy_prior(t[0], q[0])
     return np.asarray(popt, dtype=float)
 

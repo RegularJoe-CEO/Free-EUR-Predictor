@@ -1241,9 +1241,15 @@ def choose_scoop_oil_year_scale(cases, prior, window):
     gives the volume back by day 730. A candidate has to cut 12-month median
     absolute error by more than half a point, leave later horizons within half
     a point, and not grow 12-month absolute bias. The 108-month subset cannot
-    get worse on any horizon. Among the scales that pass, the one whose
+    get worse on any horizon.     Among the scales that pass, the one whose
     12-month signed bias is closest to zero wins.
+
+    ``prior`` may be the shipped file, which stores only the ratio and this
+    scale. The curve parameters are the default, filled in here.
     """
+    from src.eur_predictor import resolve_prior
+
+    prior = resolve_prior(prior, "scoop_stack")
     group = [
         case for case in cases
         if case.get("window") == window and len(np.asarray(case.get("t", []))) >= 1
