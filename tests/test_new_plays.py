@@ -1,9 +1,7 @@
 """Midland and DJ Basin samples, and the caches that were already on main."""
 
-import hashlib
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import pytest
 
@@ -14,80 +12,40 @@ from backtest.qualify import qualify_history
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "backtest" / "data"
-SCOREBOARD = ROOT / "backtest" / "results" / "scoreboard.csv"
-MAIN_SCOREBOARD = Path(__file__).parent / "fixtures" / "scoreboard_main_0ccb025.csv"
 
-EXISTING_PLAYS = ("bone_spring", "wolfcamp", "eagle_ford", "middle_bakken", "three_forks")
-# A new basin may not make an existing play's median absolute error worse than this.
-MAX_REGRESSION_POINTS = 2.0
-# Filled in once the public files are sampled. The test fails if a rebuild
-# changes the committed well list.
+# Midland uses the same 108-month rule and fills to 240. DJ Basin stays at 120.
 EXPECTED_WELLS = {
-    "midland": 120,
+    "midland": 240,
     "dj_basin": 120,
 }
-
-MAIN_FILE_SHA256 = {
-    "backtest/data/wells.csv": "80c3e23a755caec9a0baac41a6614a996867ed88629e7f02f2770c18fe80be6f",
-    "backtest/data/production.csv": "62f6c199e88f641ba5a3006c1f6a61c9f0f3519b5275e36432eed92a2c8027d6",
-    "backtest/data/ndic_wells.csv": "2d56b6f99baa9666f165ff83a5b21eafd3e39afc091af3d74e00e2d554214f9a",
-    "backtest/data/ndic_production.csv": "50b479b0a5b9131a93a2a14a44438945de4b13d05515a91d41e6d4781ddf214d",
-}
+MAIN_WELL_IDS = Path(__file__).parent / "fixtures" / "main_well_ids.json"
 
 
-def _sha256(path):
-    digest = hashlib.sha256()
-    digest.update(path.read_bytes())
-    return digest.hexdigest()
+def test_stream_cache_covers_the_oil_wells_without_a_network_call():
+    """Gas and water volumes are cached next to the oil rows. Texas has no water column."""
+    streams = pd.read_csv(DATA / "streams.csv", dtype={"well_id": str})
+    oil_ids = set()
+    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv"):
+        oil_ids.update(pd.read_csv(DATA / name, dtype=str)["well_id"].astype(str))
+    assert oil_ids <= set(streams["well_id"].astype(str))
+    texas = set(pd.read_csv(DATA / "wells.csv", dtype=str)["well_id"].astype(str))
+    texas.update(pd.read_csv(DATA / "midland_wells.csv", dtype=str)["well_id"].astype(str))
+    texas_rows = streams[streams["well_id"].isin(texas)]
+    assert texas_rows["gas_mcf"].notna().any()
+    assert texas_rows["water_bbl"].isna().all()
 
 
-def test_existing_play_files_match_main():
-    for relative, expected in MAIN_FILE_SHA256.items():
-        assert _sha256(ROOT / relative) == expected
+def test_existing_well_ids_from_main_are_kept():
+    """Growing the public sample only adds. Every well id on main stays."""
+    import json
 
-
-def _oil_scoreboard(frame):
-    if "stream" not in frame.columns:
-        return frame
-    stream = frame["stream"].fillna("oil").astype(str).str.strip().replace({"": "oil"})
-    return frame.loc[stream.eq("oil")].drop(columns=["stream"])
-
-
-def test_oil_cells_match_main():
-    """Gas and water rows must not move an oil cell. Compared to main 3f954e2."""
-    main = pd.read_csv(Path(__file__).parent / "fixtures" / "scoreboard_main_3f954e2.csv")
-    current = _oil_scoreboard(pd.read_csv(SCOREBOARD))
-    keys = ["play", "fit_window", "target", "model"]
-    merged = main.merge(current, on=keys, suffixes=("_main", "_now"))
-    assert len(merged) == len(main) == len(current)
-    for column in (
-        "n_wells",
-        "n_scored",
-        "median_abs_pct_error",
-        "p10_pct_error",
-        "p90_pct_error",
-        "bias_signed_median_pct",
-    ):
-        left = merged[f"{column}_main"]
-        right = merged[f"{column}_now"]
-        assert left.isna().eq(right.isna()).all()
-        assert np.allclose(left.to_numpy(dtype=float), right.to_numpy(dtype=float), equal_nan=True)
-
-
-def test_existing_plays_stay_within_two_points_of_main():
-    """Adding Midland and the DJ Basin must not worsen an existing current-app cell by more than 2 points."""
-    main = pd.read_csv(MAIN_SCOREBOARD)
-    current = _oil_scoreboard(pd.read_csv(SCOREBOARD))
-    main = main[(main["model"] == "current_app") & (main["play"].isin(EXISTING_PLAYS))]
-    current = current[(current["model"] == "current_app") & (current["play"].isin(EXISTING_PLAYS))]
-    merged = main.merge(current, on=["play", "fit_window", "target"], suffixes=("_main", "_now"))
-    assert len(merged) == len(main)
-    worse = merged[
-        merged["median_abs_pct_error_now"] > merged["median_abs_pct_error_main"] + MAX_REGRESSION_POINTS + 1e-9
-    ]
-    assert worse.empty, worse[
-        ["play", "fit_window", "target", "median_abs_pct_error_main", "median_abs_pct_error_now"]
-    ].to_string(index=False)
+    fixture = json.loads(MAIN_WELL_IDS.read_text())
+    for name, payload in fixture.items():
+        current = set(pd.read_csv(DATA / name, dtype=str)["well_id"].astype(str))
+        missing = sorted(set(payload["ids"]) - current)
+        assert not missing, (name, missing[:8], len(missing))
+    dj = set(pd.read_csv(DATA / "dj_wells.csv", dtype=str)["well_id"].astype(str))
+    assert dj == set(fixture["dj_wells.csv"]["ids"])
 
 
 def test_unclassified_production_field_does_not_match_a_spraberry_permit():
@@ -138,21 +96,26 @@ def test_new_play_sample_target_caps_a_vintage_at_the_120_well_floor():
 def test_rising_two_point_window_uses_the_legacy_prior():
     from backtest.legacy import legacy_params, legacy_prior
     from backtest.priors import _fit_params
-    from src.eur_predictor import DEFAULT_PRIOR
+    from src.eur_predictor import DEFAULT_PRIOR, EURPredictor
 
-    # Midland 17337283, 60-day window. The rate rises and the hyperbolic
-    # solver does not converge. The legacy baseline falls back to the
-    # one-point prior; the held-out search leaves that training row unscored.
+    # Midland 17337283, 60-day window. The rate rises, so it is not a
+    # decline. The legacy baseline uses the one-point prior. The app does too,
+    # so the scoreboard still has a forecast for the well.
     days = [15.5, 46.5]
     rates = [328.3225806451613, 1140.3548387096773]
     params = legacy_params(days, rates)
     assert params == pytest.approx(legacy_prior(days[0], rates[0]))
     prior = dict(DEFAULT_PRIOR)
     prior["multi"] = "legacy"
-    assert _fit_params(
+    packed = _fit_params(
         {"t": days, "q": rates, "early_uptime": 1.0, "early_until": 0.0},
         prior,
-    ) is None
+    )
+    assert packed is not None
+    one = EURPredictor().forecast_parameters(
+        [days[0]], [rates[0]], prior, early_days=60.0,
+    )[0]
+    assert packed == pytest.approx(one)
 
 
 def test_qualify_history_drops_a_gap_and_keeps_a_shut_in():

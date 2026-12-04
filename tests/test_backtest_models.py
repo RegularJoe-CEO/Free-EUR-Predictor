@@ -163,6 +163,29 @@ def test_economic_limit_keeps_a_non_monotone_forecast_until_the_last_day_above_i
     assert total == pytest.approx(float(np.trapezoid(rate(days), days)))
 
 
+def test_60_day_blend_rejects_a_share_that_loses_at_36_months(monkeypatch):
+    """A lower sum of 12- and 24-month error cannot win when 36-month oil gets worse."""
+    from backtest import priors
+
+    def stats(_prepared, _ratio, weight):
+        # 0.20 improves 12- and 24-month error and is one point worse at 36 months.
+        # The old sum accepts it. The equal-horizon rule does not.
+        table = {
+            0.0: {"12m": 50.0, "24m": 50.0, "36m": 40.0, "eur": 40.0},
+            0.2: {"12m": 30.0, "24m": 30.0, "36m": 41.0, "eur": 40.0},
+            0.5: {"12m": 40.0, "24m": 40.0, "36m": 36.0, "eur": 36.0},
+        }
+        values = table.get(round(float(weight), 2), table[0.0])
+        return {name: {"med": med, "bias": 0.0} for name, med in values.items()}
+
+    monkeypatch.setattr(priors, "_blend_stats", stats)
+    assert priors._best_blend_weight([], None, "sum") == 0.5
+    assert priors._best_blend_weight([], None, "legacy") == 0.2
+    # Equal weights, including EUR, still take 0.20 here: 36-month oil is only
+    # one point worse, inside the 2-point slack, and the four-horizon sum is lower.
+    assert priors._best_blend_weight([], None, "equal") == 0.2
+
+
 def test_app_forecast_length_matches_predict_arange():
     assert APP_FORECAST_DAYS == len(np.arange(1, 365 * 30))
     assert EURPredictor.forecast_days == APP_FORECAST_DAYS

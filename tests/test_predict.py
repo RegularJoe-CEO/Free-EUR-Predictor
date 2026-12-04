@@ -116,6 +116,67 @@ def test_fit_matches_the_modified_arps_baseline():
     assert got[2] <= EURPredictor.b_max + 1e-9
 
 
+def test_one_rate_90_day_forecast_uses_the_learned_duong_profile():
+    predictor = EURPredictor()
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "one_duong": {"a": 2.0, "m": 1.25},
+    }
+    packed, method = predictor.forecast_parameters(
+        np.array([45.0]), np.array([400.0]), prior, early_days=90.0,
+    )
+    bare = dict(prior)
+    bare.pop("one_duong")
+    hyperbolic, hyperbolic_method = predictor.forecast_parameters(
+        np.array([45.0]), np.array([400.0]), bare, early_days=90.0,
+    )
+    assert method == "type_curve_prior"
+    assert packed[5] == pytest.approx(0.0)
+    assert packed[1] == pytest.approx(2.0)
+    assert packed[2] == pytest.approx(1.25)
+    assert hyperbolic_method == "type_curve_prior"
+    assert hyperbolic[5] == pytest.approx(1.0)
+
+
+def test_zero_weight_90_day_blend_stays_hyperbolic_when_multi_is_duong():
+    days = np.array([15.0, 45.0, 75.0])
+    predictor = EURPredictor()
+    rate = predictor.arps_hyperbolic(days, 1200.0, 0.004, 0.6)
+    prior = {
+        "multi": "duong",
+        "m": 1.45,
+        "a_prior": 8.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "blend_90": {"weight": 0.0, "m": 1.45, "a_prior": 8.0, "k": 8.0},
+    }
+    result = predictor.predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate}),
+        early_days=90,
+        priors=prior,
+    )
+    hyperbolic = predictor.fit_modified_hyperbolic(days, rate)
+    assert result["method"] == "modified_hyperbolic"
+    assert result["qi"] == pytest.approx(hyperbolic[0])
+    assert result["di"] == pytest.approx(hyperbolic[1])
+    assert result["b"] == pytest.approx(hyperbolic[2])
+    bare = dict(prior)
+    bare.pop("blend_90")
+    duong = predictor.predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate}),
+        early_days=90,
+        priors=bare,
+    )
+    assert duong["method"] == "modified_duong"
+    assert result["qi"] != pytest.approx(duong["qi"])
+
+
 def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
     # Three monthly midpoints are the scoreboard's 90-day window.
     days = np.array([15.0, 45.0, 75.0])

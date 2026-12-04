@@ -136,7 +136,7 @@ def test_gas_band_comes_from_the_gas_scoreboard():
     assert case.is_oil is False
     assert case.unit == "MMscf"
     assert case.band is not None
-    assert case.band.row.n_wells == gas.n_wells == 118
+    assert case.band.row.n_wells == gas.n_wells == 238
     assert gas.median_abs_pct != oil.median_abs_pct
     assert "rate_p10" in case.export_csv
     assert "eur_p50_mmscf" in case.export_csv
@@ -145,7 +145,7 @@ def test_gas_band_comes_from_the_gas_scoreboard():
     assert water.unit == "Mbbl"
     bakken = compute_case(parsed, fit_window=90, play="middle_bakken", rate_col="rate_bwpd", economic_limit=50)
     assert bakken.band is not None
-    assert bakken.band.row.n_wells == 68
+    assert bakken.band.row.n_wells == 120
 
 
 def test_ui_copy_has_no_em_dash():
@@ -318,8 +318,8 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "Source code and full backtest on GitHub" in text
     assert 'target="_blank"' in text
     assert "Three Forks" in text
-    assert "25.3%" in text
-    assert "21.0%" in text
+    assert "31.7%" in text
+    assert "29.9%" in text
 
     app.button(key="try_sample").click().run()
     assert not app.exception
@@ -332,9 +332,9 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "MBO" in shown
     text = _app_text(app)
     assert "sample_well.csv" in text
-    assert "P50 is the model EUR bias-corrected from the held-out scoreboard." in text
+    assert "P50 is the model EUR bias-corrected from the scoreboard." in text
     assert "ramps in over 12 months" in text
-    assert "949" in text
+    assert "870" in text
     assert "1,172" in text
     assert "not pinned to the last day" in text
     assert "fix is in progress" not in text.lower()
@@ -359,7 +359,7 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     assert "MMscf" in shown
     assert "P90" in shown and "P50" in shown and "P10" in shown
     text = _app_text(app)
-    assert "118 wells" in text
+    assert "238 wells" in text
     assert "3,966 Mscf/d" in text
     assert "5,613 Mscf/d" in text
     assert "cumulative gas (MMscf)" in text
@@ -373,7 +373,7 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
     assert "Mbbl" in shown
     water_text = _app_text(app)
-    assert "68 wells" in text or "68 wells" in water_text
+    assert "120 wells" in water_text
     assert "bbl/d" in water_text
     assert "cumulative water (Mbbl)" in water_text
     assert "949 BOPD" not in water_text
@@ -401,13 +401,13 @@ def test_csv_and_pdf_use_the_eur_shown_on_the_page():
 
     case = _sample_case()
     eur = displayed_eur(case)
-    assert format_number(eur["model"]) == "658.8"
-    assert format_number(eur["p90"]) == "499.5"
-    assert format_number(eur["p50"]) == "861.2"
-    assert format_number(eur["p10"]) == "2,495.6"
+    assert format_number(eur["model"]) == "508.9"
+    assert format_number(eur["p90"]) == "313.4"
+    assert format_number(eur["p50"]) == "619.3"
+    assert format_number(eur["p10"]) == "1,510.4"
     assert format_number(eur["arps"]) == "1,307.8"
-    assert format_pct(case.band.row.median_abs_pct) == "31.3%"
-    assert "31.3%" in scoreboard_line(case)
+    assert format_pct(case.band.row.median_abs_pct) == "36.7%"
+    assert "36.7%" in scoreboard_line(case)
     text = forecast_csv(case, "sample_well.csv")
     header = {}
     for line in text.splitlines():
@@ -531,11 +531,11 @@ def test_chart_note_states_the_sample_well_gap():
 
     case = _sample_case()
     model, actual = endpoint_rates(case)
-    assert model == pytest.approx(949, abs=1)
+    assert model == pytest.approx(870, abs=1)
     assert actual == pytest.approx(1172, abs=1)
     assert model < actual
     note = chart_note(case, "36 months", True)
-    assert "949" in note
+    assert "870" in note
     assert "1,172" in note
     assert "not pinned to the last day" in note
     assert "ramps in over 12 months" in note

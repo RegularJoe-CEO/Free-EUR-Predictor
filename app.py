@@ -307,7 +307,7 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
                 arps_value,
                 help="Modified hyperbolic on the same fit window, without the play prior.",
             )
-            st.markdown("P50 is the model EUR bias-corrected from the held-out scoreboard.")
+            st.markdown("P50 is the model EUR bias-corrected from the scoreboard.")
         else:
             model, arps = st.columns(2)
             model.metric("Model EUR", _amount(eur["model"], case.unit))

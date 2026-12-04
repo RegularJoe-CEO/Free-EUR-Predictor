@@ -349,6 +349,17 @@ class EURPredictor:
             return _pack(
                 qi, di, b, 1.0, 0.0, 2.0, q1, a, float(blend["m"]), weight, scale, after
             ), "blended"
+        # An explicit zero Duong share means the 90-day search rejected the blend
+        # and kept the hyperbolic. Dropping the key would fall through to a Duong
+        # play prior and forecast the curve the search did not pick.
+        spec90 = prior.get("blend_90")
+        if (
+            isinstance(spec90, dict)
+            and fit_window_name(t, early_days) == "90d"
+            and float(spec90.get("weight", 1.0)) <= 0.0
+        ):
+            qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
+            return _pack(qi, di, b, 1.0, 0.0, 1.0, tail_scale=scale, tail_after=after), "modified_hyperbolic"
         window_duong = _window_duong(prior, t, early_days)
         if window_duong is not None:
             q1, a = _fit_a(
@@ -356,6 +367,13 @@ class EURPredictor:
             )
             return _pack(q1, a, float(window_duong["m"]), 1.0, 0.0, 0.0, tail_scale=scale, tail_after=after), "modified_duong"
         if prior.get("multi") == "legacy":
+            # A rising pair is not a decline. A newer solver returns a flat
+            # curve instead of failing. The app still forecasts: the one-point
+            # prior through the first rate, which is what a single point gets.
+            if len(t) == 2 and float(q[-1]) > float(q[0]):
+                return _one_point_parameters(
+                    t[:1], q[:1], prior, early_uptime, early_until, early_days
+                )
             qi, di, b = (float(x) for x in self.fit_modified_hyperbolic(t, q))
             return _pack(qi, di, b, 1.0, 0.0, 1.0, tail_scale=scale, tail_after=after), "modified_hyperbolic"
         q1, a = _fit_a(t, q, prior["m"], prior["a_prior"], prior["k"])

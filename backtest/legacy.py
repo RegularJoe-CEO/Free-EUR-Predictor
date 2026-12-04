@@ -46,6 +46,11 @@ def legacy_params(days, rates):
         ratio = max(qi0 / float(q[-1]), 1.01)
         di0 = (ratio ** b0 - 1.0) / (b0 * span)
         di0 = float(np.clip(di0, 1e-5, 0.05))
+    # Two rising rates are not a decline. A newer solver can return a fit
+    # pinned to the minimum decline instead of failing, which is still not
+    # the previous app's one-point prior.
+    if len(t) == 2 and q[-1] > q[0]:
+        return legacy_prior(t[0], q[0])
     bounds = ([1e-3, 1e-6, B_MIN], [max(qi0 * 5.0, 1.0e4), 0.2, B_MAX])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", OptimizeWarning)
@@ -59,9 +64,6 @@ def legacy_params(days, rates):
                 maxfev=8000,
             )
         except RuntimeError:
-            # A rising two-point window can exhaust the solver. The previous
-            # app then has nothing but the one-point prior. Successful fits
-            # are unchanged.
             return legacy_prior(t[0], q[0])
     return np.asarray(popt, dtype=float)
 

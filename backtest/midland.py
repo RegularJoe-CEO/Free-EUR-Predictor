@@ -39,11 +39,14 @@ from backtest.fetch_public import (
 from backtest.qualify import (
     NEW_PLAY_MIN_MONTHS,
     NEW_PLAY_PER_YEAR,
-    NEW_PLAY_TARGET,
     NEW_PLAY_YEAR_MAX,
     NEW_PLAY_YEAR_MIN,
     qualify_history,
 )
+
+# Same vintage and history gates as the 120-well Midland sample. The longer
+# fill is what the 812-well public pool can support. DJ Basin stays at 120.
+MIDLAND_TARGET = 240
 
 # API county code -> name. These six are the Midland Basin counties in the sample.
 MIDLAND_COUNTIES = {
@@ -400,13 +403,21 @@ def rebuild_midland_cache(raw_dir: Path, data_dir: Path = DATA_DIR):
         and NEW_PLAY_YEAR_MIN <= well["first_year"] <= NEW_PLAY_YEAR_MAX
     ]
     print(f"  qualified {len(wells)}, vintage pool {len(pool)}", flush=True)
+    from backtest.fetch_public import _cached_well_ids, _retain_cached_wells
+
+    previous_ids = _cached_well_ids(data_dir / "midland_wells.csv")
     sample = _pick_play(
         pool,
         NEW_PLAY_PER_YEAR,
         NEW_PLAY_YEAR_MIN,
         NEW_PLAY_YEAR_MAX,
-        target=NEW_PLAY_TARGET,
+        target=MIDLAND_TARGET,
     )
+    sample, forced, missing = _retain_cached_wells(sample, pool, previous_ids, "api8")
+    if forced:
+        print(f"  kept {len(forced)} previous Midland wells the fill would have dropped", flush=True)
+    if missing:
+        print(f"  previous Midland wells no longer in the vintage pool: {missing}", flush=True)
     counts = _merge_source_counts(sample)
     pool_years = Counter(str(well["first_year"]) for well in pool)
     print(f"  sample {len(sample)} {counts}", flush=True)
@@ -437,7 +448,10 @@ def rebuild_midland_cache(raw_dir: Path, data_dir: Path = DATA_DIR):
             "per_year": NEW_PLAY_PER_YEAR,
             "first_year_min": NEW_PLAY_YEAR_MIN,
             "first_year_max": NEW_PLAY_YEAR_MAX,
-            "target": NEW_PLAY_TARGET,
+            "target": MIDLAND_TARGET,
+            "retained_previous_ids": len(previous_ids),
+            "forced_back": forced,
+            "missing_from_qualified_pool": missing,
             "pool": len(pool),
             "pool_by_year": dict(sorted(pool_years.items())),
             "sampled": len(sample),

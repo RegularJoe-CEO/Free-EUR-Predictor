@@ -1,5 +1,5 @@
 {
-  "built_at": "2026-12-03T19:18:34Z",
+  "built_at": "2026-12-03T23:43:20Z",
   "pdq_url": "https://mft.rrc.texas.gov/link/1f5ddb8d-329a-4459-b7f8-177b4f5ee60d",
   "pdq_manual_url": "https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf",
   "pdq_filename": "PDQ_DSV.zip",
@@ -16,21 +16,21 @@
     "per_year": 20,
     "first_year_min": 2008,
     "first_year_max": 2023,
-    "target_per_play": 120,
+    "target_per_play": 240,
     "pool": {
       "wolfcamp": 1720,
       "bone_spring": 222,
       "eagle_ford": 3534
     },
     "counts": {
-      "wolfcamp": 120,
-      "bone_spring": 120,
-      "eagle_ford": 120
+      "wolfcamp": 240,
+      "bone_spring": 222,
+      "eagle_ford": 240
     },
     "added_beyond_core": {
-      "wolfcamp": 48,
-      "bone_spring": 80,
-      "eagle_ford": 48
+      "wolfcamp": 168,
+      "bone_spring": 182,
+      "eagle_ford": 168
     },
     "core": {
       "min_months": 108,
@@ -47,12 +47,15 @@
         "bone_spring": 40,
         "eagle_ford": 72
       }
-    }
+    },
+    "retained_previous_ids": 360,
+    "forced_back": [],
+    "missing_from_qualified_pool": []
   },
   "counts_by_play": {
-    "wolfcamp": 120,
-    "bone_spring": 120,
-    "eagle_ford": 120
+    "wolfcamp": 240,
+    "bone_spring": 222,
+    "eagle_ford": 240
   },
   "filters": {
     "districts": "Wolfcamp and Bone Spring: RRC internal 10 (District 08) and 11 (District 8A). Eagle Ford: internal 01, 02, 03, 04, and 05 (Districts 1, 2, 3, 4, and 5).",
@@ -64,10 +67,10 @@
   },
   "wells_csv": "backtest/data/wells.csv",
   "production_csv": "backtest/data/production.csv",
-  "n_wells": 360,
-  "n_production_rows": 49714,
+  "n_wells": 702,
+  "n_production_rows": 74588,
   "ndic": {
-    "built_at": "2026-12-03T15:54:34Z",
+    "built_at": "2026-12-03T23:09:54Z",
     "index_url": "https://www.dmr.nd.gov/oilgas/mprindex.asp",
     "workbook_url_template": "https://www.dmr.nd.gov/oilgas/mpr/{name}",
     "first_workbook": "2015_05.xlsx",
@@ -1044,8 +1047,8 @@
     "excluded_pools": "SANISH and every pool that is not BAKKEN, BAKKEN/THREE FORKS, or THREE FORKS",
     "rates": "Monthly oil divided by Days when Days is between 1 and the calendar length, inclusive. Otherwise the calendar length.",
     "sample_rule": {
-      "n_operators": 8,
-      "per_year": 1,
+      "n_operators": 24,
+      "per_year": 4,
       "counties": [
         "DUNN",
         "MCKENZIE",
@@ -1059,11 +1062,18 @@
         "WIL"
       ],
       "min_months": 108,
-      "min_wells": 100,
+      "min_wells": 120,
+      "target_per_bench": 120,
+      "published_n_operators": 8,
+      "published_per_year": 1,
+      "published_counts": {
+        "middle_bakken": 68,
+        "three_forks": 47
+      },
       "benches": {
         "middle_bakken": {
           "eligible": 1327,
-          "sampled": 68,
+          "sampled": 120,
           "operators": [
             {
               "key": "HESSBAKKENINVESTMENTSII",
@@ -1104,12 +1114,77 @@
               "key": "OASISPETROLEUMNORTHAMERICA",
               "name": "OASIS PETROLEUM NORTH AMERICA LLC",
               "eligible": 57
+            },
+            {
+              "key": "QEPENERGY",
+              "name": "QEP ENERGY COMPANY",
+              "eligible": 57
+            },
+            {
+              "key": "XTOENERGY",
+              "name": "XTO ENERGY INC.",
+              "eligible": 56
+            },
+            {
+              "key": "PETROHUNT",
+              "name": "PETRO-HUNT, L.L.C.",
+              "eligible": 38
+            },
+            {
+              "key": "NEWFIELDPRODUCTION",
+              "name": "NEWFIELD PRODUCTION COMPANY",
+              "eligible": 35
+            },
+            {
+              "key": "SLAWSONEXPLORATION",
+              "name": "SLAWSON EXPLORATION COMPANY, INC.",
+              "eligible": 34
+            },
+            {
+              "key": "MARATHONOIL",
+              "name": "MARATHON OIL COMPANY",
+              "eligible": 33
+            },
+            {
+              "key": "ENERPLUSRESOURCESUSA",
+              "name": "ENERPLUS RESOURCES USA CORPORATION",
+              "eligible": 28
+            },
+            {
+              "key": "TRIANGLEUSAPETROLEUM",
+              "name": "TRIANGLE USA PETROLEUM CORPORATION",
+              "eligible": 20
+            },
+            {
+              "key": "ABRAXASPETROLEUM",
+              "name": "ABRAXAS PETROLEUM CORP.",
+              "eligible": 15
+            },
+            {
+              "key": "EMERALDOIL",
+              "name": "EMERALD OIL, INC",
+              "eligible": 9
+            },
+            {
+              "key": "SINCLAIROILGAS",
+              "name": "SINCLAIR OIL & GAS COMPANY",
+              "eligible": 9
+            },
+            {
+              "key": "SMENERGY",
+              "name": "SM ENERGY COMPANY",
+              "eligible": 7
+            },
+            {
+              "key": "SINCLAIROILANDGAS",
+              "name": "SINCLAIR OIL AND GAS COMPANY",
+              "eligible": 4
             }
           ]
         },
         "three_forks": {
           "eligible": 286,
-          "sampled": 47,
+          "sampled": 120,
           "operators": [
             {
               "key": "OASISPETROLEUMNORTHAMERICA",
@@ -1150,35 +1225,61 @@
               "key": "LIBERTYRESOURCESMANAGEMENT",
               "name": "LIBERTY RESOURCES MANAGEMENT COMPANY, LLC",
               "eligible": 11
+            },
+            {
+              "key": "TRIANGLEUSAPETROLEUM",
+              "name": "TRIANGLE USA PETROLEUM CORPORATION",
+              "eligible": 7
+            },
+            {
+              "key": "ENERPLUSRESOURCESUSA",
+              "name": "ENERPLUS RESOURCES USA CORPORATION",
+              "eligible": 4
+            },
+            {
+              "key": "MISSOURIRIVERRESOURCESND",
+              "name": "MISSOURI RIVER RESOURCES ND, LLC",
+              "eligible": 2
+            },
+            {
+              "key": "SINCLAIROILGAS",
+              "name": "SINCLAIR OIL & GAS COMPANY",
+              "eligible": 2
             }
           ]
         }
       },
-      "n_sampled": 115,
+      "n_sampled": 240,
+      "short_of_target": {
+        "middle_bakken": 0,
+        "three_forks": 0
+      },
+      "missing_previous_ids": [],
+      "growth": "Published stratum kept (8 operators, four core counties, one lowest API10 per operator per county per first-production year). Then more operators, then more wells per cell, then Burke and Divide, until each bench has 120 wells or the qualified pool ends.",
       "by_play_year": {
         "middle_bakken": {
-          "2015": 25,
-          "2016": 22,
-          "2017": 21
+          "2015": 46,
+          "2016": 38,
+          "2017": 36
         },
         "three_forks": {
-          "2015": 17,
-          "2016": 16,
-          "2017": 14
+          "2015": 47,
+          "2016": 36,
+          "2017": 37
         }
       },
       "by_play_county": {
         "middle_bakken": {
-          "DUNN": 13,
-          "MCKENZIE": 24,
-          "MOUNTRAIL": 16,
-          "WILLIAMS": 15
+          "DUNN": 30,
+          "MCKENZIE": 48,
+          "MOUNTRAIL": 23,
+          "WILLIAMS": 19
         },
         "three_forks": {
-          "DUNN": 7,
-          "MCKENZIE": 14,
-          "MOUNTRAIL": 12,
-          "WILLIAMS": 14
+          "DUNN": 19,
+          "MCKENZIE": 42,
+          "MOUNTRAIL": 30,
+          "WILLIAMS": 29
         }
       }
     },
@@ -1194,16 +1295,16 @@
     },
     "qualified": 1682,
     "days_on": {
-      "producing_months": 13223,
-      "days_on_shorter_than_calendar": 4437,
-      "fraction_shorter": 0.3355516902367088,
-      "month1_median_days_produced": 22.0,
-      "month1_median_calendar_days": 30.0,
-      "month1_n": 115
+      "producing_months": 27746,
+      "days_on_shorter_than_calendar": 9094,
+      "fraction_shorter": 0.32775895624594537,
+      "month1_median_days_produced": 22.5,
+      "month1_median_calendar_days": 31.0,
+      "month1_n": 240
     },
     "counts_by_play": {
-      "middle_bakken": 68,
-      "three_forks": 47
+      "middle_bakken": 120,
+      "three_forks": 120
     },
     "filters": {
       "min_months": 108,
@@ -1213,8 +1314,103 @@
     },
     "wells_csv": "backtest/data/ndic_wells.csv",
     "production_csv": "backtest/data/ndic_production.csv",
-    "n_wells": 115,
-    "n_production_rows": 14322
+    "n_wells": 240,
+    "n_production_rows": 29935
+  },
+  "midland": {
+    "built_at": "2026-12-03T23:47:09Z",
+    "pdq_url": "https://mft.rrc.texas.gov/link/1f5ddb8d-329a-4459-b7f8-177b4f5ee60d",
+    "pdq_manual_url": "https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf",
+    "pdq_filename": "PDQ_DSV.zip",
+    "pdq_bytes": 3734056883,
+    "pdq_sha256": "08c4e2e2b5a3db94890b58714c7cf77ee21d61d3af6365a146d769996e7a2395",
+    "horizontal_permits_url": "https://mft.rrc.texas.gov/link/c725637f-6748-47b9-ad74-e0396879d88b",
+    "horizontal_permits_manual_url": "https://www.rrc.texas.gov/media/yi0p3f3j/horizontaldrillingpermits.pdf",
+    "horizontal_permits_filename": "daf318",
+    "horizontal_permits_bytes": 62712604,
+    "horizontal_permits_sha256": "e787fcbe25970428815943bbd9565d1c11c482184e9a273f9bfc059dd66a3102",
+    "counties": [
+      "MIDLAND",
+      "MARTIN",
+      "HOWARD",
+      "GLASSCOCK",
+      "UPTON",
+      "REAGAN"
+    ],
+    "county_codes": [
+      "329",
+      "317",
+      "227",
+      "173",
+      "461",
+      "383"
+    ],
+    "districts_scanned": "RRC internal 09 (District 7C), 10 (District 08), and 11 (District 8A)",
+    "allocation": "No allocation. An oil lease is kept only when OG_WELL_COMPLETION lists one API and the horizontal-permit file validates that same API to the same lease in a Spraberry or Wolfcamp field in Midland, Martin, Howard, Glasscock, Upton, or Reagan. Clear Fork field names are excluded. An API already in the Delaware cache is not repeated.",
+    "sample_rule": {
+      "min_months": 108,
+      "per_year": 20,
+      "first_year_min": 2012,
+      "first_year_max": 2017,
+      "target": 240,
+      "retained_previous_ids": 120,
+      "forced_back": [],
+      "missing_from_qualified_pool": [],
+      "pool": 812,
+      "pool_by_year": {
+        "2012": 3,
+        "2013": 28,
+        "2014": 83,
+        "2015": 185,
+        "2016": 260,
+        "2017": 253
+      },
+      "sampled": 240,
+      "by_formation": {
+        "spraberry": 238,
+        "wolfcamp": 2
+      },
+      "by_county": {
+        "GLASSCOCK": 82,
+        "HOWARD": 14,
+        "MARTIN": 40,
+        "MIDLAND": 25,
+        "REAGAN": 24,
+        "UPTON": 55
+      },
+      "by_year": {
+        "2012": 3,
+        "2013": 26,
+        "2014": 79,
+        "2015": 92,
+        "2016": 20,
+        "2017": 20
+      }
+    },
+    "counts_by_play": {
+      "midland": 240
+    },
+    "drop_reasons": {
+      "shorter_than_min": 7013,
+      "no_eur_reference": 5,
+      "no_oil": 42,
+      "already_in_delaware_cache": 39,
+      "weak_start": 4,
+      "gap": 6
+    },
+    "qualified_before_vintage": 814,
+    "tail_floor_wells": 84,
+    "filters": {
+      "min_months": 108,
+      "min_first_6_months_oil_bbl": 8000.0,
+      "max_single_month_oil_bbl": 450000.0,
+      "excluded_field_names": "Clear Fork and Bone Spring. Names that cite Spraberry or Wolfcamp stay.",
+      "excluded_existing_delaware_apis": "well ids already in backtest/data/wells.csv"
+    },
+    "wells_csv": "backtest/data/midland_wells.csv",
+    "production_csv": "backtest/data/midland_production.csv",
+    "n_wells": 240,
+    "n_production_rows": 33453
   },
   "dj": {
     "built_at": "2026-12-03T20:16:42Z",
@@ -1452,97 +1648,5 @@
     "production_csv": "backtest/data/dj_production.csv",
     "n_wells": 120,
     "n_production_rows": 16169
-  },
-  "midland": {
-    "built_at": "2026-12-03T20:20:09Z",
-    "pdq_url": "https://mft.rrc.texas.gov/link/1f5ddb8d-329a-4459-b7f8-177b4f5ee60d",
-    "pdq_manual_url": "https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf",
-    "pdq_filename": "PDQ_DSV.zip",
-    "pdq_bytes": 3734056883,
-    "pdq_sha256": "08c4e2e2b5a3db94890b58714c7cf77ee21d61d3af6365a146d769996e7a2395",
-    "horizontal_permits_url": "https://mft.rrc.texas.gov/link/c725637f-6748-47b9-ad74-e0396879d88b",
-    "horizontal_permits_manual_url": "https://www.rrc.texas.gov/media/yi0p3f3j/horizontaldrillingpermits.pdf",
-    "horizontal_permits_filename": "daf318",
-    "horizontal_permits_bytes": 62712604,
-    "horizontal_permits_sha256": "e787fcbe25970428815943bbd9565d1c11c482184e9a273f9bfc059dd66a3102",
-    "counties": [
-      "MIDLAND",
-      "MARTIN",
-      "HOWARD",
-      "GLASSCOCK",
-      "UPTON",
-      "REAGAN"
-    ],
-    "county_codes": [
-      "329",
-      "317",
-      "227",
-      "173",
-      "461",
-      "383"
-    ],
-    "districts_scanned": "RRC internal 09 (District 7C), 10 (District 08), and 11 (District 8A)",
-    "allocation": "No allocation. An oil lease is kept only when OG_WELL_COMPLETION lists one API and the horizontal-permit file validates that same API to the same lease in a Spraberry or Wolfcamp field in Midland, Martin, Howard, Glasscock, Upton, or Reagan. Clear Fork field names are excluded. An API already in the Delaware cache is not repeated.",
-    "sample_rule": {
-      "min_months": 108,
-      "per_year": 20,
-      "first_year_min": 2012,
-      "first_year_max": 2017,
-      "target": 120,
-      "pool": 812,
-      "pool_by_year": {
-        "2012": 3,
-        "2013": 28,
-        "2014": 83,
-        "2015": 185,
-        "2016": 260,
-        "2017": 253
-      },
-      "sampled": 120,
-      "by_formation": {
-        "spraberry": 119,
-        "wolfcamp": 1
-      },
-      "by_county": {
-        "GLASSCOCK": 82,
-        "HOWARD": 6,
-        "MARTIN": 2,
-        "MIDLAND": 11,
-        "REAGAN": 6,
-        "UPTON": 13
-      },
-      "by_year": {
-        "2012": 3,
-        "2013": 26,
-        "2014": 31,
-        "2015": 20,
-        "2016": 20,
-        "2017": 20
-      }
-    },
-    "counts_by_play": {
-      "midland": 120
-    },
-    "drop_reasons": {
-      "shorter_than_min": 7036,
-      "no_eur_reference": 5,
-      "no_oil": 42,
-      "already_in_delaware_cache": 14,
-      "weak_start": 4,
-      "gap": 6
-    },
-    "qualified_before_vintage": 816,
-    "tail_floor_wells": 47,
-    "filters": {
-      "min_months": 108,
-      "min_first_6_months_oil_bbl": 8000.0,
-      "max_single_month_oil_bbl": 450000.0,
-      "excluded_field_names": "Clear Fork and Bone Spring. Names that cite Spraberry or Wolfcamp stay.",
-      "excluded_existing_delaware_apis": "well ids already in backtest/data/wells.csv"
-    },
-    "wells_csv": "backtest/data/midland_wells.csv",
-    "production_csv": "backtest/data/midland_production.csv",
-    "n_wells": 120,
-    "n_production_rows": 16650
   }
 }

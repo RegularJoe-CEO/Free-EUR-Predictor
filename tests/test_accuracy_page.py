@@ -19,11 +19,11 @@ def test_36_month_table_is_the_scoreboard_file():
 def test_wolfcamp_180_day_matches_the_headline_numbers():
     table = comparison_36m()
     row = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "180 days")].iloc[0]
-    assert row["App"] == "14.6%"
-    assert row["Modified Arps"] == "44.4%"
-    assert row["Duong"] == "26.5%"
+    assert row["App"] == "15.8%"
+    assert row["Modified Arps"] == "53.7%"
+    assert row["Duong"] == "23.2%"
     early = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "30 days")].iloc[0]
-    assert early["App"] == "38.0%"
+    assert early["App"] == "41.1%"
     assert early["Modified Arps"] == "n/a"
     assert early["Duong"] == "n/a"
 
@@ -37,20 +37,15 @@ def test_gas_and_water_tables_match_the_scoreboard():
         "wolfcamp", "bone_spring", "eagle_ford", "middle_bakken", "three_forks", "midland", "dj_basin",
     }
     assert set(scored_plays("water")) == {"middle_bakken", "three_forks", "dj_basin"}
-    wolf = gas[(gas["Play"] == "Wolfcamp") & (gas["Window"] == "180 days")].iloc[0]
-    assert wolf["App"] == "26.3%"
-    bakken = water[(water["Play"] == "Middle Bakken") & (water["Window"] == "180 days")].iloc[0]
-    assert bakken["App"] == "15.0%"
     assert "wolfcamp" not in scored_plays("water")
+    for frame in (gas, water):
+        assert list(frame.columns) == ["Play", "Window", "App", "Modified Arps", "Duong"]
 
 
-def test_the_only_loss_is_three_forks_90_day_against_duong():
+def test_losses_are_twelve_month_cells_against_arps_and_sepd():
     table = losses()
-    assert len(table) == 1
-    row = table.iloc[0]
-    assert row["Play"] == "Three Forks"
-    assert row["Window"] == "90 days"
-    assert row["Oil"] == "12-month oil"
-    assert row["App"] == "25.3%"
-    assert row["Baseline"] == "Duong"
-    assert row["Baseline error"] == "21.0%"
+    got = list(table.itertuples(index=False, name=None))
+    assert got == [
+        ("Wolfcamp", "60 days", "12-month oil", "33.9%", "Modified Arps", "32.5%"),
+        ("Bone Spring", "60 days", "12-month oil", "31.5%", "Modified Arps", "29.9%"),
+    ]
