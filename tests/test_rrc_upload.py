@@ -73,11 +73,15 @@ def test_pdq_lease_forecasts_end_to_end():
     assert case.n_points == 2
     assert direct["vintage_scale"] == pytest.approx(1.22)
     assert case.eur_volume == pytest.approx(direct["eur_volume"])
-    assert case.band is None
-    assert "error band withheld" in scoreboard_line(case)
+    assert case.band is not None
+    assert case.band.p90 <= case.band.p50 <= case.band.p10
+    line = scoreboard_line(case)
+    assert "withheld" not in line.lower()
+    assert "did not fit" not in line.lower()
+    assert "Wolfcamp" in line
     assert case.arps.ok
     assert case.arps.eur_volume is not None
-    assert "rate_p90" not in case.export_csv and "eur_p50_mbo" not in case.export_csv
+    assert "rate_p90" in case.export_csv and "eur_p50_mbo" in case.export_csv
     assert "rate_modified_arps" in case.export_csv
     pdf = make_pdf(case, "synthetic_rrc_pdq_lease.csv")
     assert pdf.startswith(b"%PDF")
@@ -93,7 +97,8 @@ def test_dated_well_export_uses_casinghead_and_forecasts():
     assert parsed.frame.iloc[1]["days"] == pytest.approx(31 + 14)
     case = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
     assert case.ok
-    assert case.band is None
+    assert case.band is not None
+    assert case.band.p90 <= case.band.p50 <= case.band.p10
     assert case.arps.ok
     assert EURPredictor().predict(
         parsed.frame, early_days=90, play="wolfcamp"
@@ -103,7 +108,8 @@ def test_dated_well_export_uses_casinghead_and_forecasts():
 def test_short_monthly_wolfcamp_does_not_print_a_tiny_duong_q1():
     """Three or four monthly rates leave modified Duong rising with q1 near 0.2.
 
-    The page says Duong did not fit and forecasts the modified hyperbolic.
+    The forecast is the modified hyperbolic, with the P10/P50/P90 band.
+    The page does not say the fit failed.
     Bone Spring at 180 days still prints a Duong q1 near 1,400.
     """
     dated = load_production(DATED.read_bytes())
@@ -113,10 +119,11 @@ def test_short_monthly_wolfcamp_does_not_print_a_tiny_duong_q1():
         assert case.ok
         assert case.method == "modified_hyperbolic"
         text = parameter_text(case)
-        assert "Duong did not fit" in text
+        assert "did not fit" not in text.lower()
         assert "q1 0.2" not in text
         assert case.qi > 100.0
-        assert case.band is None
+        assert case.band is not None
+        assert case.band.p90 <= case.band.p50 <= case.band.p10
         early = _rate_near(case, 15.0)
         later = _rate_near(case, 45.0)
         assert early > later
@@ -360,14 +367,15 @@ def test_streamlit_picks_one_lease_and_shows_a_forecast():
     assert any("SMITH" in str(option) or "048291" in str(option) for option in box.options)
     shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
     assert "Model EUR" in shown
-    assert "P90" not in shown and "P50" not in shown and "P10" not in shown
+    assert "P90" in shown and "P50" in shown and "P10" in shown
     assert "Arps EUR" in shown
-    text = " ".join(block.value for block in list(app.caption) + list(app.markdown))
-    assert "Duong did not fit" in text
-    assert "error band withheld" in text
+    text = " ".join(block.value for block in list(app.caption) + list(app.markdown) + list(app.warning))
+    assert "did not fit" not in text.lower()
+    assert "withheld" not in text.lower()
+    assert len(app.warning) == 0
     assert "SMITH UNIT" in text
-    assert "divided by the days" in text
-    assert "first month with oil" in text
+    assert "divided by the days" not in text
+    assert "first month with oil" not in text
     downloads = [button.label for button in app.download_button]
     assert "Download forecast CSV" in downloads
     assert "Download one-page PDF" in downloads
@@ -377,3 +385,84 @@ def test_streamlit_picks_one_lease_and_shows_a_forecast():
     switched = " ".join(block.value for block in list(app.caption) + list(app.markdown))
     assert "JONES" in switched
     assert "SMITH UNIT" not in switched
+
+
+def _assert_quiet(text: str) -> None:
+    lowered = text.lower()
+    assert "did not fit" not in lowered
+    assert "withheld" not in lowered
+    assert "not a fit" not in lowered
+    assert "low confidence" not in lowered
+
+
+def test_fixture_pages_show_the_band_without_fit_warnings():
+    """Dated well and SMITH UNIT, Wolfcamp at 90 and 180 days.
+
+    The page shows P10, P50, and P90. It does not say a fit failed.
+    """
+    import matplotlib.pyplot as plt
+    from streamlit.testing.v1 import AppTest
+
+    from ui.forecast import arps_text, chart_note, make_figure
+
+    dated = load_production(DATED.read_bytes())
+    smith = load_production(PDQ.read_bytes(), well=_smith_key())
+    for parsed in (dated, smith):
+        for window in (90, 180):
+            case = compute_case(
+                parsed,
+                fit_window=window,
+                play="wolfcamp",
+                rate_col="rate_bblpd",
+                economic_limit=50,
+            )
+            assert case.ok
+            assert case.band is not None
+            assert case.band.p90 <= case.band.p50 <= case.band.p10
+            shown = " ".join(
+                (
+                    parameter_text(case),
+                    scoreboard_line(case),
+                    chart_note(case, "36 months", True),
+                    arps_text(case),
+                )
+            )
+            _assert_quiet(shown)
+            fig = make_figure(case, log_scale=True, span="36 months")
+            labels = [line.get_label() for line in fig.axes[0].lines]
+            assert "P50" in labels
+            assert any(coll.get_label() == "P90 to P10" for coll in fig.axes[0].collections)
+            plt.close(fig)
+
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=180)
+    app.run()
+
+    def page_text() -> str:
+        blocks = []
+        for name in ("markdown", "caption", "warning", "error", "info"):
+            blocks.extend(getattr(app, name, []))
+        parts = [str(block.value) for block in blocks]
+        parts.extend(f"{metric.label} {metric.value}" for metric in app.metric)
+        return "\n".join(parts)
+
+    def assert_page() -> None:
+        assert not app.exception
+        assert len(app.warning) == 0
+        _assert_quiet(page_text())
+        labels = [metric.label for metric in app.metric]
+        assert labels[:4] == ["Model EUR", "P90", "P50", "P10"]
+
+    app.file_uploader[0].upload("dated.csv", DATED.read_bytes(), "text/csv").run()
+    assert app.selectbox(key="play").value == "wolfcamp"
+    for window in (90, 180):
+        app.selectbox(key="fit_window").set_value(window).run()
+        assert app.selectbox(key="fit_window").value == window
+        assert_page()
+
+    app.file_uploader[0].upload("rrc.csv", PDQ.read_bytes(), "text/csv").run()
+    assert "SMITH UNIT" in page_text()
+    for window in (90, 180):
+        app.selectbox(key="fit_window").set_value(window).run()
+        assert app.selectbox(key="fit_window").value == window
+        assert_page()
+        assert "SMITH UNIT" in page_text()

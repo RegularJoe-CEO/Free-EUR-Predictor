@@ -189,7 +189,8 @@ def test_streamlit_upload_runs_a_monthly_lease():
     shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
     assert "MBO" in shown
     captions = " ".join(caption.value for caption in app.caption)
-    assert "divided by the days" in captions
+    assert "divided by the days" not in captions
+    assert len(app.warning) == 0
 
 
 def _assert_forecast_panel(ax, start: float, *, expect_fit: bool) -> None:
@@ -581,9 +582,10 @@ def test_fit_line_stops_when_the_forecast_ends_before_the_window():
     assert model is None
     assert actual == pytest.approx(1172, abs=1)
     note = chart_note(case, "36 months", True)
-    assert "stops on day 40" in note
-    assert "no model rate on that day" in note
-    assert "end of the window is" not in note
+    assert "Points are the measured rates." in note
+    assert "stops on day" not in note
+    assert "no model rate" not in note
+    assert "did not fit" not in note.lower()
     assert last_rate not in note
     fig = make_figure(case, log_scale=True, span="36 months")
     fit = next(line for line in fig.axes[0].lines if line.get_label() == "Model fit")

@@ -168,9 +168,9 @@ def test_zero_weight_90_day_blend_stays_hyperbolic_when_multi_is_duong():
     assert result["b"] == pytest.approx(hyperbolic[2])
     bare = dict(prior)
     bare.pop("blend_90")
-    # The scoreboard still fits Duong here. The page does not: three monthly
-    # rates leave q1 below 1 and the curve still rising, so the page uses the
-    # hyperbolic fit and says Duong did not fit.
+    # The scoreboard still fits Duong here. Three monthly rates leave q1 below
+    # 1 and the curve still rising, so the forecast is the hyperbolic fit.
+    # The model reason records the guard. The page does not print it.
     held, held_method = predictor.forecast_parameters(days, rate, bare, early_days=90)
     assert held_method == "modified_duong"
     assert result["qi"] != pytest.approx(held[0])
@@ -186,9 +186,9 @@ def test_zero_weight_90_day_blend_stays_hyperbolic_when_multi_is_duong():
 
 
 def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
-    # Three monthly midpoints are the scoreboard's 90-day window. On the page
-    # that Duong piece is still rising with q1 below 1, so the forecast is the
-    # hyperbolic fit. Six rates inside the same window still blend.
+    # Three monthly midpoints are the scoreboard's 90-day window. That Duong
+    # piece is still rising with q1 below 1, so the forecast is the hyperbolic
+    # fit. Six rates inside the same window still blend.
     days = np.array([15.0, 45.0, 75.0])
     predictor = EURPredictor()
     rate = predictor.arps_hyperbolic(days, 1200.0, 0.004, 0.6)
@@ -370,7 +370,7 @@ def test_bone_spring_60_and_180_blends_use_only_their_windows():
 def test_short_180_day_blend_drops_a_rising_duong():
     """A 180-day blend must not keep a rising modified Duong with q1 below 1.
 
-    The scoreboard still fits that blend. The page uses the hyperbolic fallback.
+    The scoreboard still fits that blend. The forecast is the hyperbolic fit.
     """
     days = np.array([15.5, 45.0, 74.5, 105.0])
     rate = np.array([600.0, 542.86, 390.32, 326.67])

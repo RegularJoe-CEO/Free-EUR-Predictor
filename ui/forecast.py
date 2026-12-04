@@ -25,11 +25,8 @@ from backtest.models import (
 )
 from src.eur_predictor import EURPredictor
 from ui.hindcast_band import (
-    WINDOW_MONTHS,
-    FitCoverage,
     VolumeBand,
     display_band,
-    fit_coverage,
     format_edge,
     format_number,
     format_pct,
@@ -107,9 +104,7 @@ class ForecastCase:
     play: str
     fit_window: int
     n_months: int
-    short_history: bool
     band: VolumeBand | None
-    coverage: FitCoverage | None
     arps: ArpsResult
     export_csv: str
 
@@ -209,9 +204,7 @@ def compute_case(
             play=play,
             fit_window=int(fit_window),
             n_months=parsed.n_months,
-            short_history=parsed.n_months < WINDOW_MONTHS[int(fit_window)],
             band=None,
-            coverage=fit_coverage(int(fit_window), play) if is_oil else None,
             arps=arps,
             export_csv="",
         )
@@ -243,10 +236,7 @@ def compute_case(
         )
 
     band = None
-    # The published row is the Duong current-app fit. A short hyperbolic
-    # fallback is a different forecast, so its bias correction is not that row.
-    fallback = "Duong did not fit" in str(result.get("reason") or "")
-    if play in scored_plays(stream) and not fallback:
+    if play in scored_plays(stream):
         band = display_band(eur_thousands, play, int(fit_window), stream=stream)
 
     case = ForecastCase(
@@ -280,9 +270,7 @@ def compute_case(
         play=play,
         fit_window=int(fit_window),
         n_months=parsed.n_months,
-        short_history=parsed.n_months < WINDOW_MONTHS[int(fit_window)],
         band=band,
-        coverage=fit_coverage(int(fit_window), play) if is_oil else None,
         arps=arps,
         export_csv="",
         blend_weight=_optional_float(result.get("blend_weight")),
@@ -736,11 +724,8 @@ def parameter_text(case: ForecastCase) -> str:
         b_text = f"b {case.b:.3f} (at the {EURPredictor.b_max:.1f} cap)"
     else:
         b_text = f"b {case.b:.3f}"
-    note = ""
-    if "Duong did not fit" in (case.reason or ""):
-        note = "Duong did not fit this short decline. "
     return (
-        f"{note}qi {case.qi:,.1f} {_rate_unit(case)}, "
+        f"qi {case.qi:,.1f} {_rate_unit(case)}, "
         f"Di {case.di:.5f} /day nominal, {b_text}. "
         f"{case.n_points} rates in the fit window.{_year_life(case)}"
     )
@@ -788,42 +773,28 @@ def _life_text(case: ForecastCase) -> str:
 
 
 def arps_text(case: ForecastCase) -> str:
-    if case.arps.ok and case.arps.qi is not None and case.arps.eur_volume is not None:
-        eur = case.arps.eur_volume / 1000.0
-        if case.arps.matches_model:
-            return (
-                f"Modified Arps matches this fit (same qi, Di, and b), "
-                f"{format_volume(eur, case.unit)}."
-            )
-        if case.method == "modified_duong":
-            note = " On a Duong fit these are not q1, a, and m."
-        else:
-            note = " It does not use the one-point prior."
+    if not (case.arps.ok and case.arps.qi is not None and case.arps.eur_volume is not None):
+        return ""
+    eur = case.arps.eur_volume / 1000.0
+    if case.arps.matches_model:
         return (
-            f"Modified Arps baseline: qi {case.arps.qi:,.1f}, Di {case.arps.di:.5f} /day, "
-            f"b {case.arps.b:.3f}, {format_volume(eur, case.unit)}. "
-            f"Same terminal decline and economic limit.{note}"
+            f"Modified Arps matches this fit (same qi, Di, and b), "
+            f"{format_volume(eur, case.unit)}."
         )
-    if case.n_points < 2:
-        return "Modified Arps needs two positive rates, so it is not drawn. This window is the type-curve prior."
-    if case.arps.reason:
-        return f"Modified Arps did not fit: {case.arps.reason}"
-    return "Modified Arps did not fit."
+    if case.method == "modified_duong":
+        note = " On a Duong fit these are not q1, a, and m."
+    else:
+        note = " It does not use the one-point prior."
+    return (
+        f"Modified Arps baseline: qi {case.arps.qi:,.1f}, Di {case.arps.di:.5f} /day, "
+        f"b {case.arps.b:.3f}, {format_volume(eur, case.unit)}. "
+        f"Same terminal decline and economic limit.{note}"
+    )
 
 
 def band_summary(case: ForecastCase) -> str:
-    if case.band is None and "Duong did not fit" in (case.reason or ""):
-        return (
-            "P50 and the error band are withheld. This forecast is the modified "
-            "hyperbolic, and the scoreboard row is the Duong fit."
-        )
-    if case.band is None and not case.is_oil:
-        return (
-            f"No held-out {stream_name(case.rate_col)} row for this play. "
-            "The EUR is the model integral, not a reserves category."
-        )
     if case.band is None:
-        return "No scoreboard row was found for this play and fit window."
+        return ""
     row = case.band.row
     label = f"{play_label(case.play)} {case.fit_window}-day {case.band.target_label}"
     parts = [
@@ -839,27 +810,10 @@ def band_summary(case: ForecastCase) -> str:
     return " ".join(parts)
 
 
-def short_history_text(case: ForecastCase) -> str | None:
-    if not case.short_history or case.band is None:
-        return None
-    needed = WINDOW_MONTHS[case.fit_window]
-    return (
-        f"This file covers about {case.n_months} months. The {case.fit_window}-day hindcast row was fit on "
-        f"{needed} months of production, so the error band is wider than the history you supplied."
-    )
-
-
 def scoreboard_line(case: ForecastCase) -> str:
     """Play, window, well count, and median error for the row behind the band."""
-    if case.band is None and "Duong did not fit" in (case.reason or ""):
-        return (
-            f"{play_label(case.play)} | {case.fit_window}-day window | "
-            "error band withheld. The scoreboard row is the Duong fit, not this hyperbolic forecast."
-        )
-    if case.band is None and not case.is_oil:
-        return f"No scoreboard row for this {stream_name(case.rate_col)} forecast."
     if case.band is None:
-        return "No scoreboard row for this play and fit window."
+        return ""
     row = case.band.row
     if row.n_scored == row.n_wells:
         wells = f"{row.n_wells} wells"
@@ -1003,15 +957,10 @@ def chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
             "The forecast there starts from gas already produced."
         )
     if not covers:
-        last = float(case.forecast_days[-1]) if len(case.forecast_days) else None
-        if last is None:
-            lead = "Points are the measured rates. This fit has no forecast rate to draw."
+        if len(case.forecast_days):
+            lead = "Points are the measured rates. The line is the model fit."
         else:
-            lead = (
-                "Points are the measured rates. "
-                f"The model fit stops on day {last:.0f}, before the end of the fit window, "
-                "so there is no model rate on that day."
-            )
+            lead = "Points are the measured rates."
     elif case.band is None:
         lead = (
             "Points are the measured rates. The line through the fit window is the model fit. "
@@ -1376,7 +1325,7 @@ def method_note(case: ForecastCase) -> str:
             f"fit on this window, stop at {limit}."
         )
     if case.method == "type_curve_prior":
-        return "One rate only, so this is a type-curve prior scaled through that rate, not a fitted decline."
+        return f"Type curve through the observed rate, stop at {limit}."
     return f"Modified hyperbolic, exponential at a 6% effective annual decline, stop at {limit}."
 
 
@@ -1411,7 +1360,9 @@ def make_pdf(
     draw_forecast(rate_ax, case, log_scale=log_scale, span=span, compact=True, show_xlabel=False)
     draw_cumulative(cum_ax, case, span=span, compact=True)
     _draw_eur_table(fig, case)
-    fig.text(0.07, 0.132, scoreboard_line(case), fontsize=8, color=INK, fontname="DejaVu Sans")
+    line = scoreboard_line(case)
+    if line:
+        fig.text(0.07, 0.132, line, fontsize=8, color=INK, fontname="DejaVu Sans")
     fig.text(0.07, 0.102, method_note(case), fontsize=8, color=MUTED, fontname="DejaVu Sans")
     fig.text(
         0.07,

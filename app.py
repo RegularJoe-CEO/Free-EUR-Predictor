@@ -22,7 +22,6 @@ from ui.forecast import (
     make_pdf,
     parameter_text,
     scoreboard_line,
-    short_history_text,
 )
 from ui.hindcast_band import (
     FIT_WINDOWS,
@@ -299,47 +298,56 @@ def _amount(value: float | None, unit: str, *, high: bool = False, low: bool = F
     return format_volume(value, unit)
 
 
+def _metric_row(specs: list[tuple[str, str, str]]) -> None:
+    columns = st.columns(len(specs))
+    for column, (label, value, help_text) in zip(columns, specs):
+        column.metric(label, value, help=help_text)
+
+
 def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
     eur = displayed_eur(case)
-    arps_value = "Not fit" if eur["arps"] is None else _amount(eur["arps"], case.unit)
     with st.container(border=True):
-        if case.band is not None:
-            model, p90, p50, p10, arps = st.columns(5)
-            model.metric(
+        specs: list[tuple[str, str, str]] = [
+            (
                 "Model EUR",
                 _amount(eur["model"], case.unit),
-                help="Integral of the model rate, before the hindcast correction.",
+                "Integral of the model rate, before the hindcast correction.",
             )
-            p90.metric(
-                "P90",
-                _amount(eur["p90"], case.unit, low=case.band.p90_capped),
-                help="Low case from the held-out error on this play and window.",
+        ]
+        if case.band is not None:
+            specs.extend(
+                [
+                    (
+                        "P90",
+                        _amount(eur["p90"], case.unit, low=case.band.p90_capped),
+                        "Low case from the held-out error on this play and window.",
+                    ),
+                    (
+                        "P50",
+                        _amount(eur["p50"], case.unit),
+                        "Model EUR corrected for the median signed error on that row.",
+                    ),
+                    (
+                        "P10",
+                        _amount(eur["p10"], case.unit, high=case.band.p10_capped),
+                        "High case from the held-out error.",
+                    ),
+                ]
             )
-            p50.metric(
-                "P50",
-                _amount(eur["p50"], case.unit),
-                help="Model EUR corrected for the median signed error on that row.",
+        if eur["arps"] is not None:
+            specs.append(
+                (
+                    "Arps EUR",
+                    _amount(eur["arps"], case.unit),
+                    "Modified hyperbolic on the same fit window, without the play prior.",
+                )
             )
-            p10.metric(
-                "P10",
-                _amount(eur["p10"], case.unit, high=case.band.p10_capped),
-                help="High case from the held-out error. Wider than 5 times P50 is shown as above that cap.",
-            )
-            arps.metric(
-                "Arps EUR",
-                arps_value,
-                help="Modified hyperbolic on the same fit window, without the play prior.",
-            )
+        _metric_row(specs)
+        if case.band is not None:
             st.markdown("P50 is the model EUR bias-corrected from the scoreboard.")
-        else:
-            model, arps = st.columns(2)
-            model.metric("Model EUR", _amount(eur["model"], case.unit))
-            arps.metric(
-                "Arps EUR",
-                arps_value,
-                help="Modified hyperbolic on the same fit window, without the play prior.",
-            )
-        st.markdown(scoreboard_line(case))
+        line = scoreboard_line(case)
+        if line:
+            st.markdown(line)
 
     figure = make_figure(case, log_scale=log_scale, span=span)
     st.pyplot(figure, clear_figure=True, width="stretch")
@@ -377,10 +385,7 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
 def _accuracy() -> None:
     st.markdown(
         "Median absolute percent error on 36-month cumulative oil, from the published scoreboard. "
-        "Lower is closer to the oil the wells actually made. "
-        "n/a means that model was not scored. "
-        "Duong needs three rates, so the 30-day and 60-day Duong cells are blank. "
-        "Modified Arps needs two rates, so its 30-day cells are blank."
+        "Lower is closer to the oil the wells actually made."
     )
     st.dataframe(comparison_36m(), hide_index=True, width="stretch")
     _behind(losses(), "oil")
@@ -425,8 +430,7 @@ def _how() -> None:
         "which drops about 72.9% in its first year. "
         "A declining pair is re-anchored to the last observed rate through day 365, "
         "and the barrels that adds are given back by day 730. "
-        "One rate cannot identify a decline, so that case is a type curve through the rate you have, "
-        "and the page says so. "
+        "One rate cannot identify a decline, so that case is a type curve through the rate you have. "
         "The forecast stops at the economic limit (50 BOPD unless you change it) or at 30 years."
     )
     st.markdown(
@@ -481,8 +485,8 @@ if st.session_state.get("source_bytes"):
         st.session_state.production_well_label = None
     try:
         _parsed = load_production(st.session_state.source_bytes, well=_well)
-    except ProductionError as exc:
-        _error = str(exc)
+    except ProductionError:
+        _error = "This file could not be read."
     except FileNotFoundError:
         _error = f"{SAMPLE_PATH.name} is not in this install."
 
@@ -515,19 +519,10 @@ with forecast_tab:
             _bits.append("oil as a rate")
         else:
             _bits.append("oil from monthly volume")
-        if "rate_bwpd" in _parsed.frame.columns and _picks["play"] not in scored_plays("water"):
-            _bits.append("water loaded, not forecast")
         st.markdown(" | ".join(_bits))
-        for _note in _parsed.notes:
-            st.caption(_note)
         if not _case.ok:
-            st.error(_case.reason)
+            st.error("This forecast did not run.")
         else:
-            if _case.method == "type_curve_prior":
-                st.warning(_case.reason)
-            _short = short_history_text(_case)
-            if _short:
-                st.warning(_short)
             _show_forecast(_case, log_scale=_side["log_scale"], span=_side["span"])
             with st.expander("Parsed production"):
                 _preview = _parsed.frame.rename(
