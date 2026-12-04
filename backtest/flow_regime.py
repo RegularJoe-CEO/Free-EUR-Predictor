@@ -52,9 +52,10 @@ MIN_PLAY_WELLS = 5
 BLEND_WEIGHTS = tuple(round(0.1 * i, 1) for i in range(11))
 BLEND_SLACK = 2.0
 TARGETS = ("12m", "24m", "36m", "eur")
-# Adopt only when held-out late-life EUR is better and no horizon is worse
-# than this many points. Same bar as the rest of the scoreboard.
+# Adopt only when held-out late-life EUR is at least this many points better
+# and no horizon is worse by more than ADOPT_SLACK. Both bars are 2 points.
 ADOPT_SLACK = 2.0
+ADOPT_WIN = 2.0
 DEFAULT_PRIOR = {
     "t_elf": 730.0,
     "d": float(-np.log(1.0 - 0.20) / 365.0),
@@ -513,10 +514,10 @@ def _cell_medians(rows, key):
 
 
 def winning_model(rows):
-    """``flow_regime`` or ``flow_blend`` when it wins held-out EUR inside the 2-point bar.
+    """``flow_regime`` or ``flow_blend`` when held-out EUR falls by at least 2 points.
 
-    ``rows`` are the test wells of one play and window. Each has ``app``,
-    ``flow``, and ``blend`` percent-error maps.
+    No horizon may rise by more than 2 points. ``rows`` are the test wells of
+    one play and window. Each has ``app``, ``flow``, and ``blend`` error maps.
     """
     base = _cell_medians(rows, "app")
     if base["eur"] is None:
@@ -525,7 +526,7 @@ def winning_model(rows):
     for name in ("flow_regime", "flow_blend"):
         key = "flow" if name == "flow_regime" else "blend"
         got = _cell_medians(rows, key)
-        if got["eur"] is None or got["eur"] >= base["eur"] - 1e-9:
+        if got["eur"] is None or got["eur"] > base["eur"] - ADOPT_WIN + 1e-9:
             continue
         if any(
             got[target] is not None
@@ -1095,7 +1096,7 @@ def _write_section(oil_errors, report, oil_adopted, gas_adopted, payload):
     ) or "none"
     section = f"""## Flow regime
 
-Transient linear flow, `q = q1 * t^(-n)` with `n` fit near 0.5, then exponential (`b = 0`) or low-b hyperbolic decline after `t_elf`. The early window sets `q1` and `n`. `t_elf` and the decline come from training wells whose full history leaves the half-slope. A play with fewer than 5 breaks uses the group prior as-is. A play with 5 or more uses its own decline and `b`, and shrinks only `t_elf` toward the group median by `n/(n+8)`. Folds are the same 5-fold by-well split, seed 4860. The blend weight for a fold is fit on the other folds only: each training well's flow prior excludes that test fold and the training well's own fold. The flow-regime EUR is the integral to 50 per day or 30 years. It does not use the 36-month ratio. 12-, 24-, and 36-month integrals do not stop at that limit, matching the other models. The blend weight has to keep every training horizon within 2 points of the current app. A cell is copied into the current app only when the held-out late-life EUR is better and no held-out horizon is more than 2 points worse. The page EUR of a blend is that same volume blend, `(1 - w)` times the app EUR plus `w` times the flow EUR. P50 stays the scoreboard bias correction applied once. The band still starts on the model rate at the end of the fit.
+Transient linear flow, `q = q1 * t^(-n)` with `n` fit near 0.5, then exponential (`b = 0`) or low-b hyperbolic decline after `t_elf`. The early window sets `q1` and `n`. `t_elf` and the decline come from training wells whose full history leaves the half-slope. A play with fewer than 5 breaks uses the group prior as-is. A play with 5 or more uses its own decline and `b`, and shrinks only `t_elf` toward the group median by `n/(n+8)`. Folds are the same 5-fold by-well split, seed 4860. The blend weight for a fold is fit on the other folds only: each training well's flow prior excludes that test fold and the training well's own fold. The flow-regime EUR is the integral to 50 per day or 30 years. It does not use the 36-month ratio. 12-, 24-, and 36-month integrals do not stop at that limit, matching the other models. The blend weight has to keep every training horizon within 2 points of the current app. A cell is copied into the current app only when the held-out late-life EUR falls by at least 2 points and no held-out horizon is more than 2 points worse. The page EUR of a blend is that same volume blend, `(1 - w)` times the app EUR plus `w` times the flow EUR. P50 stays the scoreboard bias correction applied once. The band still starts on the model rate at the end of the fit.
 
 Full-sample priors, the ones the page uses on an adopted cell. `Breaks` is how many wells in the play showed the regime change.
 
@@ -1123,17 +1124,58 @@ Gas cells adopted: {gas_text}.
         "full history shows the regime change (5-fold by well, seed 4860). EUR is the integral to 50 per day "
         "or 30 years, not the 36-month ratio.\n"
         "* **flow blend** — `(1 - w)` times the current app plus `w` times the flow regime. "
-        "`w` is chosen on the training wells of each fold. A weight that raises any training horizon by "
+        "`w` for a fold is fit on the other folds only. A weight that raises any training horizon by "
         "more than 2 points is dropped. The current app keeps a play and window only when the held-out "
-        "late-life EUR is better and no horizon is more than 2 points worse.\n"
+        "late-life EUR falls by at least 2 points and no horizon is more than 2 points worse.\n"
     )
     needle = "* **SEPD** — stretched exponential `q(t) = qi * exp(-(t/tau)^n)`, with n in [0.05, 1]. Needs at least three positive rates.\n"
     if "* **flow regime**" not in text:
         text = text.replace(needle, needle + bullet, 1)
     REPORT_PATH.write_text(text)
+    _refresh_oil_tables(oil_errors, oil_adopted)
     print(f"updated {REPORT_PATH}", flush=True)
     if payload:
         print("shipped adoption", json.dumps(payload), flush=True)
+
+
+def _refresh_oil_tables(oil_errors, oil_adopted):
+    """Put the adopted oil numbers into the scoreboard tables already in BACKTEST.md."""
+    from backtest.hindcast import scoreboard_table
+    from backtest.run_scoreboard import (
+        REPORT_PATH,
+        _display_scoreboard,
+        _eur_subset_note,
+        _losing_cells_paragraph,
+        load_inputs,
+    )
+
+    table = scoreboard_table(apply_adoption(oil_errors, oil_errors, oil_adopted))
+    primary = table[table["model"].isin(["current_app", "modified_arps", "duong", "sepd"])].copy()
+    for column in ("median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"):
+        primary[column] = primary[column].round(2)
+    show, columns = _display_scoreboard(primary)
+    text = REPORT_PATH.read_text()
+    adopted_windows = {f"{play} | {window}" for play, window in oil_adopted}
+    for _, row in show[show["Model"] == "current app"].iterrows():
+        window = str(row["Fit window"]).split(" ", 1)[0]
+        if f"{row['Play']} | {window}" not in adopted_windows:
+            continue
+        prefix = f"| {row['Play']} | {row['Fit window']} | {row['Target']} | current app |"
+        new = "| " + " | ".join(str(row[col]) for col in columns) + " |"
+        text = "\n".join(new if line.startswith(prefix) else line for line in text.splitlines()) + "\n"
+    paragraph = _losing_cells_paragraph(primary).strip()
+    text = "\n".join(
+        paragraph if line.startswith("The current app does not beat every baseline") else line
+        for line in text.splitlines()
+    ) + "\n"
+    wells, _, _ = load_inputs()
+    note = _eur_subset_note(apply_adoption(oil_errors, oil_errors, oil_adopted), wells).strip()
+    start = text.find("The late-life EUR rows in the scoreboard include every well")
+    if start != -1 and note:
+        end = text.find("\n## Full scoreboard", start)
+        if end != -1:
+            text = text[:start] + note + "\n" + text[end:]
+    REPORT_PATH.write_text(text)
 
 
 if __name__ == "__main__":

@@ -130,6 +130,14 @@ def test_adoption_requires_a_held_out_eur_win_inside_two_points():
             "blend": {"12m": 10.5, "24m": 10.5, "36m": 19.0, "eur": 24.0},
         })
     assert winning_model(rows) == "flow_regime"
+    # A one-point EUR improvement is not a clear win.
+    for row in rows:
+        row["flow"]["eur"] = 29.0
+        row["blend"]["eur"] = 29.0
+    assert winning_model(rows) is None
+    for row in rows:
+        row["flow"]["eur"] = 22.0
+        row["blend"]["eur"] = 24.0
     for row in rows:
         row["flow"]["12m"] = 10.0 + ADOPT_SLACK + 3.0
         row["blend"]["12m"] = 10.0 + ADOPT_SLACK + 3.0

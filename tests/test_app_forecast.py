@@ -103,20 +103,29 @@ def test_bone_spring_180_day_uses_duong_names():
     assert blended.method == "duong_blend"
     assert parameter_text(blended).startswith("q1 ")
     assert "Unconstrained share 40%" in parameter_text(blended)
+    rates = load_production("days,rate_bblpd\n30,800\n60,500\n")
     short = compute_case(
-        load_production("days,rate_bblpd\n30,800\n60,500\n"),
+        rates,
         fit_window=60,
         play="bone_spring",
         rate_col="rate_bblpd",
         economic_limit=50,
         priors=prior,
     )
-    assert short.method == "modified_hyperbolic"
-    assert parameter_text(short).startswith("qi ")
+    assert short.method == "flow_blend"
+    assert "Flow-regime share 40%" in parameter_text(short)
+    # The hyperbolic and anchor labels are the fit under that prior. Bone Spring
+    # at 60 days is a shipped flow blend, so check the labels on a play that is not.
+    hyperbolic = compute_case(
+        rates, fit_window=60, play="wolfcamp", rate_col="rate_bblpd",
+        economic_limit=50, priors=prior,
+    )
+    assert hyperbolic.method == "modified_hyperbolic"
+    assert parameter_text(hyperbolic).startswith("qi ")
     anchored = compute_case(
-        load_production("days,rate_bblpd\n30,800\n60,500\n"),
+        rates,
         fit_window=60,
-        play="bone_spring",
+        play="wolfcamp",
         rate_col="rate_bblpd",
         economic_limit=50,
         priors={**prior, "blend_60": {"weight": 0.5}, "one_anchor": {"q_med": 200.0, "s": 1.0, "w": 0.0}},
