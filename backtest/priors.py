@@ -98,9 +98,9 @@ TAIL_STRENGTH = 8.0
 # matches EURPredictor.anchor_scale.
 ANCHOR_SLACK = 1.0
 # Bone Spring window blends. The share is chosen on the training wells.
-# 0 is the unblended curve. A candidate has to keep every training horizon,
-# including late-life EUR as 36-month oil times the training EUR ratio,
-# within BLEND_SLACK of that unblended curve.
+# 0 is the unblended curve. The 60-day share cannot make any training
+# horizon worse than that curve, including late-life EUR, and the equal
+# sum of those horizons wins. The 180-day share still allows BLEND_SLACK.
 BLEND_W_GRID = tuple(round(0.05 * i, 2) for i in range(21))
 BLEND_SLACK = 2.0
 ONE_WINDOWS = ("30d",)
@@ -1077,8 +1077,22 @@ def _blend_stats(prepared, ratio, weight):
     return scored
 
 
+def _sum_horizons(scored, base):
+    """Horizons the 60-day share has to keep and then weight equally."""
+    names = ["12m", "24m", "36m"]
+    if scored.get("eur") is not None and base.get("eur") is not None:
+        names.append("eur")
+    return names
+
+
 def _best_blend_weight(prepared, ratio, objective):
-    """Training weight. ``objective`` is ``sum`` (60-day) or ``twelve`` (180-day)."""
+    """Training weight. ``objective`` is ``sum`` (60-day) or ``twelve`` (180-day).
+
+    The 60-day share is dropped when any horizon, including late-life EUR, is
+    worse than the unblended curve. Among the shares that remain, the lowest
+    equal-weight sum of those horizons wins. A share cannot win by cutting
+    12- and 24-month error while losing at 36 months.
+    """
     base = _blend_stats(prepared, ratio, 0.0)
     if base is None:
         return 0.0
@@ -1088,21 +1102,29 @@ def _best_blend_weight(prepared, ratio, objective):
         scored = _blend_stats(prepared, ratio, weight)
         if scored is None:
             continue
-        if any(
-            scored[name] is not None
-            and base[name] is not None
-            and scored[name]["med"] > base[name]["med"] + BLEND_SLACK + 1e-9
-            for name in TARGETS
-        ):
-            continue
         if objective == "sum":
+            names = _sum_horizons(scored, base)
+            if any(
+                scored[name] is not None
+                and base[name] is not None
+                and scored[name]["med"] > base[name]["med"] + 1e-9
+                for name in names
+            ):
+                continue
             rank = (
-                scored["12m"]["med"] + scored["24m"]["med"] + scored["36m"]["med"],
+                sum(scored[name]["med"] for name in names),
                 scored["36m"]["med"],
                 abs(scored["36m"]["bias"]),
                 float(weight),
             )
         else:
+            if any(
+                scored[name] is not None
+                and base[name] is not None
+                and scored[name]["med"] > base[name]["med"] + BLEND_SLACK + 1e-9
+                for name in TARGETS
+            ):
+                continue
             rank = (scored["12m"]["med"], scored["36m"]["med"], float(weight))
         if best_rank is None or rank < best_rank:
             best_rank = rank
@@ -1131,7 +1153,12 @@ def _daily_curve(case, prior, early_days, first_only=False):
 
 
 def choose_blend_60(cases, prior):
-    """Anchor share for the Bone Spring 60-day window. 0 leaves the hyperbolic."""
+    """Anchor share for the Bone Spring 60-day window. 0 leaves the hyperbolic.
+
+    The share has to leave every horizon, including late-life EUR, no worse
+    than the unblended hyperbolic. The winner is the lowest equal-weight sum
+    of those horizons.
+    """
     bare = dict(prior)
     bare.pop("blend_60", None)
     bare["hyperbolic_60"] = True

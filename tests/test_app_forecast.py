@@ -332,7 +332,7 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "MBO" in shown
     text = _app_text(app)
     assert "sample_well.csv" in text
-    assert "P50 is the model EUR bias-corrected from the held-out scoreboard." in text
+    assert "P50 is the model EUR bias-corrected from the scoreboard." in text
     assert "ramps in over 12 months" in text
     assert "870" in text
     assert "1,172" in text
@@ -360,7 +360,7 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     assert "P90" in shown and "P50" in shown and "P10" in shown
     text = _app_text(app)
     assert "238 wells" in text
-    assert "4,471 Mscf/d" in text
+    assert "3,966 Mscf/d" in text
     assert "5,613 Mscf/d" in text
     assert "cumulative gas (MMscf)" in text
     assert "949 BOPD" not in text
@@ -402,12 +402,12 @@ def test_csv_and_pdf_use_the_eur_shown_on_the_page():
     case = _sample_case()
     eur = displayed_eur(case)
     assert format_number(eur["model"]) == "508.9"
-    assert format_number(eur["p90"]) == "313.4"
-    assert format_number(eur["p50"]) == "619.3"
-    assert format_number(eur["p10"]) == "1,510.4"
+    assert format_number(eur["p90"]) == "357.9"
+    assert format_number(eur["p50"]) == "648.5"
+    assert format_number(eur["p10"]) == "1,569.1"
     assert format_number(eur["arps"]) == "1,307.8"
-    assert format_pct(case.band.row.median_abs_pct) == "36.7%"
-    assert "36.7%" in scoreboard_line(case)
+    assert format_pct(case.band.row.median_abs_pct) == "36.0%"
+    assert "36.0%" in scoreboard_line(case)
     text = forecast_csv(case, "sample_well.csv")
     header = {}
     for line in text.splitlines():

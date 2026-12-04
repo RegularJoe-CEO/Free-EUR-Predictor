@@ -189,8 +189,8 @@ def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
     )
     assert result["ok"] is True
     assert result["method"] == "blended"
-    assert result["blend_weight"] == pytest.approx(0.8)
-    assert result["m"] == pytest.approx(1.15)
+    assert result["blend_weight"] == pytest.approx(0.75)
+    assert result["m"] == pytest.approx(1.45)
     assert result["q1"] is not None and result["a"] is not None
     # qi, di, b stay the hyperbolic fit. They are not q1, a, m.
     hyperbolic = predictor.fit_modified_hyperbolic(days, rate)
@@ -207,7 +207,7 @@ def test_bone_spring_90_day_window_blends_and_keeps_hyperbolic_names():
     )
     pure_h = predictor.rate(np.array([30.0, 400.0]), result["qi"], result["di"], result["b"])
     pure_d = predictor.forecast_rate(np.array([30.0, 400.0]), result["q1"], result["a"], result["m"])
-    np.testing.assert_allclose(blended, 0.2 * pure_h + 0.8 * pure_d)
+    np.testing.assert_allclose(blended, 0.25 * pure_h + 0.75 * pure_d)
     # Without the 60- and 180-day blend weights, those windows stay single curves.
     plain_bone = {
         "multi": "legacy",

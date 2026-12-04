@@ -163,6 +163,23 @@ def test_economic_limit_keeps_a_non_monotone_forecast_until_the_last_day_above_i
     assert total == pytest.approx(float(np.trapezoid(rate(days), days)))
 
 
+def test_60_day_blend_rejects_a_share_that_loses_at_36_months(monkeypatch):
+    """A lower sum of 12- and 24-month error cannot win when 36-month oil gets worse."""
+    from backtest import priors
+
+    def stats(_prepared, _ratio, weight):
+        table = {
+            0.0: {"12m": 40.0, "24m": 40.0, "36m": 40.0, "eur": 40.0},
+            0.2: {"12m": 20.0, "24m": 20.0, "36m": 55.0, "eur": 40.0},
+            0.5: {"12m": 38.0, "24m": 38.0, "36m": 38.0, "eur": 38.0},
+        }
+        values = table.get(round(float(weight), 2), table[0.0])
+        return {name: {"med": med, "bias": 0.0} for name, med in values.items()}
+
+    monkeypatch.setattr(priors, "_blend_stats", stats)
+    assert priors._best_blend_weight([], None, "sum") == 0.5
+
+
 def test_app_forecast_length_matches_predict_arange():
     assert APP_FORECAST_DAYS == len(np.arange(1, 365 * 30))
     assert EURPredictor.forecast_days == APP_FORECAST_DAYS
