@@ -2528,6 +2528,9 @@ def _with_relevel(play, prior, cases):
 
 
 RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
+# SCOOP/STACK is not in src/play_priors.json. The app uses the default
+# modified-Duong prior. Do not search a prior or refit tail scales for it.
+UNTUNED_PLAYS = frozenset({"scoop_stack"})
 
 
 def _training_frozen_prior(
@@ -2620,7 +2623,10 @@ def held_out_priors(
             test_ids = [well_id for well_id, assigned in folds.items() if assigned == fold]
             if not test_ids:
                 continue
-            if play in frozen_plays and play in frozen_priors:
+            if play in UNTUNED_PLAYS:
+                from src.eur_predictor import DEFAULT_PRIOR
+                prior = dict(DEFAULT_PRIOR)
+            elif play in frozen_plays and play in frozen_priors:
                 prior = _training_frozen_prior(
                     play, frozen_priors[play], train, blend_objective, with_relevel=with_relevel,
                     tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,

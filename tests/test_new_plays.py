@@ -41,6 +41,8 @@ def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
     main = _stream_frame(pd.read_csv(MAIN_SCOREBOARD))
     current = _stream_frame(pd.read_csv(SCOREBOARD))
     current = current[current["model"].isin(set(main["model"]))]
+    # SCOOP/STACK is new. The plays already on main stay on their own rows.
+    current = current[current["play"] != "scoop_stack"]
     keys = ["stream", "play", "fit_window", "target", "model"]
     merged = main.merge(current, on=keys, suffixes=("_main", "_now"))
     assert len(merged) == len(main) == len(current)
@@ -70,7 +72,7 @@ def test_stream_cache_covers_the_oil_wells_without_a_network_call():
     """Gas and water volumes are cached next to the oil rows. Texas has no water column."""
     streams = pd.read_csv(DATA / "streams.csv", dtype={"well_id": str})
     oil_ids = set()
-    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv"):
+    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv", "occ_wells.csv"):
         oil_ids.update(pd.read_csv(DATA / name, dtype=str)["well_id"].astype(str))
     assert oil_ids <= set(streams["well_id"].astype(str))
     texas = set(pd.read_csv(DATA / "wells.csv", dtype=str)["well_id"].astype(str))

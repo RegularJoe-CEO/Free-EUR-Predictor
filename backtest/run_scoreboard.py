@@ -71,7 +71,7 @@ TEXAS_PLAYS = ("wolfcamp", "bone_spring")
 EAGLE_FORD_PLAYS = ("eagle_ford",)
 RRC_PLAYS = TEXAS_PLAYS + EAGLE_FORD_PLAYS
 BAKKEN_PLAYS = ("middle_bakken", "three_forks")
-NEW_PLAYS = ("midland", "dj_basin")
+NEW_PLAYS = ("midland", "dj_basin", "scoop_stack")
 PLAY_ORDER = TEXAS_PLAYS + EAGLE_FORD_PLAYS + BAKKEN_PLAYS + NEW_PLAYS
 PLAY_LABEL = {
     "wolfcamp": "Wolfcamp",
@@ -81,6 +81,7 @@ PLAY_LABEL = {
     "three_forks": "Three Forks",
     "midland": "Midland",
     "dj_basin": "DJ Basin",
+    "scoop_stack": "SCOOP/STACK",
 }
 
 
@@ -107,6 +108,7 @@ def load_inputs():
     for wells_name, prod_name in (
         ("midland_wells.csv", "midland_production.csv"),
         ("dj_wells.csv", "dj_production.csv"),
+        ("occ_wells.csv", "occ_production.csv"),
     ):
         extra_wells_path = DATA_DIR / wells_name
         extra_prod_path = DATA_DIR / prod_name
@@ -1159,7 +1161,8 @@ def main():
         diag_out = pd.concat([diag_out, bakken_out], ignore_index=True)
     for play, frame in play_diagnostics.items():
         extra = frame.copy()
-        extra.insert(0, "sample", "midland" if play == "midland" else "dj")
+        sample_name = {"midland": "midland", "dj_basin": "dj", "scoop_stack": "scoop_stack"}.get(play, play)
+        extra.insert(0, "sample", sample_name)
         diag_out = pd.concat([diag_out, extra], ignore_index=True)
     diag_out.to_csv(diag_path, index=False)
     oil_written = written

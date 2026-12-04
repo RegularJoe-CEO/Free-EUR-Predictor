@@ -67,6 +67,7 @@ PLAY_ORDER = (
     "three_forks",
     "midland",
     "dj_basin",
+    "scoop_stack",
 )
 
 

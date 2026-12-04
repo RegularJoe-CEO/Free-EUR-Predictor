@@ -47,7 +47,7 @@ PRIOR_PATH = {
 def _history_lengths():
     """Well id to months of history, for the 108-month tail gate."""
     frames = []
-    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv"):
+    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv", "occ_wells.csv"):
         path = DATA_DIR / name
         if path.exists():
             frames.append(pd.read_csv(path, dtype={"well_id": str}, usecols=["well_id", "n_months"]))
