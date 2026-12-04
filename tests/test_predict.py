@@ -604,6 +604,152 @@ def test_relevel_matches_the_last_rate_and_leaves_the_tail():
     assert min(q_plain[1], 280.0) - 1e-6 <= q_level[1] <= max(q_plain[1], 280.0) + 1e-6
 
 
+def test_vintage_factor_lifts_only_a_newer_well_after_the_fitted_day():
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "tail_scales": {"60d": 1.0, "90d": 1.10, "180d": 1.0},
+        "vintage_scales": {"min_year": 2018, "30d": 1.20, "60d": 1.0, "90d": 1.20, "180d": 1.0},
+    }
+    days = np.array([15.0, 45.0, 75.0])
+    rate = np.array([900.0, 600.0, 420.0])
+    predictor = EURPredictor()
+    newer = predictor.predict(
+        pd.DataFrame({
+            "days": days,
+            "rate_bblpd": rate,
+            "date": ["2019-01-15", "2019-02-15", "2019-03-15"],
+        }),
+        early_days=90,
+        priors=prior,
+    )
+    older = predictor.predict(
+        pd.DataFrame({
+            "days": days,
+            "rate_bblpd": rate,
+            "date": ["2014-01-15", "2014-02-15", "2014-03-15"],
+        }),
+        early_days=90,
+        priors=prior,
+    )
+    undated = predictor.predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate}),
+        early_days=90,
+        priors=prior,
+    )
+    assert newer["ok"] and older["ok"] and undated["ok"]
+    assert newer["vintage_scale"] == pytest.approx(1.20)
+    assert older["vintage_scale"] == pytest.approx(1.0)
+    assert undated["vintage_scale"] == pytest.approx(1.0)
+    assert newer["tail_scale"] == pytest.approx(1.10 * 1.20)
+    assert older["tail_scale"] == pytest.approx(1.10)
+    assert newer["eur_volume"] > older["eur_volume"]
+    packed_new, _method = predictor.forecast_parameters(
+        days, rate, prior, early_days=90, first_year=2019,
+    )
+    packed_old, _method = predictor.forecast_parameters(
+        days, rate, prior, early_days=90, first_year=2014,
+    )
+    grid = np.array([75.0, 76.0, 400.0])
+    q_new = np.asarray(predictor.curve(grid, *packed_new), dtype=float)
+    q_old = np.asarray(predictor.curve(grid, *packed_old), dtype=float)
+    assert q_new[0] == pytest.approx(q_old[0])
+    assert q_new[1] > q_old[1] * 1.15
+    # A 30-day one-rate fit has no play tail. The vintage factor is the whole scale.
+    one_new = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [800.0], "date": ["2019-01-15"]}),
+        early_days=30,
+        priors=prior,
+    )
+    one_old = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [800.0], "date": ["2014-01-15"]}),
+        early_days=30,
+        priors=prior,
+    )
+    assert one_new["method"] == "type_curve_prior"
+    assert one_new["tail_scale"] == pytest.approx(1.20)
+    assert one_old["tail_scale"] == pytest.approx(1.0)
+    assert one_new["eur_volume"] > one_old["eur_volume"]
+    assert "extra 1.20" in newer["reason"]
+
+
+def test_shipped_wolfcamp_prior_scales_a_2019_well_and_leaves_2014():
+    """The full-sample factors in play_priors.json are what a dated upload uses."""
+    days = np.array([15.0, 45.0, 75.0])
+    rate = np.array([900.0, 600.0, 420.0])
+    predictor = EURPredictor()
+    newer = predictor.predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate, "date": ["2019-01-15", "2019-02-15", "2019-03-15"]}),
+        early_days=90,
+        play="wolfcamp",
+    )
+    older = predictor.predict(
+        pd.DataFrame({"days": days, "rate_bblpd": rate, "date": ["2014-01-15", "2014-02-15", "2014-03-15"]}),
+        early_days=90,
+        play="wolfcamp",
+    )
+    assert newer["ok"] and older["ok"]
+    assert newer["vintage_scale"] == pytest.approx(1.22)
+    assert older["vintage_scale"] == pytest.approx(1.0)
+    assert newer["eur_volume"] > older["eur_volume"]
+
+
+def test_vintage_scale_is_chosen_on_training_wells_and_stays_at_one_when_centered():
+    from backtest.priors import _forecast_curve, _with_vintage_scales, choose_vintage_scales
+
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "tail_scales": {"60d": 1.0, "90d": 1.0, "180d": 1.0},
+    }
+    horizons = {"12m": 365.0, "24m": 730.0, "36m": 1095.0}
+
+    def make_case(index, year, actual_scale):
+        rate0 = 400.0 + index * 25.0
+        days = np.array([15.0, 45.0, 75.0])
+        rates = np.array([rate0, rate0 * 0.72, rate0 * 0.55])
+        case = {
+            "well_id": f"w{index}",
+            "play": "wolfcamp",
+            "window": "90d",
+            "t": days,
+            "q": rates,
+            "early_uptime": 1.0,
+            "early_until": 0.0,
+            "first_year": year,
+            "hday": dict(horizons),
+            "actual": {},
+        }
+        grid, curve, _cut = _forecast_curve(case, prior)
+        for name, day in horizons.items():
+            last = int(np.floor(day))
+            forecast = float(np.trapezoid(curve[:last], grid[:last]))
+            case["actual"][name] = forecast * actual_scale
+        case["actual"]["eur"] = case["actual"]["36m"] * 1.45
+        return case
+
+    low = [make_case(i, 2019, 1.30) for i in range(12)]
+    old = [make_case(100 + i, 2014, 1.0) for i in range(12)]
+    # The held-out well is not in the training list. Its year does not choose the factor.
+    spec = choose_vintage_scales(low + old, prior)
+    assert spec is not None
+    assert spec["min_year"] == 2018
+    assert spec["90d"] > 1.0
+    centered = [make_case(i, 2019, 1.0) for i in range(12)]
+    centered += [make_case(100 + i, 2014, 1.0) for i in range(12)]
+    assert choose_vintage_scales(centered, prior) is None
+    untouched = _with_vintage_scales("bone_spring", dict(prior), low + old)
+    assert "vintage_scales" not in untouched
+
+
 def test_run_eur_prints_barrels_and_mbo():
     completed = subprocess.run(
         [sys.executable, "run_eur.py", "sample_well.csv", "--days=45"],

@@ -414,12 +414,12 @@ def test_csv_and_pdf_use_the_eur_shown_on_the_page():
     case = _sample_case()
     eur = displayed_eur(case)
     assert format_number(eur["model"]) == "508.9"
-    assert format_number(eur["p90"]) == "313.1"
-    assert format_number(eur["p50"]) == "617.1"
-    assert format_number(eur["p10"]) == "1,500.6"
+    assert format_number(eur["p90"]) == "312.2"
+    assert format_number(eur["p50"]) == "593.5"
+    assert format_number(eur["p10"]) == "1,415.4"
     assert format_number(eur["arps"]) == "1,307.8"
-    assert format_pct(case.band.row.median_abs_pct) == "36.8%"
-    assert "36.8%" in scoreboard_line(case)
+    assert format_pct(case.band.row.median_abs_pct) == "36.5%"
+    assert "36.5%" in scoreboard_line(case)
     text = forecast_csv(case, "sample_well.csv")
     header = {}
     for line in text.splitlines():

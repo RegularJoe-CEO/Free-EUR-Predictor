@@ -19,11 +19,11 @@ def test_36_month_table_is_the_scoreboard_file():
 def test_wolfcamp_180_day_matches_the_headline_numbers():
     table = comparison_36m()
     row = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "180 days")].iloc[0]
-    assert row["App"] == "15.8%"
+    assert row["App"] == "15.7%"
     assert row["Modified Arps"] == "53.7%"
     assert row["Duong"] == "23.2%"
     early = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "30 days")].iloc[0]
-    assert early["App"] == "41.1%"
+    assert early["App"] == "39.3%"
     assert early["Modified Arps"] == "n/a"
     assert early["Duong"] == "n/a"
 

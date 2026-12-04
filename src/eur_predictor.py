@@ -19,7 +19,10 @@ cannot pin a flat tail. Once the nominal decline flattens through a 6%
 effective annual minimum, the rate switches to exponential at that minimum
 and stops at an economic limit (default 50 bbl/d) or 30 years. On a
 multi-point fit the rate after the last fitted day can be multiplied by a
-play-and-window scale from the prior. One rate is not scaled.
+play-and-window scale from the prior. One rate is not given that play scale.
+A Wolfcamp well with first production in 2018 or later can take an extra
+factor after the fitted day, including a one-rate fit. That factor is in the
+prior and is chosen on other wells of that vintage.
 
 One positive rate cannot identify q1, a, and m. On a window of 60 days or
 longer, that case scales the play's modified Duong profile through the
@@ -280,12 +283,15 @@ class EURPredictor:
         """Modified-hyperbolic qi, di, b. Used when a play prior selects the legacy curve."""
         return self.fit_modified_hyperbolic(days, rates)
 
-    def forecast_parameters(self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None):
+    def forecast_parameters(
+        self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None, first_year=None,
+    ):
         """Packed parameters. A 60-day re-level, when the prior has one, is appended."""
         packed, method = self._forecast_parameters(
             days, rates, prior,
             early_uptime=early_uptime, early_until=early_until, early_days=early_days,
         )
+        packed = _with_vintage_tail(packed, prior, days, early_days, first_year)
         spec = prior.get("relevel") if isinstance(prior, dict) else None
         t = np.asarray(days, dtype=float)
         if (
@@ -588,9 +594,12 @@ class EURPredictor:
         if len(t) == 0:
             empty["reason"] = "No positive rates in the fit window."
             return empty
+        first_year = _first_production_year(df)
         try:
             packed, method = self.forecast_parameters(
-                t, q, prior, early_uptime=uptime, early_until=until, early_days=early_days
+                t, q, prior,
+                early_uptime=uptime, early_until=until, early_days=early_days,
+                first_year=first_year,
             )
             head, relevel = packed[:12], packed[12:]
             (
@@ -697,6 +706,7 @@ class EURPredictor:
                 "and stops at the economic limit."
             )
             q1 = a = m = None
+        vintage = vintage_factor(prior, _vintage_window(t, early_days), first_year)
         if abs(float(tail_scale) - 1.0) > 1e-6:
             piece = "the rate"
             if method == "anchor_blend":
@@ -706,6 +716,12 @@ class EURPredictor:
             reason += (
                 f" After day {float(tail_after):.0f} {piece} is multiplied by "
                 f"{float(tail_scale):.3f}, a scale fit on other wells of this play and window."
+            )
+        if abs(vintage - 1.0) > 1e-6:
+            min_year = int(prior["vintage_scales"]["min_year"])
+            reason += (
+                f" The product includes an extra {vintage:.2f} because first production "
+                f"is {min_year} or later. That factor is chosen on other wells of this vintage and window."
             )
         eur_ratio = None
         raw_ratio = prior.get("eur_ratio")
@@ -813,6 +829,7 @@ class EURPredictor:
             "kind": float(kind),
             "blend_weight": None if method == "flow_regime" or kind < 1.5 else float(blend_weight),
             "tail_scale": float(tail_scale),
+            "vintage_scale": float(vintage),
             "rate_scale": float(rate_scale),
             "eur_ratio": eur_ratio,
             "eur_volume": float(volume),
@@ -991,6 +1008,63 @@ def _tail_for(prior, days, early_days):
     if not np.isfinite(scale) or scale <= 0.0:
         return 1.0, 0.0
     return scale, float(np.max(np.asarray(days, dtype=float)))
+
+
+def _vintage_window(days, early_days=None):
+    """Scoreboard window for the vintage factor.
+
+    ``fit_window_name`` folds a 30-day request into the 60-day bin, because
+    the play tail scale has no 30-day entry. The vintage factor does: a
+    one-month fit is where the newer Wolfcamp gap is widest. A request under
+    45 days is 30-day. Longer requests use the same bins as the play scale.
+    """
+    if early_days is not None and float(early_days) < 45.0:
+        return "30d"
+    return fit_window_name(days, early_days)
+
+
+def vintage_factor(prior, window, first_year):
+    """Extra post-window factor for a newer well, or 1 when this well is not in the bucket."""
+    spec = prior.get("vintage_scales") if isinstance(prior, dict) else None
+    if not isinstance(spec, dict) or first_year is None:
+        return 1.0
+    try:
+        year = int(first_year)
+        min_year = int(spec.get("min_year", 2018))
+        factor = float(spec.get(window, 1.0))
+    except (TypeError, ValueError):
+        return 1.0
+    if year < min_year or not np.isfinite(factor) or factor <= 0.0:
+        return 1.0
+    return factor
+
+
+def _with_vintage_tail(packed, prior, days, early_days, first_year):
+    """Multiply the packed tail scale when this well is in the vintage bucket.
+
+    The fitted day stays put. A one-rate row has no play tail, so the factor
+    becomes its tail and the last observed day is the handoff. A factor of 1
+    returns the same row.
+    """
+    factor = vintage_factor(prior, _vintage_window(days, early_days), first_year)
+    if abs(factor - 1.0) < 1e-12:
+        return packed
+    scale = float(packed[10]) * factor
+    after = float(packed[11])
+    if after <= 0.0:
+        after = float(np.max(np.asarray(days, dtype=float)))
+    return packed[:10] + (scale, after)
+
+
+def _first_production_year(frame):
+    """Year of the earliest date on the frame, or None when the file has no dates."""
+    if "date" not in getattr(frame, "columns", []):
+        return None
+    dates = pd.to_datetime(frame["date"], errors="coerce")
+    dates = dates[dates.notna()]
+    if len(dates) == 0:
+        return None
+    return int(dates.min().year)
 
 
 def fit_window_name(days, early_days=None):

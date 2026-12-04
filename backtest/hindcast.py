@@ -264,6 +264,8 @@ def hindcast_well(frame, app_prior=None):
     well_id = str(frame["well_id"].iloc[0])
     play = str(frame["play"].iloc[0])
     early_uptime, early_until = first_month_uptime(frame)
+    first_text = str(frame["ym"].iloc[0]) if "ym" in frame.columns else ""
+    first_year = int(first_text[:4]) if len(first_text) >= 4 and first_text[:4].isdigit() else None
     reference = late_life_eur(frame)
     rows = []
     for window, n_months in WINDOW_MONTHS.items():
@@ -288,6 +290,7 @@ def hindcast_well(frame, app_prior=None):
                         early_uptime=early_uptime,
                         early_until=early_until,
                         early_days=WINDOW_DAYS[window],
+                        first_year=first_year,
                     )
                 else:
                     params = FITTERS[model](days, rates)
