@@ -44,6 +44,18 @@ PRIOR_PATH = {
 }
 
 
+def _history_lengths():
+    """Well id to months of history, for the 108-month tail gate."""
+    frames = []
+    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv"):
+        path = DATA_DIR / name
+        if path.exists():
+            frames.append(pd.read_csv(path, dtype={"well_id": str}, usecols=["well_id", "n_months"]))
+    if not frames:
+        return pd.DataFrame(columns=["well_id", "n_months"])
+    return pd.concat(frames, ignore_index=True).drop_duplicates("well_id")
+
+
 def _sha256(path: Path):
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -473,10 +485,12 @@ def _score_held_out(stream, production, streams):
 
     Gas and water keep the structural priors shipped on main. Training-fold
     statistics, including the 60-day share, are fit on the other wells.
+    Gas keeps a tail scale the training search pins to the top of the grid.
+    Water still shrinks every scale by n/(n+8).
     The shipped file is what the interactive app uses, not this table.
     """
     from backtest.eur_ratio import apply_eur_ratios
-    from backtest.priors import build_cases, held_out_priors
+    from backtest.priors import GAS_KEEP_GRID_CAP, build_cases, held_out_priors
     from backtest.run_scoreboard import run_hindcast
 
     priors = json.loads(PRIOR_PATH[stream].read_text())
@@ -486,13 +500,18 @@ def _score_held_out(stream, production, streams):
         return None
     frame["well_id"] = frame["well_id"].astype(str)
     wells = frame[["well_id", "play"]].drop_duplicates("well_id")
+    history = _history_lengths()
+    if len(history):
+        wells = wells.merge(history, on="well_id", how="left")
     cases = build_cases(wells, frame)
     print(f"{stream}: held-out priors", flush=True)
+    # Gas keeps a grid-capped tail scale. Water still shrinks every scale.
     app_priors, _folds = held_out_priors(
         cases,
         frozen_plays=list(priors),
         frozen_priors=priors,
         blend_objective="equal",
+        **({} if stream != "gas" else {"keep_grid_cap": GAS_KEEP_GRID_CAP}),
     )
     errors, _references = run_hindcast(wells, frame, app_priors=app_priors)
     errors, _ratios = apply_eur_ratios(errors)
@@ -660,6 +679,80 @@ def _coverage_sentence(frame: pd.DataFrame) -> str:
     )
 
 
+def _gas_vs_arps_markdown(frame: pd.DataFrame) -> str:
+    """App against modified Arps on every gas play, window, and horizon.
+
+    A cell is flagged when Arps has a finite score and a lower median absolute error.
+    """
+    from backtest.run_scoreboard import PLAY_LABEL, _fmt, _markdown_table
+
+    gas = frame[(frame["stream"] == "gas") & (frame["model"].isin(["current_app", "modified_arps"]))]
+    if gas.empty:
+        return ""
+    horizons = (("12m", "12-month"), ("24m", "24-month"), ("36m", "36-month"), ("eur", "EUR"))
+    rows = []
+    wins = []
+    for play in gas["play"].drop_duplicates():
+        for window in ("30d", "60d", "90d", "180d"):
+            for target, label in horizons:
+                app = gas[
+                    (gas["play"] == play) & (gas["fit_window"] == window)
+                    & (gas["target"] == target) & (gas["model"] == "current_app")
+                ]
+                arps = gas[
+                    (gas["play"] == play) & (gas["fit_window"] == window)
+                    & (gas["target"] == target) & (gas["model"] == "modified_arps")
+                ]
+                if app.empty:
+                    continue
+                app_row = app.iloc[0]
+                arps_row = arps.iloc[0] if not arps.empty else None
+                arps_n = 0 if arps_row is None else int(arps_row["n_scored"])
+                arps_abs = None if arps_row is None or arps_n == 0 else arps_row["median_abs_pct_error"]
+                app_abs = app_row["median_abs_pct_error"]
+                beats = (
+                    arps_abs is not None
+                    and pd.notna(arps_abs)
+                    and pd.notna(app_abs)
+                    and float(arps_abs) < float(app_abs) - 1e-9
+                )
+                if beats:
+                    wins.append(
+                        f"{PLAY_LABEL.get(play, play)} {window} {label} "
+                        f"({_fmt(app_abs, 1)} vs {_fmt(arps_abs, 1)})"
+                    )
+                rows.append({
+                    "Play": PLAY_LABEL.get(play, play),
+                    "Fit window": window,
+                    "Horizon": label,
+                    "App abs %": _fmt(app_abs, 1),
+                    "App bias %": _fmt(app_row["bias_signed_median_pct"], 1),
+                    "Arps abs %": _fmt(arps_abs, 1) if arps_n else "n/a",
+                    "Arps bias %": _fmt(arps_row["bias_signed_median_pct"], 1) if arps_n else "n/a",
+                    "Arps wins": "yes" if beats else "",
+                })
+    if not rows:
+        return ""
+    if wins:
+        flag = "Modified Arps beats the app on " + "; ".join(wins) + "."
+    else:
+        flag = "Modified Arps does not beat the app in any scored gas cell."
+    table = _markdown_table(
+        pd.DataFrame(rows),
+        ["Play", "Fit window", "Horizon", "App abs %", "App bias %", "Arps abs %", "Arps bias %", "Arps wins"],
+    )
+    return (
+        "### Gas against modified Arps\n\n"
+        "Median absolute percent error and signed-median bias. "
+        "`Arps wins` is a scored cell where modified Arps has the lower median absolute error. "
+        "Duong and SEPD stay in the tables below.\n\n"
+        + table
+        + "\n\n"
+        + flag
+        + "\n"
+    )
+
+
 def stream_markdown():
     path = RESULTS_DIR / "scoreboard.csv"
     if not path.exists():
@@ -675,12 +768,13 @@ def stream_markdown():
     lines = [
         "## Gas and water",
         "",
-        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines.",
+        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines. Oil and water shrink the post-window scale toward 1 by n/(n+8). When the gas search pins a window to the top of that grid, the extra scale does not start at the end of the fit. It stays at the shrunk scale through day 365 and ramps to a late scale, chosen on the training wells, by day 730. Casinghead gas/oil rises after the fit window, and applying the capped scale from the fit day was lifting month 12 on Bone Spring wells that were already high. An interior gas scale still shrinks from the fit day. Bone Spring at 90 days is the window on this board. Month 12 stays 30.5. The late scale moves 24-month error from 37.2 to 33.3, 36-month from 40.9 to 37.1, and late-life EUR from 50.7 to 47.3. On the wells with at least 108 months those horizons move from 36.4 to 33.7, 40.0 to 38.8, and 50.4 to 47.5, and month 12 stays 28.2. A fresh rescore of every other gas cell with today's frozen priors does not reproduce the preserved rows, so those rows stay.",
         "",
         "Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.",
         "",
         _coverage_sentence(frame),
         "",
+        _gas_vs_arps_markdown(streams),
     ]
     labels = {"gas": "Gas", "water": "Water", "36m": "36-month cum", "eur": "late-life EUR"}
     models = ("current_app", "modified_arps", "duong", "sepd", "flow_regime", "flow_blend")

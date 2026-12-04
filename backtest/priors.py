@@ -92,6 +92,15 @@ MULTI_WINDOWS = ("60d", "90d", "180d")
 TAIL_SCALE_GRID = tuple(round(0.90 + 0.02 * i, 2) for i in range(16))
 TAIL_SLACK = 1.0
 TAIL_STRENGTH = 8.0
+# Gas does not apply a grid-capped tail scale from the end of the fit. That
+# lift reaches month 12, and on Bone Spring the long wells were already high
+# there. The capped scale instead ramps in after day 365 and is fully on by
+# day 730. The terminal value is chosen on the training wells. An interior
+# gas scale still shrinks from the fit day, and so do oil and water.
+GAS_KEEP_GRID_CAP = True
+LATE_TAIL_HOLD = 365.0
+LATE_TAIL_PAY = 730.0
+LATE_TAIL_GRID = tuple(round(1.10 + 0.05 * i, 2) for i in range(29))
 # Newer Wolfcamp only. The factor multiplies the rate after the fitted day,
 # on top of the play tail scale. It is not shrunk by n/(n+8): on a 3-month
 # window that weight keeps about a quarter of the factor, which does not
@@ -141,6 +150,20 @@ def assign_folds(well_ids, n_folds=N_FOLDS, seed=SEED):
     return {well_id: i % n_folds for i, well_id in enumerate(ordered)}
 
 
+def _n_months(wells, well_id):
+    """History length from the well table, when that column was loaded."""
+    if "n_months" not in wells.columns or well_id not in wells.index:
+        return None
+    value = wells.at[well_id, "n_months"]
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(value):
+        return None
+    return value
+
+
 def _first_year(wells, well_id):
     """First-production year from the cache, or None when the well has no year."""
     if "first_ym" not in wells.columns or well_id not in wells.index:
@@ -186,6 +209,7 @@ def build_cases(wells, production):
                 "early_until": until,
                 "profile": profile,
                 "first_year": _first_year(indexed, well_id),
+                "n_months": _n_months(indexed, well_id),
             })
     return cases
 
@@ -794,20 +818,180 @@ def _best_raw_tail(group, prior):
     return best_scale
 
 
-def choose_tail_scales(cases, prior):
-    """Shrunk post-window scales for 60, 90, and 180 days. One rate is left at 1."""
+def choose_tail_scales(cases, prior, strength=TAIL_STRENGTH):
+    """Shrunk post-window scales for 60, 90, and 180 days, plus the raw scales.
+
+    One rate is left at 1. ``strength`` 8 shrinks toward 1 by n/(n+8).
+    """
     scales = {}
+    raws = {}
     for window in MULTI_WINDOWS:
         group = [case for case in cases if case.get("window") == window]
         n_months = int(WINDOW_MONTHS[window])
         raw = _best_raw_tail(group, prior) if group else 1.0
-        scales[window] = round(_shrink_tail(raw, n_months), 6)
-    return scales
+        raws[window] = float(raw)
+        scales[window] = round(_shrink_tail(raw, n_months, strength=strength), 6)
+    return scales, raws
 
 
-def _with_tail_scales(prior, cases):
+def _late_factor(grid, t_cut, early, terminal):
+    """Shrunk scale through day 365, then a straight ramp to ``terminal`` by day 730."""
+    grid = np.asarray(grid, dtype=float)
+    factor = np.ones(grid.shape, dtype=float)
+    if abs(float(early) - 1.0) > 1e-12:
+        factor = np.where(grid > t_cut, float(early), 1.0)
+    hold, pay = LATE_TAIL_HOLD, LATE_TAIL_PAY
+    span = pay - hold
+    mid = (grid > hold) & (grid < pay)
+    factor[mid] = float(early) + (float(terminal) - float(early)) * (grid[mid] - hold) / span
+    factor[grid >= pay] = float(terminal)
+    factor[grid <= t_cut] = 1.0
+    return factor
+
+
+def _late_errors(prepared, early, terminal, ratio):
+    """Percent errors. EUR is the 36-month integral times the training ratio."""
+    all_e = {name: [] for name in TARGETS}
+    long_e = {name: [] for name in TARGETS}
+    for case, grid, rate, t_cut in prepared:
+        factor = _late_factor(grid, t_cut, early, terminal)
+        qq = rate * factor
+        forecast = {}
+        for name in ("12m", "24m", "36m"):
+            day = case["hday"].get(name)
+            actual = case["actual"].get(name)
+            if day is None or actual is None or actual <= 0:
+                all_e[name].append(np.nan)
+                continue
+            last = int(np.floor(day))
+            if last < 2:
+                all_e[name].append(np.nan)
+                continue
+            value = float(np.trapezoid(qq[:last], grid[:last]))
+            forecast[name] = value
+            all_e[name].append((value - actual) / actual * 100.0)
+        actual_eur = case["actual"].get("eur")
+        forecast_36 = forecast.get("36m")
+        if (
+            ratio is None
+            or forecast_36 is None
+            or actual_eur is None
+            or actual_eur <= 0
+            or not np.isfinite(forecast_36)
+        ):
+            all_e["eur"].append(np.nan)
+        else:
+            all_e["eur"].append((forecast_36 * float(ratio) - actual_eur) / actual_eur * 100.0)
+        long = case.get("n_months") is not None and float(case["n_months"]) >= 108.0
+        if long:
+            for name in TARGETS:
+                long_e[name].append(all_e[name][-1])
+    return all_e, long_e
+
+
+def choose_late_tail(cases, prior, window, early_scale):
+    """Terminal scale after day 730, or None to leave the shrunk scale in place.
+
+    The rate keeps ``early_scale`` through day 365, so month 12 does not move,
+    and ramps to the terminal scale by day 730. A candidate has to keep every
+    training horizon within 1 point of that early scale, and the 108-month
+    training subset cannot get worse on any horizon. Among the scales that
+    also cut 36-month error, the one with the lowest 108-month 36-month
+    error wins, so the lift stops before those wells are pushed high.
+    """
+    group = [
+        case for case in cases
+        if case.get("window") == window and len(np.asarray(case.get("t", []))) >= EURPredictor.min_fit_points
+    ]
+    if len(group) < 12:
+        return None
+    prepared = []
+    for case in group:
+        try:
+            prepared.append((case, *_curve_arrays(case, prior)))
+        except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            continue
+    if len(prepared) < 12:
+        return None
+    ratio = _eur_ratio(group)
+    early = float(early_scale)
+
+    def stats(terminal):
+        all_e, long_e = _late_errors(prepared, early, terminal, ratio)
+        scored = {}
+        long_scored = {}
+        for name in TARGETS:
+            cell = _cell_stats(all_e[name])
+            if cell is None and name != "eur":
+                return None
+            scored[name] = cell
+            long_cell = _cell_stats(long_e[name])
+            long_scored[name] = long_cell
+        return scored, long_scored
+
+    base = stats(early)
+    if base is None or base[0].get("36m") is None:
+        return None
+    base_all, base_long = base
+    best = None
+    best_rank = None
+    for scale in LATE_TAIL_GRID:
+        if float(scale) <= early + 1e-9:
+            continue
+        scored = stats(scale)
+        if scored is None or scored[0].get("36m") is None:
+            continue
+        all_cell, long_cell = scored
+        if any(
+            all_cell.get(name) is not None
+            and base_all.get(name) is not None
+            and all_cell[name]["med"] > base_all[name]["med"] + TAIL_SLACK + 1e-9
+            for name in TARGETS
+        ):
+            continue
+        if any(
+            long_cell.get(name) is not None
+            and base_long.get(name) is not None
+            and long_cell[name]["med"] > base_long[name]["med"] + 1e-6
+            for name in TARGETS
+        ):
+            continue
+        # Have to move 36-month error, not only the signed bias. The scale
+        # that zeros the bias lifts the long wells past the actual.
+        if all_cell["36m"]["med"] > base_all["36m"]["med"] - 0.5:
+            continue
+        long_med = long_cell["36m"]["med"] if long_cell.get("36m") else all_cell["36m"]["med"]
+        rank = (long_med, all_cell["36m"]["med"], abs(all_cell["36m"]["bias"]), float(scale))
+        if best_rank is None or rank < best_rank:
+            best_rank = rank
+            best = float(scale)
+    if best is None:
+        return None
+    return round(best, 2)
+
+
+def _with_tail_scales(prior, cases, strength=TAIL_STRENGTH, keep_grid_cap=False):
     out = dict(prior)
-    out["tail_scales"] = choose_tail_scales(cases, prior)
+    scales, raws = choose_tail_scales(cases, prior, strength=strength)
+    out["tail_scales"] = scales
+    out.pop("tail_late", None)
+    if not keep_grid_cap:
+        return out
+    cap = float(TAIL_SCALE_GRID[-1])
+    late = {}
+    for window, raw in raws.items():
+        if raw < cap - 1e-9:
+            continue
+        chosen = choose_late_tail(cases, out, window, scales[window])
+        if chosen is None:
+            continue
+        late[window] = {
+            "scale": float(chosen),
+            "hold_day": LATE_TAIL_HOLD,
+            "pay_day": LATE_TAIL_PAY,
+        }
+    if late:
+        out["tail_late"] = late
     return out
 
 
@@ -1587,7 +1771,10 @@ def _with_relevel(play, prior, cases):
 RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
 
 
-def _training_frozen_prior(play, frozen, train, blend_objective, with_relevel=False):
+def _training_frozen_prior(
+    play, frozen, train, blend_objective, with_relevel=False,
+    tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
+):
     """Main's structural prior, with this fold's training statistics."""
     import copy
 
@@ -1595,7 +1782,7 @@ def _training_frozen_prior(play, frozen, train, blend_objective, with_relevel=Fa
     prior = _with_one_rate_profile(prior, train)
     prior = _with_hyperbolic_60(play, prior)
     prior = _with_bone_spring_180(play, prior, train)
-    prior = _with_tail_scales(prior, train)
+    prior = _with_tail_scales(prior, train, strength=tail_strength, keep_grid_cap=keep_grid_cap)
     # s and w are re-chosen on this fold. Keeping the old well-set's anchor
     # under-forecasts the added Bone Spring, Bakken, and Three Forks wells.
     anchor = choose_one_anchor(train, prior)
@@ -1610,14 +1797,17 @@ def _training_frozen_prior(play, frozen, train, blend_objective, with_relevel=Fa
     return prior
 
 
-def _training_searched_prior(play, train, grids, blend_objective, with_relevel=False, with_vintage=False):
+def _training_searched_prior(
+    play, train, grids, blend_objective, with_relevel=False, with_vintage=False,
+    tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
+):
     """The full grid search on this fold's training wells."""
     prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
     prior = _with_one_rate_profile(prior, train)
     prior = _with_bone_spring_blend(play, prior, train)
     prior = _with_bone_spring_180(play, prior, train)
     prior = _with_hyperbolic_60(play, prior)
-    prior = _with_tail_scales(prior, train)
+    prior = _with_tail_scales(prior, train, strength=tail_strength, keep_grid_cap=keep_grid_cap)
     prior = _with_one_anchor(prior, train)
     prior = _with_blend_60(play, prior, train, objective=blend_objective)
     prior = _with_blend_180(play, prior, train)
@@ -1631,7 +1821,7 @@ def _training_searched_prior(play, train, grids, blend_objective, with_relevel=F
 def held_out_priors(
     cases, n_folds=N_FOLDS, seed=SEED, grids=None,
     frozen_plays=None, frozen_priors=None, blend_objective="equal", with_relevel=False,
-    with_vintage=False,
+    with_vintage=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
 ):
     """Map well id to the prior fit without that well.
 
@@ -1662,11 +1852,13 @@ def held_out_priors(
             if play in frozen_plays and play in frozen_priors:
                 prior = _training_frozen_prior(
                     play, frozen_priors[play], train, blend_objective, with_relevel=with_relevel,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
                 )
             else:
                 prior = _training_searched_prior(
                     play, train, grids, blend_objective,
                     with_relevel=with_relevel, with_vintage=with_vintage,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
                 )
             for well_id in test_ids:
                 chosen[well_id] = prior
