@@ -27,7 +27,8 @@ def test_wolfcamp_180_day_matches_the_headline_numbers():
     assert early["Modified Arps"] == "n/a"
     assert early["Duong"] == "n/a"
     ninety = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "90 days")].iloc[0]
-    assert ninety["Duong"] == "n/a"
+    assert ninety["App"] == "29.7%"
+    assert ninety["Duong"] == "53.2%"
 
 
 def test_gas_and_water_tables_match_the_scoreboard():
