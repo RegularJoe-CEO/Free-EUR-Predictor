@@ -362,15 +362,15 @@ def production_for_stream(production, streams, stream):
     return merged
 
 
-def _fit_play(play, frame):
+def _fit_play(play, frame, stream):
     from backtest.priors import build_cases, full_sample_priors, held_out_priors
     from backtest.run_scoreboard import run_hindcast
 
     wells = frame[["well_id", "play"]].drop_duplicates("well_id")
     cases = build_cases(wells, frame)
-    held, folds = held_out_priors(cases)
+    held, folds = held_out_priors(cases, stream=stream)
     errors, _references = run_hindcast(wells, frame, app_priors=held)
-    shipped = full_sample_priors(cases)
+    shipped = full_sample_priors(cases, stream=stream)
     print(f"  fit {play} wells {wells['well_id'].nunique()} errors {len(errors)}", flush=True)
     return errors, shipped, folds
 
@@ -397,7 +397,7 @@ def _fit_play_cached(stream, play, frame):
         print(f"  cache {stream} {play}", flush=True)
         with path.open("rb") as handle:
             return pickle.load(handle)
-    errors, shipped, folds = _fit_play(play, frame)
+    errors, shipped, folds = _fit_play(play, frame, stream)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("wb") as handle:
         pickle.dump((errors, shipped, folds), handle)
@@ -511,6 +511,7 @@ def _score_held_out(stream, production, streams):
         frozen_plays=list(priors),
         frozen_priors=priors,
         blend_objective="equal",
+        stream=stream,
         **({} if stream != "gas" else {"keep_grid_cap": GAS_KEEP_GRID_CAP}),
     )
     errors, _references = run_hindcast(wells, frame, app_priors=app_priors)

@@ -1004,6 +1004,7 @@ def chart_note(case: ForecastCase, span: str, log_scale: bool) -> str:
             lead += (
                 " When the second month is above the first, the 60-day Bone Spring forecast "
                 "is the play type curve through that second rate. "
+                "With the shipped prior that curve drops about 72.9% in its first year. "
                 "A declining pair is re-anchored to the last observed rate through day 365, "
                 "and those extra barrels are given back by day 730."
             )

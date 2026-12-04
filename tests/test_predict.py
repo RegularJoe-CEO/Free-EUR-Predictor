@@ -788,8 +788,24 @@ def test_rising_pair_uses_the_peak_type_curve_and_a_decline_does_not():
     packed, method = predictor.forecast_parameters(days, rising, prior, early_days=60.0)
     assert method == "peak_type_curve"
     assert float(predictor.curve(45.0, *packed)) == pytest.approx(800.0, rel=1e-6)
-    # A 90% first-year decline is still well below the second-month rate at day 365.
-    assert float(predictor.curve(365.0, *packed)) < 400.0
+    # Daily 100 -> 1000 -> 500. The monthly midpoints are about 763 then 688,
+    # a decline, so the fit stays hyperbolic. The endpoints alone would have
+    # called it a rise and drawn the type curve through 500.
+    from src.eur_predictor import monthly_midpoint_rates
+
+    daily_days = np.array([1.0, 20.0, 60.0])
+    daily_rates = np.array([100.0, 1000.0, 500.0])
+    _mids, monthly = monthly_midpoint_rates(daily_days, daily_rates)
+    assert monthly[0] == pytest.approx(763.16, abs=0.1)
+    assert monthly[1] == pytest.approx(687.5, abs=0.1)
+    daily, daily_method = predictor.forecast_parameters(
+        daily_days, daily_rates, prior, early_days=60.0,
+    )
+    assert daily_method != "peak_type_curve"
+    bare_daily, _bare_method = predictor.forecast_parameters(
+        daily_days, daily_rates, {k: v for k, v in prior.items() if k != "peak_60"}, early_days=60.0,
+    )
+    assert daily == bare_daily
     bare = {key: value for key, value in prior.items() if key != "peak_60"}
     declining = np.array([800.0, 400.0])
     plain, _plain_method = predictor.forecast_parameters(days, declining, bare, early_days=60.0)
@@ -805,11 +821,12 @@ def test_rising_pair_uses_the_peak_type_curve_and_a_decline_does_not():
     assert longer_method != "peak_type_curve"
 
 
-def test_peak_60_is_chosen_only_for_bone_spring():
+def test_peak_60_is_oil_bone_spring_only():
     from backtest.priors import _with_peak_60
 
     prior = {"m": 1.35, "peak_60": {"b": 1.0, "de": 0.9}}
     assert "peak_60" not in _with_peak_60("wolfcamp", prior, [])
+    assert "peak_60" not in _with_peak_60("bone_spring", prior, [], stream="gas")
 
 
 def test_relevel_matches_the_last_rate_and_leaves_the_tail():

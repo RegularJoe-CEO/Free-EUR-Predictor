@@ -48,6 +48,7 @@ from src.eur_predictor import (
     _scale_q1,
     anchor_scale,
     dmin_per_day,
+    monthly_midpoint_rates,
 )
 
 # Months used to draw one play-level rate profile. The one-rate Duong shape
@@ -1629,15 +1630,17 @@ def _with_blend_60(play, prior, cases, objective="equal"):
 
 
 def _rising_pair(case):
-    q = np.asarray(case["q"], dtype=float)
-    return len(q) >= 2 and float(q[-1]) > float(q[0]) > 0.0
+    """Month 2 above month 1. Denser points are read at the month midpoints first."""
+    _months, monthly = monthly_midpoint_rates(case["t"], case["q"])
+    return len(monthly) >= 2 and float(monthly[1]) > float(monthly[0]) > 0.0
 
 
 def _peak_rate(case, b, de, grid):
-    """Modified hyperbolic through the last rate, on ``grid``."""
+    """Modified hyperbolic through the second month, on ``grid``."""
+    months, monthly = monthly_midpoint_rates(case["t"], case["q"])
     di = dmin_per_day(de)
-    last_t = float(np.asarray(case["t"], dtype=float)[-1])
-    last_q = float(np.asarray(case["q"], dtype=float)[-1])
+    last_t = float(months[1])
+    last_q = float(monthly[1])
     qi = last_q * (1.0 + b * di * last_t) ** (1.0 / b)
     return np.asarray(EURPredictor().rate(grid, qi, di, b), dtype=float)
 
@@ -1735,11 +1738,15 @@ def choose_peak_60(cases, prior, b_grid=None, de_grid=None):
     return best
 
 
-def _with_peak_60(play, prior, cases):
-    """Type curve for a rising Bone Spring 60-day pair, chosen on ``cases``."""
+def _with_peak_60(play, prior, cases, stream="oil"):
+    """Type curve for a rising Bone Spring oil pair, chosen on ``cases``.
+
+    Gas and water use the same training entry points. This search is the oil
+    result, so another stream does not pick it up or keep a copied oil value.
+    """
     out = dict(prior)
     out.pop("peak_60", None)
-    if play != "bone_spring":
+    if stream != "oil" or play != "bone_spring":
         return out
     spec = choose_peak_60(cases, out)
     if not spec:
@@ -1901,7 +1908,7 @@ RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
 
 def _training_frozen_prior(
     play, frozen, train, blend_objective, with_relevel=False,
-    tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
+    tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
 ):
     """Main's structural prior, with this fold's training statistics."""
     import copy
@@ -1923,12 +1930,12 @@ def _training_frozen_prior(
     prior = _with_blend_180(play, prior, train)
     if with_relevel:
         prior = _with_relevel(play, prior, train)
-    return _with_peak_60(play, prior, train)
+    return _with_peak_60(play, prior, train, stream=stream)
 
 
 def _training_searched_prior(
     play, train, grids, blend_objective, with_relevel=False, with_vintage=False,
-    tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
+    tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
 ):
     """The full grid search on this fold's training wells."""
     prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
@@ -1945,13 +1952,13 @@ def _training_searched_prior(
         prior = _with_relevel(play, prior, train)
     if with_vintage:
         prior = _with_vintage_scales(play, prior, train)
-    return _with_peak_60(play, prior, train)
+    return _with_peak_60(play, prior, train, stream=stream)
 
 
 def held_out_priors(
     cases, n_folds=N_FOLDS, seed=SEED, grids=None,
     frozen_plays=None, frozen_priors=None, blend_objective="equal", with_relevel=False,
-    with_vintage=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
+    with_vintage=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False, stream="oil",
 ):
     """Map well id to the prior fit without that well.
 
@@ -1982,13 +1989,13 @@ def held_out_priors(
             if play in frozen_plays and play in frozen_priors:
                 prior = _training_frozen_prior(
                     play, frozen_priors[play], train, blend_objective, with_relevel=with_relevel,
-                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap, stream=stream,
                 )
             else:
                 prior = _training_searched_prior(
                     play, train, grids, blend_objective,
                     with_relevel=with_relevel, with_vintage=with_vintage,
-                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap, stream=stream,
                 )
             for well_id in test_ids:
                 chosen[well_id] = prior
@@ -2042,7 +2049,7 @@ def held_out_priors(
     return chosen, report
 
 
-def full_sample_priors(cases, grids=None):
+def full_sample_priors(cases, grids=None, stream="oil"):
     """The same search on every well of a play. Not used for the published scores."""
     by_play = {}
     for case in cases:
@@ -2057,7 +2064,7 @@ def full_sample_priors(cases, grids=None):
         prior = _with_one_anchor(prior, play_cases)
         prior = _with_blend_60(play, prior, play_cases)
         prior = _with_blend_180(play, prior, play_cases)
-        table[play] = _with_peak_60(play, prior, play_cases)
+        table[play] = _with_peak_60(play, prior, play_cases, stream=stream)
     return table
 
 

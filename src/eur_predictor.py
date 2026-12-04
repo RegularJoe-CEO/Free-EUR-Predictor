@@ -65,6 +65,40 @@ def dmin_per_day(effective_annual=0.06):
     return -float(np.log(1.0 - effective_annual)) / 365.0
 
 
+# Nominal month used to read a daily series the way the scoreboard reads months.
+# 60 days is two of these, the same bin as the 60-day fit window.
+NOMINAL_MONTH_DAYS = 30.0
+
+
+def monthly_midpoint_rates(days, rates, month_days=NOMINAL_MONTH_DAYS):
+    """One rate per nominal month, at that month's midpoint.
+
+    A series that already has a single point in each month is returned as
+    stored. That is the backtest: the month is already oil divided by the
+    calendar length, sitting on the calendar midpoint. A denser series is
+    read on the straight line between the observations, at midpoints
+    ``15, 45, ...``. Day 60 is the end of the second month, not a third one.
+    """
+    t = np.asarray(days, dtype=float)
+    q = np.asarray(rates, dtype=float)
+    if len(t) == 0:
+        return t, q
+    order = np.argsort(t, kind="mergesort")
+    t, q = t[order], q[order]
+    width = float(month_days)
+    if not np.isfinite(width) or width <= 0.0:
+        raise ValueError("month length must be positive")
+    last = float(t[-1])
+    n_months = int(np.floor((last - 1e-9) / width)) + 1
+    n_months = max(n_months, 1)
+    month_of = np.floor((t - 1e-9) / width).astype(int)
+    month_of = np.clip(month_of, 0, n_months - 1)
+    if len(t) == n_months and len(np.unique(month_of)) == n_months:
+        return t, q
+    mids = (np.arange(n_months, dtype=float) + 0.5) * width
+    return mids, np.interp(mids, t, q)
+
+
 def extend_curve(days, rate, target_volume, max_day, terminal_decline):
     """Keep ``days`` and append a tail so the trapezoid reaches ``target_volume``.
 
@@ -757,10 +791,11 @@ class EURPredictor:
             q1, a, m = duong_q1, duong_a, duong_m
         elif method == "peak_type_curve":
             reason = (
-                "The two months rise, so they are not a decline. "
-                f"This is the play type curve through the second rate: b={p2:.2f} and a "
-                f"{prior['peak_60']['de']:.0%} effective first-year decline, "
-                "then the same terminal decline and economic limit as the hyperbolic."
+                "The second month is above the first, so those two months are not a decline. "
+                f"This is the play type curve through the second month: b={p2:.2f}. "
+                "The decline uses the exponential year from the one-point grid, so with "
+                "b=0.8 that hyperbola drops about 72.9% in its first year. "
+                "It then uses the same terminal decline and economic limit as the hyperbolic."
             )
             q1 = a = m = None
         elif method == "anchor_blend":
@@ -1397,7 +1432,11 @@ def _peak_pack(days, rates, prior):
         return None
     t = np.asarray(days, dtype=float)
     q = np.asarray(rates, dtype=float)
-    if len(t) < 2 or not (float(q[-1]) > float(q[0]) > 0.0):
+    # Judge the rise on monthly volumes, not on the raw endpoints. A daily
+    # series can ramp and then fall inside 60 days while its first and last
+    # rates still rise.
+    months, monthly = monthly_midpoint_rates(t, q)
+    if len(monthly) < 2 or not (float(monthly[1]) > float(monthly[0]) > 0.0):
         return None
     try:
         b = float(spec["b"])
@@ -1407,8 +1446,8 @@ def _peak_pack(days, rates, prior):
     if not np.isfinite(b) or b <= 0.0 or not np.isfinite(de) or not (0.0 < de < 1.0):
         return None
     di = dmin_per_day(de)
-    last = float(t[-1])
-    qi = float(q[-1]) * (1.0 + b * di * last) ** (1.0 / b)
+    last = float(months[1])
+    qi = float(monthly[1]) * (1.0 + b * di * last) ** (1.0 / b)
     if not np.isfinite(qi) or qi <= 0.0:
         return None
     return _pack(qi, di, b, 1.0, 0.0, 1.0)
