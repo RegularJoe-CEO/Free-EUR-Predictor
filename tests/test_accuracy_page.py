@@ -23,7 +23,7 @@ def test_wolfcamp_180_day_matches_the_headline_numbers():
     assert row["Modified Arps"] == "53.7%"
     assert row["Duong"] == "23.2%"
     early = table[(table["Play"] == "Wolfcamp") & (table["Window"] == "30 days")].iloc[0]
-    assert early["App"] == "39.3%"
+    assert early["App"] == "39.1%"
     assert early["Modified Arps"] == "n/a"
     assert early["Duong"] == "n/a"
 

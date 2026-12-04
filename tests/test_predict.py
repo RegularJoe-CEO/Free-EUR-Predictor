@@ -1049,6 +1049,120 @@ def test_vintage_scale_is_chosen_on_training_wells_and_stays_at_one_when_centere
     assert "vintage_scales" not in untouched
 
 
+def test_county_factor_lifts_only_that_county_on_a_30_day_fit():
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "county_scales": {"30d": {"LOVING": 1.25}},
+    }
+    predictor = EURPredictor()
+    loving = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0], "county": ["Loving"]}),
+        early_days=30,
+        priors=prior,
+    )
+    other = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0], "county": ["Reeves"]}),
+        early_days=30,
+        priors=prior,
+    )
+    unnamed = predictor.predict(
+        pd.DataFrame({"days": [15.0], "rate_bblpd": [400.0]}),
+        early_days=30,
+        priors=prior,
+    )
+    assert loving["ok"] and other["ok"] and unnamed["ok"]
+    assert loving["county_scale"] == pytest.approx(1.25)
+    assert other["county_scale"] == pytest.approx(1.0)
+    assert unnamed["county_scale"] == pytest.approx(1.0)
+    assert loving["tail_scale"] == pytest.approx(1.25)
+    assert other["tail_scale"] == pytest.approx(1.0)
+    assert loving["eur_volume"] > other["eur_volume"]
+    assert other["eur_volume"] == pytest.approx(unnamed["eur_volume"])
+    packed, _method = predictor.forecast_parameters(
+        np.array([15.0]), np.array([400.0]), prior, early_days=30, county="LOVING",
+    )
+    plain, _method = predictor.forecast_parameters(
+        np.array([15.0]), np.array([400.0]), prior, early_days=30, county="REEVES",
+    )
+    grid = np.array([15.0, 16.0, 400.0])
+    q_loving = np.asarray(predictor.curve(grid, *packed), dtype=float)
+    q_plain = np.asarray(predictor.curve(grid, *plain), dtype=float)
+    assert q_loving[0] == pytest.approx(q_plain[0])
+    assert q_loving[1] == pytest.approx(q_plain[1] * 1.25)
+    # A 60-day fit uses the well's own rates. The 30-day county factor stays off.
+    longer = np.array([15.0, 45.0])
+    rates = np.array([400.0, 280.0])
+    loved = predictor.predict(
+        pd.DataFrame({"days": longer, "rate_bblpd": rates, "county": ["Loving", "Loving"]}),
+        early_days=60,
+        priors=prior,
+    )
+    plain_60 = predictor.predict(
+        pd.DataFrame({"days": longer, "rate_bblpd": rates, "county": ["Reeves", "Reeves"]}),
+        early_days=60,
+        priors=prior,
+    )
+    assert loved["county_scale"] == pytest.approx(1.0)
+    assert loved["eur_volume"] == pytest.approx(plain_60["eur_volume"])
+    assert "LOVING" in loving["reason"]
+
+
+def test_county_scale_is_chosen_on_training_wells_and_stays_off_when_centered():
+    from backtest.priors import _county_curve, _with_county_scales, choose_county_scales
+
+    prior = {
+        "multi": "duong",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+    }
+    horizons = {"12m": 365.0, "24m": 730.0, "36m": 1095.0}
+
+    def make_case(index, county, actual_scale):
+        case = {
+            "well_id": f"{county}-{index}",
+            "play": "wolfcamp",
+            "window": "30d",
+            "county": county,
+            "t": np.array([15.0]),
+            "q": np.array([200.0 + index]),
+            "early_uptime": 1.0,
+            "early_until": 0.0,
+            "first_year": 2014,
+            "hday": dict(horizons),
+            "actual": {},
+        }
+        grid, curve, _cut = _county_curve(case, prior)
+        for name, day in horizons.items():
+            last = int(np.floor(day))
+            forecast = float(np.trapezoid(curve[:last], grid[:last]))
+            case["actual"][name] = forecast * actual_scale
+        case["actual"]["eur"] = case["actual"]["36m"] * 1.5
+        return case
+
+    low = [make_case(i, "LOVING", 1.40) for i in range(16)]
+    level = [make_case(100 + i, "REEVES", 1.0) for i in range(16)]
+    # Eight wells are not enough, even when the forecast is low.
+    assert choose_county_scales(low[:8], prior) is None
+    spec = choose_county_scales(low + level, prior)
+    assert spec is not None
+    # 16 / (16 + 8) of the 1.40 grid step. The held-out well is not in this list.
+    assert spec["30d"]["LOVING"] == pytest.approx(1.0 + 0.40 * 16 / 24)
+    assert "REEVES" not in spec["30d"]
+    centered = [make_case(i, "LOVING", 1.0) for i in range(16)]
+    centered += [make_case(100 + i, "REEVES", 1.0) for i in range(16)]
+    assert choose_county_scales(centered, prior) is None
+    untouched = _with_county_scales("bone_spring", dict(prior), low + level)
+    assert "county_scales" not in untouched
+
+
 def test_run_eur_prints_barrels_and_mbo():
     completed = subprocess.run(
         [sys.executable, "run_eur.py", "sample_well.csv", "--days=45"],

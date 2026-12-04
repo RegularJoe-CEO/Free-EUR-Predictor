@@ -151,7 +151,7 @@ Current app, held out by well, against modified Arps and Duong. Median absolute 
 | bone_spring | 180d (6 mo) | 36-month cum | current app | 222 | 222 | 19.7 | -31.9 | 43.4 | 1.7 |
 | bone_spring | 180d (6 mo) | 36-month cum | modified Arps | 222 | 222 | 44.2 | -32.7 | 113.0 | 31.9 |
 | bone_spring | 180d (6 mo) | 36-month cum | Duong | 222 | 222 | 23.7 | -30.1 | 73.6 | 9.5 |
-| wolfcamp | 30d (1 mo) | 36-month cum | current app | 240 | 240 | 39.3 | -58.0 | 130.6 | -2.9 |
+| wolfcamp | 30d (1 mo) | 36-month cum | current app | 240 | 240 | 39.1 | -51.4 | 135.1 | 2.8 |
 | wolfcamp | 30d (1 mo) | 36-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 36-month cum | current app | 240 | 240 | 36.2 | -74.1 | 59.4 | -11.4 |
@@ -233,10 +233,10 @@ Wolfcamp wells with first production in 2018 or later, against wells with first 
 
 | Vintage | Wells | Window | Target | Median abs % | Bias % |
 | --- | --- | --- | --- | --- | --- |
-| before 2018 | 130 | 30d | 12-month cum | 42.8 | -5.8 |
-| before 2018 | 130 | 30d | 24-month cum | 45.4 | 8.5 |
-| before 2018 | 130 | 30d | 36-month cum | 41.3 | 9.3 |
-| before 2018 | 130 | 30d | late-life EUR | 43.8 | -3.5 |
+| before 2018 | 130 | 30d | 12-month cum | 40.2 | 5.5 |
+| before 2018 | 130 | 30d | 24-month cum | 47.6 | 11.6 |
+| before 2018 | 130 | 30d | 36-month cum | 44.9 | 19.1 |
+| before 2018 | 130 | 30d | late-life EUR | 36.1 | 12.6 |
 | before 2018 | 130 | 60d | 12-month cum | 31.7 | 11.2 |
 | before 2018 | 130 | 60d | 24-month cum | 36.5 | 3.7 |
 | before 2018 | 130 | 60d | 36-month cum | 37.6 | 2.6 |
@@ -249,10 +249,10 @@ Wolfcamp wells with first production in 2018 or later, against wells with first 
 | before 2018 | 130 | 180d | 24-month cum | 12.5 | -3.5 |
 | before 2018 | 130 | 180d | 36-month cum | 15.4 | -7.9 |
 | before 2018 | 130 | 180d | late-life EUR | 29.7 | -19.9 |
-| 2018 or later | 110 | 30d | 12-month cum | 38.0 | -25.0 |
-| 2018 or later | 110 | 30d | 24-month cum | 38.4 | -22.5 |
-| 2018 or later | 110 | 30d | 36-month cum | 38.0 | -17.3 |
-| 2018 or later | 110 | 30d | late-life EUR | 46.9 | -2.6 |
+| 2018 or later | 110 | 30d | 12-month cum | 34.3 | -16.7 |
+| 2018 or later | 110 | 30d | 24-month cum | 33.9 | -12.8 |
+| 2018 or later | 110 | 30d | 36-month cum | 35.5 | -10.2 |
+| 2018 or later | 110 | 30d | late-life EUR | 48.3 | 2.8 |
 | 2018 or later | 110 | 60d | 12-month cum | 24.2 | -10.3 |
 | 2018 or later | 110 | 60d | 24-month cum | 29.7 | -16.6 |
 | 2018 or later | 110 | 60d | 36-month cum | 31.8 | -22.6 |
@@ -268,11 +268,20 @@ Wolfcamp wells with first production in 2018 or later, against wells with first 
 
 The factor chosen on each training fold, in fold order, is 30d 1.12, 1.22, 1.20, 1.12, 1.18; 60d 1.12, 1.00, 1.00, 1.00, 1.00; 90d 1.18, 1.04, 1.22, 1.00, 1.00; 180d 1.00, 1.00, 1.04, 1.00, 1.00. The shipped prior uses the same rule on every Wolfcamp well.
 
+A Wolfcamp 30-day forecast is also multiplied, after the fitted day, by a county factor. The factor is chosen on the other wells of that county. A county needs at least 12 training wells. A candidate has to move that county's training 36-month absolute bias toward zero by more than 2 points, without raising the training 12-month median absolute error by more than 0.5 points or any other training horizon by more than 1 point, on the county wells or on every training well of the window. Absolute bias on either set cannot grow by more than 10 points. Among the factors that pass, the one closest to 1 whose 36-month absolute bias is within 1 point of the best factor is kept, then shrunk toward 1 by n/(n+8), where n is the number of training wells in the county. The counties are applied together and the smallest move is dropped until that combination still passes the play gate. Other plays stay at 1. The same rule on Bone Spring, Eagle Ford, the Bakken benches, Midland, and the DJ Basin missed the held-out gate: Bone Spring late-life EUR rose by more than 2 points, and the Midland 108-month EUR subset got worse. A missing county stays at 1. The late-life ratio's shrinkage is chosen on the 36-month integral before that factor, so a county level does not retune the ratio for another play or window. The published EUR still multiplies the county-scaled 36-month integral. Gas and water priors do not carry the factor.
+The shipped prior, fit on every Wolfcamp well, is LOVING 1.206, REEVES 0.739.
+The factor chosen on each training fold, in fold order:
+* Fold 0: GLASSCOCK=0.984, LOVING=1.239, REEVES=0.745.
+* Fold 1: GLASSCOCK=0.953, LOVING=1.037, REEVES=0.760.
+* Fold 2: LOVING=1.314.
+* Fold 3: GLASSCOCK=0.968, LOVING=1.239, REEVES=0.760.
+* Fold 4: FISHER=0.953, GLASSCOCK=0.984, LOVING=1.259.
+
 The late-life EUR rows in the scoreboard include every well with a reference. Where a play also has wells under 108 months, the same EUR restricted to wells with at least 108 months is:
 
 | Play | Window | All wells | Abs % | 108+ wells | Abs % |
 | --- | --- | --- | --- | --- | --- |
-| Wolfcamp | 30d | 240 | 44.5 | 116 | 42.9 |
+| Wolfcamp | 30d | 240 | 40.4 | 116 | 35.3 |
 | Wolfcamp | 60d | 240 | 38.9 | 116 | 38.2 |
 | Wolfcamp | 90d | 240 | 36.5 | 116 | 37.2 |
 | Wolfcamp | 180d | 240 | 30.7 | 116 | 30.2 |
@@ -291,25 +300,25 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 
 | Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| wolfcamp | 30d (1 mo) | 12-month cum | current app | 240 | 240 | 40.4 | -58.4 | 125.2 | -15.7 |
+| wolfcamp | 30d (1 mo) | 12-month cum | current app | 240 | 240 | 37.9 | -54.6 | 122.4 | -7.1 |
 | wolfcamp | 30d (1 mo) | 12-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 12-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 12-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 12-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 12-month cum | flow blend | 240 | 0 | n/a | n/a | n/a | n/a |
-| wolfcamp | 30d (1 mo) | 24-month cum | current app | 240 | 240 | 40.5 | -57.7 | 140.2 | -8.4 |
+| wolfcamp | 30d (1 mo) | 24-month cum | current app | 240 | 240 | 39.8 | -50.9 | 137.6 | -1.8 |
 | wolfcamp | 30d (1 mo) | 24-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 24-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 24-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 24-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 24-month cum | flow blend | 240 | 0 | n/a | n/a | n/a | n/a |
-| wolfcamp | 30d (1 mo) | 36-month cum | current app | 240 | 240 | 39.3 | -58.0 | 130.6 | -2.9 |
+| wolfcamp | 30d (1 mo) | 36-month cum | current app | 240 | 240 | 39.1 | -51.4 | 135.1 | 2.8 |
 | wolfcamp | 30d (1 mo) | 36-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | flow blend | 240 | 0 | n/a | n/a | n/a | n/a |
-| wolfcamp | 30d (1 mo) | late-life EUR | current app | 240 | 240 | 44.5 | -64.5 | 162.6 | -3.0 |
+| wolfcamp | 30d (1 mo) | late-life EUR | current app | 240 | 240 | 40.4 | -59.1 | 169.1 | 5.2 |
 | wolfcamp | 30d (1 mo) | late-life EUR | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | late-life EUR | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | late-life EUR | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |

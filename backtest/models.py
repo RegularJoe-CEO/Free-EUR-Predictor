@@ -78,7 +78,8 @@ def _curve_fit(func, t, q, **kwargs):
 
 
 def fit_current_app(
-    days, rates, prior=None, play=None, early_uptime=1.0, early_until=0.0, early_days=None, first_year=None,
+    days, rates, prior=None, play=None, early_uptime=1.0, early_until=0.0, early_days=None,
+    first_year=None, county=None,
 ):
     """Parameters ``EURPredictor.predict`` uses for this window.
 
@@ -102,6 +103,7 @@ def fit_current_app(
         early_until=early_until,
         early_days=early_days,
         first_year=first_year,
+        county=county,
     )
     return np.asarray(packed, dtype=float)
 

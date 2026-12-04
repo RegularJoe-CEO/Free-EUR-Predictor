@@ -11,6 +11,12 @@ from ui.parse_production import ProductionError, classify_header, list_wells, lo
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_county_column_is_kept_for_the_30_day_factor():
+    parsed = load_production("days,BOPD,County\n15,400,Loving\n")
+    assert parsed.frame["county"].tolist() == ["Loving"]
+    assert classify_header("county_name") == "county"
+
+
 def test_sample_well_rates_are_unchanged():
     parsed = load_production((ROOT / "sample_well.csv").read_bytes())
     raw = pd.read_csv(ROOT / "sample_well.csv")

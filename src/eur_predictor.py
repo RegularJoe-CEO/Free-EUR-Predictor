@@ -30,7 +30,10 @@ multi-point fit the rate after the last fitted day can be multiplied by a
 play-and-window scale from the prior. One rate is not given that play scale.
 A Wolfcamp well with first production in 2018 or later can take an extra
 factor after the fitted day, including a one-rate fit. That factor is in the
-prior and is chosen on other wells of that vintage.
+prior and is chosen on other wells of that vintage. A Wolfcamp 30-day
+forecast can take one more factor after the fitted day, by county. That
+factor is chosen on the other wells in the county and shrunk toward 1. A
+missing county stays at 1. Longer windows and other plays stay at 1.
 
 One positive rate cannot identify q1, a, and m. On a window of 60 days or
 longer, that case scales the play's modified Duong profile through the
@@ -326,7 +329,8 @@ class EURPredictor:
         return self.fit_modified_hyperbolic(days, rates)
 
     def forecast_parameters(
-        self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None, first_year=None,
+        self, days, rates, prior, early_uptime=1.0, early_until=0.0, early_days=None,
+        first_year=None, county=None,
     ):
         """Packed parameters. A 60-day re-level or year re-anchor, when the prior has one, is appended."""
         if _sixty_day_window(early_days):
@@ -338,6 +342,7 @@ class EURPredictor:
             early_uptime=early_uptime, early_until=early_until, early_days=early_days,
         )
         packed = _with_vintage_tail(packed, prior, days, early_days, first_year)
+        packed = _with_county_tail(packed, prior, days, early_days, county)
         packed = self._with_relevel(packed, days, rates, prior, early_days)
         packed = self._with_year_level(packed, days, rates, prior, early_days)
         packed = _with_late_tail(packed, prior, days, early_days)
@@ -709,11 +714,12 @@ class EURPredictor:
             empty["reason"] = "No positive rates in the fit window."
             return empty
         first_year = _first_production_year(df)
+        county = _county_name(df)
         try:
             packed, method = self.forecast_parameters(
                 t, q, prior,
                 early_uptime=uptime, early_until=until, early_days=early_days,
-                first_year=first_year,
+                first_year=first_year, county=county,
             )
             head, relevel = packed[:12], packed[12:]
             (
@@ -830,6 +836,7 @@ class EURPredictor:
             )
             q1 = a = m = None
         vintage = vintage_factor(prior, _vintage_window(t, early_days), first_year)
+        county_scale = county_factor(prior, _vintage_window(t, early_days), county)
         if abs(float(tail_scale) - 1.0) > 1e-6:
             piece = "the rate"
             if method == "anchor_blend":
@@ -845,6 +852,12 @@ class EURPredictor:
             reason += (
                 f" The product includes an extra {vintage:.2f} because first production "
                 f"is {min_year} or later. That factor is chosen on other wells of this vintage and window."
+            )
+        if abs(county_scale - 1.0) > 1e-6:
+            reason += (
+                f" After the fitted day the rate includes {county_scale:.2f} for "
+                f"{str(county).strip().upper()}, chosen on the other wells in that county "
+                "and shrunk toward 1."
             )
         level, _rele = _split_tail(relevel)
         if level is not None:
@@ -963,6 +976,7 @@ class EURPredictor:
             "blend_weight": None if method == "flow_regime" or kind < 1.5 else float(blend_weight),
             "tail_scale": float(tail_scale),
             "vintage_scale": float(vintage),
+            "county_scale": float(county_scale),
             "rate_scale": float(rate_scale),
             "eur_ratio": eur_ratio,
             "eur_volume": float(volume),
@@ -1371,6 +1385,49 @@ def vintage_factor(prior, window, first_year):
     if year < min_year or not np.isfinite(factor) or factor <= 0.0:
         return 1.0
     return factor
+
+
+def county_factor(prior, window, county):
+    """Post-window factor for one county on this window, or 1 when unset."""
+    spec = prior.get("county_scales") if isinstance(prior, dict) else None
+    if not isinstance(spec, dict) or county is None:
+        return 1.0
+    table = spec.get(window)
+    if not isinstance(table, dict):
+        return 1.0
+    key = str(county).strip().upper()
+    if not key or key == "NAN":
+        return 1.0
+    try:
+        factor = float(table.get(key, 1.0))
+    except (TypeError, ValueError):
+        return 1.0
+    if not np.isfinite(factor) or factor <= 0.0:
+        return 1.0
+    return factor
+
+
+def _with_county_tail(packed, prior, days, early_days, county):
+    """Multiply the packed tail by the county factor. The fitted day stays put."""
+    factor = county_factor(prior, _vintage_window(days, early_days), county)
+    if abs(factor - 1.0) < 1e-12:
+        return packed
+    scale = float(packed[10]) * factor
+    after = float(packed[11])
+    if after <= 0.0:
+        after = float(np.max(np.asarray(days, dtype=float)))
+    return packed[:10] + (scale, after)
+
+
+def _county_name(frame):
+    """County stamped on the series, or None when the file does not name one."""
+    if "county" not in getattr(frame, "columns", []):
+        return None
+    values = frame["county"].dropna().astype(str).str.strip()
+    values = values[(values != "") & (values.str.lower() != "nan")]
+    if len(values) == 0:
+        return None
+    return str(values.iloc[0])
 
 
 def _with_vintage_tail(packed, prior, days, early_days, first_year):

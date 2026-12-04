@@ -135,6 +135,8 @@ def run_hindcast(wells, production, app_priors=None):
         frame = month_index_frame(group)
         frame["well_id"] = well_id
         frame["play"] = meta.loc[well_id, "play"]
+        if "county_name" in meta.columns:
+            frame["county"] = str(meta.loc[well_id, "county_name"]).strip().upper()
         well_rows, reference = hindcast_well(frame, app_prior=app_priors.get(str(well_id)))
         rows.extend(well_rows)
         if reference is not None:
@@ -600,7 +602,51 @@ def _wolfcamp_vintage_section(errors, wells, fold_rows=None):
             "",
             "The factor chosen on each training fold, in fold order, is " + "; ".join(bits) + ". The shipped prior uses the same rule on every Wolfcamp well.",
         ])
+    lines.extend(["", _wolfcamp_county_section(fold_rows)])
     return "\n".join(lines) + "\n"
+
+
+def _wolfcamp_county_section(fold_rows):
+    """Fold county factors for the 30-day Wolfcamp curve, and the full-sample choice."""
+    folds = [
+        row for row in (fold_rows or [])
+        if row.get("play") == "wolfcamp"
+    ]
+    shipped = {}
+    path = Path(__file__).resolve().parents[1] / "src" / "play_priors.json"
+    if path.exists():
+        try:
+            table = json.loads(path.read_text()).get("wolfcamp", {})
+            county = table.get("county_scales") if isinstance(table, dict) else None
+            if isinstance(county, dict) and isinstance(county.get("30d"), dict):
+                shipped = county["30d"]
+        except (OSError, json.JSONDecodeError):
+            shipped = {}
+    if not folds and not shipped:
+        return ""
+    lines = [
+        "A Wolfcamp 30-day forecast is also multiplied, after the fitted day, by a county factor. "
+        "The factor is chosen on the other wells of that county. A county needs at least 12 training wells. "
+        "A candidate has to move that county's training 36-month absolute bias toward zero by more than 2 points, "
+        "without raising the training 12-month median absolute error by more than 0.5 points or any other training "
+        "horizon by more than 1 point, on the county wells or on every training well of the window. Absolute bias "
+        "on either set cannot grow by more than 10 points. Among the factors that pass, the one closest to 1 whose "
+        "36-month absolute bias is within 1 point of the best factor is kept, then shrunk toward 1 by n/(n+8), "
+        "where n is the number of training wells in the county. The counties are applied together and the smallest "
+        "move is dropped until that combination still passes the play gate. Other plays stay at 1. The same rule "
+        "on Bone Spring, Eagle Ford, the Bakken benches, Midland, and the DJ Basin missed the held-out gate: "
+        "Bone Spring late-life EUR rose by more than 2 points, and the Midland 108-month EUR subset got worse. "
+        "A missing county stays at 1. The late-life ratio's shrinkage is chosen on the 36-month integral before that factor, so a county level does not retune the ratio for another play or window. The published EUR still multiplies the county-scaled 36-month integral. Gas and water priors do not carry the factor.",
+    ]
+    if shipped:
+        shown = ", ".join(f"{name} {float(value):.3f}" for name, value in sorted(shipped.items()))
+        lines.append(f"The shipped prior, fit on every Wolfcamp well, is {shown}.")
+    if folds:
+        lines.append("The factor chosen on each training fold, in fold order:")
+        for row in sorted(folds, key=lambda item: int(item["fold"])):
+            text = row.get("county_30") or "1"
+            lines.append(f"* Fold {int(row['fold'])}: {text or '1'}.")
+    return "\n".join(lines)
 
 
 def render_report(
@@ -1006,7 +1052,7 @@ def _with_flow_candidate_rows(errors):
 def main():
     from backtest.eur_ratio import apply_eur_ratios, load_eur_k, write_eur_k
     from backtest.priors import (
-        RETUNE_PLAYS, _with_peak_60, _with_relevel, _with_vintage_scales, build_cases,
+        RETUNE_PLAYS, _with_county_scales, _with_peak_60, _with_relevel, _with_vintage_scales, build_cases,
         held_out_priors, load_shipped_priors, write_shipped_priors,
     )
 
@@ -1020,11 +1066,15 @@ def main():
         play_cases = by_play.get(play)
         if not play_cases:
             continue
-        shipped[play] = _with_peak_60(
+        shipped[play] = _with_county_scales(
             play,
-            _with_vintage_scales(play, _with_relevel(play, prior, play_cases), play_cases),
+            _with_peak_60(
+                play,
+                _with_vintage_scales(play, _with_relevel(play, prior, play_cases), play_cases),
+                play_cases,
+                stream="oil",
+            ),
             play_cases,
-            stream="oil",
         )
     write_shipped_priors(shipped)
     frozen_plays = [play for play in shipped if play not in RETUNE_PLAYS]
@@ -1035,6 +1085,7 @@ def main():
         blend_objective="equal",
         with_relevel=True,
         with_vintage=True,
+        with_county=True,
         stream="oil",
     )
     errors, references = run_hindcast(wells, production, app_priors=app_priors)

@@ -6,6 +6,8 @@ in a fixed group. The plays that were already on the scoreboard share one
 group, so their published EUR does not move when a new basin is added.
 Midland and the DJ Basin each shrink only toward their own wells. k is chosen
 on that group's training wells. The 12-, 24-, and 36-month forecasts are not changed.
+A Wolfcamp county factor is left out of the forecast this shrinkage sees.
+The published EUR still multiplies the county-scaled 36-month integral.
 """
 
 import json
@@ -52,9 +54,20 @@ def _well_frame(errors):
     """One row per well: play, fold, and reference EUR / actual 36-month oil."""
     current = errors[errors["model"] == "current_app"].copy()
     current["well_id"] = current["well_id"].astype(str)
-    month = current[current["target"] == "36m"][
-        ["well_id", "play", "fit_window", "actual_bbl", "forecast_bbl"]
-    ].rename(columns={"actual_bbl": "actual_36", "forecast_bbl": "forecast_36"})
+    columns = ["well_id", "play", "fit_window", "actual_bbl", "forecast_bbl"]
+    if "forecast_basis_bbl" in current.columns:
+        columns.append("forecast_basis_bbl")
+    month = current[current["target"] == "36m"][columns].rename(
+        columns={"actual_bbl": "actual_36", "forecast_bbl": "forecast_36"}
+    )
+    if "forecast_basis_bbl" in month.columns:
+        # County level is not part of the shrinkage search. A blank basis
+        # means this row had no county factor.
+        basis = pd.to_numeric(month["forecast_basis_bbl"], errors="coerce")
+        month["forecast_basis"] = basis.where(basis.notna(), month["forecast_36"])
+        month = month.drop(columns=["forecast_basis_bbl"])
+    else:
+        month["forecast_basis"] = month["forecast_36"]
     late = current[current["target"] == "eur"][
         ["well_id", "play", "fit_window", "actual_bbl"]
     ].rename(columns={"actual_bbl": "actual_eur"})
@@ -89,7 +102,7 @@ def _inner_errors(rows, wells, k):
         held = rows[rows["fold"] == fold]
         for record in held.itertuples(index=False):
             ratio = ratios.get(record.play, pool)
-            forecast = record.forecast_36
+            forecast = record.forecast_basis
             actual = record.actual_eur
             if forecast is None or actual is None or actual <= 0 or not np.isfinite(forecast):
                 continue
@@ -188,6 +201,8 @@ def apply_eur_ratios(errors, incumbents=None):
         predicted = value * float(ratio)
         updated.at[index, "forecast_bbl"] = predicted
         updated.at[index, "pct_error"] = (predicted - float(actual)) / float(actual) * 100.0
+    if "forecast_basis_bbl" in updated.columns:
+        updated = updated.drop(columns=["forecast_basis_bbl"])
     return updated, report
 
 
