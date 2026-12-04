@@ -367,6 +367,32 @@ def test_bone_spring_60_and_180_blends_use_only_their_windows():
     assert at_180["m"] == pytest.approx(1.15)
 
 
+def test_short_180_day_blend_drops_a_rising_duong():
+    """A 180-day blend must not keep a rising modified Duong with q1 below 1.
+
+    The scoreboard still fits that blend. The page uses the hyperbolic fallback.
+    """
+    days = np.array([15.5, 45.0, 74.5, 105.0])
+    rate = np.array([600.0, 542.86, 390.32, 326.67])
+    prior = {
+        "multi": "duong",
+        "m": 1.45,
+        "a_prior": 8.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.70,
+        "duong_180": {"m": 1.45, "a_prior": 8.0, "k": 8.0},
+        "blend_180": {"weight": 0.4},
+    }
+    frame = pd.DataFrame({"days": days, "rate_bblpd": rate})
+    shown = EURPredictor().predict(frame, early_days=180, priors=prior)
+    assert shown["method"] == "modified_hyperbolic"
+    assert "Duong did not fit" in shown["reason"]
+    assert shown["q1"] is None
+    _packed, method = EURPredictor().forecast_parameters(days, rate, prior, early_days=180)
+    assert method == "duong_blend"
+
+
 def test_short_window_uses_the_prior_m_and_stays_finite():
     # Three early rates of a b=1.8 hyperbola. A free b would follow that
     # curve. The app keeps the play prior's m and still stops at the limit.

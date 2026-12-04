@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from src.eur_predictor import EURPredictor
-from ui.forecast import compute_case, make_pdf, parameter_text
+from ui.forecast import compute_case, make_pdf, parameter_text, scoreboard_line
 from ui.hindcast_band import default_fit_window, fit_window_for
 from ui.parse_production import ProductionError, list_wells, load_production
 
@@ -73,11 +73,11 @@ def test_pdq_lease_forecasts_end_to_end():
     assert case.n_points == 2
     assert direct["vintage_scale"] == pytest.approx(1.22)
     assert case.eur_volume == pytest.approx(direct["eur_volume"])
-    assert case.band is not None
-    assert case.band.p90 <= case.band.p50 <= case.band.p10
+    assert case.band is None
+    assert "error band withheld" in scoreboard_line(case)
     assert case.arps.ok
     assert case.arps.eur_volume is not None
-    assert "rate_p90" in case.export_csv and "rate_p50" in case.export_csv and "rate_p10" in case.export_csv
+    assert "rate_p90" not in case.export_csv and "eur_p50_mbo" not in case.export_csv
     assert "rate_modified_arps" in case.export_csv
     pdf = make_pdf(case, "synthetic_rrc_pdq_lease.csv")
     assert pdf.startswith(b"%PDF")
@@ -93,8 +93,7 @@ def test_dated_well_export_uses_casinghead_and_forecasts():
     assert parsed.frame.iloc[1]["days"] == pytest.approx(31 + 14)
     case = compute_case(parsed, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
     assert case.ok
-    assert case.band is not None
-    assert case.band.p90 <= case.band.p50 <= case.band.p10
+    assert case.band is None
     assert case.arps.ok
     assert EURPredictor().predict(
         parsed.frame, early_days=90, play="wolfcamp"
@@ -117,6 +116,7 @@ def test_short_monthly_wolfcamp_does_not_print_a_tiny_duong_q1():
         assert "Duong did not fit" in text
         assert "q1 0.2" not in text
         assert case.qi > 100.0
+        assert case.band is None
         early = _rate_near(case, 15.0)
         later = _rate_near(case, 45.0)
         assert early > later
@@ -360,9 +360,11 @@ def test_streamlit_picks_one_lease_and_shows_a_forecast():
     assert any("SMITH" in str(option) or "048291" in str(option) for option in box.options)
     shown = " ".join(f"{metric.label} {metric.value}" for metric in app.metric)
     assert "Model EUR" in shown
-    assert "P90" in shown and "P50" in shown and "P10" in shown
+    assert "P90" not in shown and "P50" not in shown and "P10" not in shown
     assert "Arps EUR" in shown
     text = " ".join(block.value for block in list(app.caption) + list(app.markdown))
+    assert "Duong did not fit" in text
+    assert "error band withheld" in text
     assert "SMITH UNIT" in text
     assert "divided by the days" in text
     assert "first month with oil" in text

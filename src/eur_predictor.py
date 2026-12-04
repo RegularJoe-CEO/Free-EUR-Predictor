@@ -478,6 +478,8 @@ class EURPredictor:
                 else:
                     q1, a = _fit_a(t, q, prior["m"], prior["a_prior"], prior["k"])
                     m = float(prior["m"])
+                if reject_short_duong and _short_duong_unusable(t, q1, a, m):
+                    return _short_hyperbolic_pack(t, q, scale, after)
                 try:
                     free = _fit_free_duong(t, q)
                 except (ValueError, RuntimeError, FloatingPointError):
