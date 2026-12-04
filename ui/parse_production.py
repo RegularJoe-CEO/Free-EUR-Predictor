@@ -392,6 +392,12 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
         gas_rates, gas_month = _secondary_rates(frame, gas, "gas", cadence, divisor)
         water_rates, water_month = _secondary_rates(frame, water, "water", cadence, divisor)
         built = pd.DataFrame({"days": day_values, "rate_bblpd": rates})
+        # A rate file can carry its own day numbers and still name the months.
+        # The day numbers stay the fit clock. The dates stay so a vintage
+        # correction can read the first production year.
+        if has_dates:
+            date_strings = dates.dt.strftime("%Y-%m-%d").astype(object)
+            built["date"] = date_strings.where(dates.notna(), other=None).to_numpy()
 
     if gas_rates is not None:
         built["rate_mscfd"] = gas_rates

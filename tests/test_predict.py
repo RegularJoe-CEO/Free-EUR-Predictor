@@ -677,6 +677,56 @@ def test_vintage_factor_lifts_only_a_newer_well_after_the_fitted_day():
     assert "extra 1.20" in newer["reason"]
 
 
+def test_upload_with_days_and_dates_keeps_the_wolfcamp_vintage():
+    """A BOPD file that already has day numbers still carries its dates.
+
+    The fit clock stays the day column. The dates are what select the vintage
+    factor. Dropping them would leave a 2019 Wolfcamp well at 1.
+    """
+    from ui.forecast import compute_case
+    from ui.parse_production import load_production
+
+    parsed = load_production(
+        "days,date,BOPD\n15,2019-01-15,900\n45,2019-02-15,600\n75,2019-03-15,420\n"
+    )
+    assert parsed.frame["days"].tolist() == [15.0, 45.0, 75.0]
+    assert list(parsed.frame["date"]) == ["2019-01-15", "2019-02-15", "2019-03-15"]
+    direct = EURPredictor(economic_limit=50).predict(
+        parsed.frame, early_days=90, rate_col="rate_bblpd", play="wolfcamp",
+    )
+    case = compute_case(
+        parsed, fit_window=90, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50,
+    )
+    assert direct["vintage_scale"] == pytest.approx(1.22)
+    assert case.eur_volume == pytest.approx(direct["eur_volume"])
+    older = load_production(
+        "days,date,BOPD\n15,2014-01-15,900\n45,2014-02-15,600\n75,2014-03-15,420\n"
+    )
+    plain = EURPredictor(economic_limit=50).predict(
+        older.frame, early_days=90, rate_col="rate_bblpd", play="wolfcamp",
+    )
+    assert plain["vintage_scale"] == pytest.approx(1.0)
+    assert direct["eur_volume"] > plain["eur_volume"]
+
+
+def test_leading_zero_month_does_not_set_the_vintage_year():
+    """December with no oil is not first production. January is."""
+    from ui.parse_production import load_production
+
+    parsed = load_production(
+        "Date,Oil (BBL)\nDec 2017,0\nJan 2018,12000\nFeb 2018,9000\nMar 2018,7000\n"
+    )
+    result = EURPredictor().predict(parsed.frame, early_days=90, play="wolfcamp")
+    assert result["ok"]
+    assert result["vintage_scale"] == pytest.approx(1.22)
+    older = load_production(
+        "Date,Oil (BBL)\nDec 2016,0\nJan 2017,12000\nFeb 2017,9000\nMar 2017,7000\n"
+    )
+    assert EURPredictor().predict(
+        older.frame, early_days=90, play="wolfcamp",
+    )["vintage_scale"] == pytest.approx(1.0)
+
+
 def test_shipped_wolfcamp_prior_scales_a_2019_well_and_leaves_2014():
     """The full-sample factors in play_priors.json are what a dated upload uses."""
     days = np.array([15.0, 45.0, 75.0])

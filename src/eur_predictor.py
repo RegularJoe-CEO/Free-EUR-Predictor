@@ -1057,11 +1057,19 @@ def _with_vintage_tail(packed, prior, days, early_days, first_year):
 
 
 def _first_production_year(frame):
-    """Year of the earliest date on the frame, or None when the file has no dates."""
+    """Year of the first month with oil, or None when the file has no dates.
+
+    A leading row of zero oil is not first production. The hindcast makes the
+    same cut before it reads the year.
+    """
     if "date" not in getattr(frame, "columns", []):
         return None
     dates = pd.to_datetime(frame["date"], errors="coerce")
-    dates = dates[dates.notna()]
+    if "rate_bblpd" in getattr(frame, "columns", []):
+        oil = pd.to_numeric(frame["rate_bblpd"], errors="coerce")
+        dates = dates[dates.notna() & oil.notna() & (oil > 0)]
+    else:
+        dates = dates[dates.notna()]
     if len(dates) == 0:
         return None
     return int(dates.min().year)
