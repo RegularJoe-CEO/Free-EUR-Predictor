@@ -1191,9 +1191,9 @@ def publish():
 def _write_scoreboard(oil_errors, gas_errors, oil_adopted, gas_adopted):
     from backtest.hindcast import scoreboard_table
     from backtest.run_scoreboard import RESULTS_DIR
+    from backtest.streams import score_streams
 
     path = RESULTS_DIR / "scoreboard.csv"
-    previous = pd.read_csv(path)
     percent = ["median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"]
 
     def _fresh(errors, adopted, stream):
@@ -1205,14 +1205,21 @@ def _write_scoreboard(oil_errors, gas_errors, oil_adopted, gas_adopted):
         table.insert(0, "stream", stream)
         return table
 
-    # Fresh rows already leave non-winning current-app cells on the unblended
-    # baseline. Do not keep a previous scoreboard's current-app: a second
-    # publish would otherwise leave a blend that this gate dropped.
+    def _aggregate(stream, errors):
+        frame = errors.drop(columns=["stream"], errors="ignore")
+        table = scoreboard_table(frame)
+        for column in percent:
+            table[column] = table[column].round(2)
+        table.insert(0, "stream", stream)
+        return table
+
+    # Do not copy a previous water block. That copy is why the committed board
+    # had no water flow rows after every later oil publish.
     oil = _fresh(oil_errors, oil_adopted, "oil")
     gas = _fresh(gas_errors, gas_adopted, "gas")
-    water = previous[previous["stream"] == "water"] if "stream" in previous.columns else previous.iloc[0:0]
-    combined = pd.concat([oil, gas, water], ignore_index=True)
-    combined.to_csv(path, index=False)
+    frames = [oil, gas]
+    frames.extend(_aggregate(stream, errors) for stream, errors in score_streams(which=("water",)))
+    pd.concat(frames, ignore_index=True).to_csv(path, index=False)
     print(f"wrote {path}", flush=True)
 
 

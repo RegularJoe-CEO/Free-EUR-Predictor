@@ -103,9 +103,8 @@ GAS_KEEP_GRID_CAP = True
 # First-year gas scale. It holds through day 365, so month 12 moves, and the
 # payback by day 730 leaves month 24 and month 36 on the unscaled curve.
 # The year gate keeps the scale off the older wells, which are the long
-# histories that were already high. Bone Spring is the play this search is
-# allowed to change. A fresh rescore of the other gas plays does not
-# reproduce the preserved rows, so those plays stay on the curve they have.
+# histories that were already high. Bone Spring is the only play this
+# search is allowed to change.
 YEAR_SCALE_PLAYS = frozenset({"bone_spring"})
 YEAR_SCALE_YEARS = (None, 2016, 2018)
 YEAR_SCALE_GRID = tuple(round(0.80 + 0.05 * i, 2) for i in range(15))

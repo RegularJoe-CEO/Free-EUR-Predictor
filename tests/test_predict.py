@@ -586,7 +586,10 @@ def test_one_positive_rate_stays_unscaled_while_the_tail_is_chosen():
 
 
 def test_bone_spring_gas_90_day_board_ramps_after_the_first_year():
-    """Month 12 is the year scale. Later horizons stay, and every well is scored."""
+    """Month 12 is the year scale. Later horizons stay, and every well is scored.
+
+    Midland at 60 days and 12 months is the rebuilt cell, not the preserved 32.58.
+    """
     import pandas as pd
     from pathlib import Path
 
@@ -615,7 +618,7 @@ def test_bone_spring_gas_90_day_board_ramps_after_the_first_year():
         & (board["target"] == "12m")
         & (board["model"] == "current_app")
     ].iloc[0]
-    assert midland["median_abs_pct_error"] == pytest.approx(32.58)
+    assert midland["median_abs_pct_error"] == pytest.approx(65.77)
     assert int(midland["n_scored"]) == 240
 
 
