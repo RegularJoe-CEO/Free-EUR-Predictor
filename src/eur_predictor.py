@@ -1081,9 +1081,15 @@ def _split_tail(extras):
 
 
 def _daily_prefix(time, rate, last):
-    """The first ``last`` days when ``time`` is the daily grid starting at day 1."""
+    """The first ``last`` days when ``time`` is the daily grid starting at day 1.
+
+    A scalar query is not that grid. The caller rebuilds the reference on
+    days 1..``last`` and still evaluates the requested time.
+    """
     time = np.asarray(time, dtype=float)
     rate = np.asarray(rate, dtype=float)
+    if time.ndim != 1 or rate.ndim != 1:
+        return None
     if last < 2 or len(time) < last or len(rate) != len(time):
         return None
     if float(time[0]) != 1.0:
@@ -1109,8 +1115,15 @@ def _year_level_alpha(scale, grid, ref, start, hold, pay, floor):
     if abs(requested) < 1e-12:
         return 0.0
     # m = 1 + alpha * k, with k = p - (ip/inn) * n. alpha = 0 leaves the curve.
+    # The daily samples fix the barrel balance. The floor is checked at the
+    # knots of the piecewise-linear shape, including the tent midpoint, which
+    # is not an integer day.
     k = p - (ip / inn) * n
-    active = (np.abs(p) + np.abs(n)) > 0.0
+    mid = 0.5 * (float(hold) + float(pay))
+    knots = np.array([float(start), float(hold), mid, float(pay)], dtype=float)
+    pk, nk = _year_level_basis(knots, start, hold, pay)
+    k = np.concatenate([k, pk - (ip / inn) * nk])
+    active = np.abs(k) > 0.0
     lo = -np.inf
     hi = np.inf
     for kk in k[active]:

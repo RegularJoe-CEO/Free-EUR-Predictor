@@ -417,7 +417,7 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | bone_spring | 30d (1 mo) | late-life EUR | SEPD | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | late-life EUR | flow regime | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 30d (1 mo) | late-life EUR | flow blend | 222 | 0 | n/a | n/a | n/a | n/a |
-| bone_spring | 60d (2 mo) | 12-month cum | current app | 222 | 222 | 29.3 | -60.2 | 63.4 | -6.4 |
+| bone_spring | 60d (2 mo) | 12-month cum | current app | 222 | 222 | 29.4 | -60.2 | 63.4 | -6.4 |
 | bone_spring | 60d (2 mo) | 12-month cum | modified Arps | 222 | 214 | 29.9 | -51.5 | 72.8 | 0.7 |
 | bone_spring | 60d (2 mo) | 12-month cum | Duong | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 60d (2 mo) | 12-month cum | SEPD | 222 | 0 | n/a | n/a | n/a | n/a |

@@ -621,11 +621,34 @@ def test_year_level_matches_the_last_rate_and_returns_the_barrels_by_day_730():
         float(np.trapezoid(base[:365], grid[:365])), rel=1e-4
     )
     assert np.min(adjusted[:730] / np.maximum(base[:730], 1e-9)) >= 0.05 - 1e-8
+    # A scalar query is the same rate as that day on the daily grid.
+    scalar = predictor.curve(365.0, *leveled)
+    assert float(np.asarray(scalar).reshape(-1)[0]) == pytest.approx(float(adjusted[364]))
     # A 90-day window does not pick up the 60-day re-anchor.
     longer = np.array([15.0, 45.0, 75.0])
     longer_rate = np.array([900.0, 500.0, 320.0])
     ninety, _method = predictor.forecast_parameters(longer, longer_rate, prior, early_days=90.0)
     assert len(ninety) == 12
+
+
+def test_upward_year_level_keeps_the_floor_at_the_tent_midpoint():
+    """A large upward re-anchor is limited by the floor at day 547.5, not only on integer days."""
+    predictor = EURPredictor()
+    # Kind 1 is the modified hyperbolic. The last five numbers are the year re-anchor.
+    qi, di, b = 800.0, 0.004, 1.0
+    plain = (qi, di, b, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    leveled = plain + (8.0, 45.0, 365.0, 730.0, 0.05)
+    grid = np.arange(1, 731, dtype=float)
+    base = np.asarray(predictor.curve(grid, *plain), dtype=float)
+    adjusted = np.asarray(predictor.curve(grid, *leveled), dtype=float)
+    mid = 547.5
+    base_mid = float(predictor.curve(mid, *plain))
+    adjusted_mid = float(predictor.curve(mid, *leveled))
+    assert base_mid > 0.0
+    assert adjusted_mid / base_mid >= 0.05 - 1e-8
+    assert float(np.trapezoid(adjusted, grid)) == pytest.approx(float(np.trapezoid(base, grid)), rel=1e-6)
+    # The anchor is above the unreanchored rate: this case pushes up, then the tent pays it back.
+    assert float(adjusted[364]) > float(base[364])
 
 
 def test_relevel_matches_the_last_rate_and_leaves_the_tail():
