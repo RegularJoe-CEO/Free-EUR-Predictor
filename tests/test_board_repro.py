@@ -53,10 +53,14 @@ def test_bone_spring_60_day_fold_matches_the_published_forecasts():
         blend_objective="equal",
         with_relevel=True,
     )
-    shares = {int(row["fold"]): float(row["w_60"]) for row in report if row["play"] == "bone_spring"}
+    bone_rows = [row for row in report if row["play"] == "bone_spring"]
+    shares = {int(row["fold"]): float(row["w_60"]) for row in bone_rows}
     # Locked after the honest regeneration. Fold 0 is 0 because every positive
     # share raises that fold's training 12-month error by more than 2 points.
     assert shares == {0: 0.0, 1: 0.1, 2: 0.2, 3: 0.2, 4: 0.2}
+    # A rising pair uses this type curve. Every fold picks the same cell.
+    peaks = {int(row["fold"]): (row["peak_b"], row["peak_de"]) for row in bone_rows}
+    assert peaks == {fold: (0.8, 0.9) for fold in range(5)}
 
     published = pd.read_csv(RESULTS_DIR / "well_errors.csv", dtype={"well_id": str})
     published = published[

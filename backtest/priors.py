@@ -135,6 +135,14 @@ ANCHOR_SLACK = 1.0
 # sum of those horizons wins. The 180-day share still allows BLEND_SLACK.
 BLEND_W_GRID = tuple(round(0.05 * i, 2) for i in range(21))
 BLEND_SLACK = 2.0
+# Rising 60-day pair. b and the first-year decline are the one-point grids.
+# A candidate has to keep every training horizon within 2 points and cut the
+# 12-month median absolute error by more than half a point. Absolute bias on
+# a horizon may grow by at most 10 points.
+PEAK_SLACK = 2.0
+PEAK_GAIN = 0.5
+PEAK_BIAS = 10.0
+PEAK_MIN_WELLS = 12
 ONE_WINDOWS = ("30d",)
 TARGETS = ("12m", "24m", "36m", "eur")
 PRIORS_PATH = Path(__file__).resolve().parents[1] / "src" / "play_priors.json"
@@ -1620,6 +1628,126 @@ def _with_blend_60(play, prior, cases, objective="equal"):
     return out
 
 
+def _rising_pair(case):
+    q = np.asarray(case["q"], dtype=float)
+    return len(q) >= 2 and float(q[-1]) > float(q[0]) > 0.0
+
+
+def _peak_rate(case, b, de, grid):
+    """Modified hyperbolic through the last rate, on ``grid``."""
+    di = dmin_per_day(de)
+    last_t = float(np.asarray(case["t"], dtype=float)[-1])
+    last_q = float(np.asarray(case["q"], dtype=float)[-1])
+    qi = last_q * (1.0 + b * di * last_t) ** (1.0 / b)
+    return np.asarray(EURPredictor().rate(grid, qi, di, b), dtype=float)
+
+
+def choose_peak_60(cases, prior, b_grid=None, de_grid=None):
+    """b and first-year decline for a rising Bone Spring 60-day pair.
+
+    None leaves every well on the ordinary curve. Chosen on these wells only.
+    A rising pair is replaced by the type curve through its second rate. A
+    declining pair is left as it is, including the year re-anchor. The
+    candidate has to keep every horizon within 2 points of that curve and cut
+    the 12-month median absolute error by more than 0.5 points.
+    """
+    group = [
+        case for case in cases
+        if case.get("window") == "60d" and len(np.asarray(case.get("t", []))) >= EURPredictor.min_fit_points
+    ]
+    if len(group) < PEAK_MIN_WELLS:
+        return None
+    bare = dict(prior)
+    bare.pop("peak_60", None)
+    ratio = _eur_ratio(cases)
+    predictor = EURPredictor()
+    grid = np.arange(1, 1201, dtype=float)
+    prepared = []
+    for case in group:
+        try:
+            packed, _method = predictor.forecast_parameters(
+                case["t"], case["q"], bare,
+                early_uptime=case["early_uptime"],
+                early_until=case["early_until"],
+                early_days=60.0,
+                first_year=case.get("first_year"),
+            )
+            rate = np.asarray(predictor.curve(grid, *packed), dtype=float)
+        except (ValueError, RuntimeError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            continue
+        prepared.append((case, rate, _rising_pair(case)))
+    if len(prepared) < PEAK_MIN_WELLS:
+        return None
+
+    def stats_for(b, de):
+        buckets = {name: [] for name in TARGETS}
+        for case, rate, rising in prepared:
+            if rising and b is not None:
+                rate = _peak_rate(case, b, de, grid)
+            errors = _horizon_errors(case, grid, rate, ratio)
+            for name in TARGETS:
+                buckets[name].append(errors[name])
+        scored = {}
+        for name, values in buckets.items():
+            cell = _cell_stats(values)
+            if cell is None and name != "eur":
+                return None
+            scored[name] = cell
+        return scored
+
+    base = stats_for(None, None)
+    if base is None or base.get("12m") is None:
+        return None
+    b_grid = B_ONE_GRID if b_grid is None else b_grid
+    de_grid = DE_ONE_GRID if de_grid is None else de_grid
+    best = None
+    best_rank = None
+    for b in b_grid:
+        for de in de_grid:
+            scored = stats_for(b, de)
+            if scored is None or scored.get("12m") is None:
+                continue
+            if any(
+                scored.get(name) is not None
+                and base.get(name) is not None
+                and _rounded_med(scored[name]) > _rounded_med(base[name]) + PEAK_SLACK
+                for name in TARGETS
+            ):
+                continue
+            if any(
+                scored.get(name) is not None
+                and base.get(name) is not None
+                and abs(float(scored[name]["bias"])) > abs(float(base[name]["bias"])) + PEAK_BIAS
+                for name in TARGETS
+            ):
+                continue
+            if _rounded_med(scored["12m"]) > _rounded_med(base["12m"]) - PEAK_GAIN:
+                continue
+            rank = (
+                _rounded_med(scored["12m"]),
+                _rounded_med(scored["36m"]) if scored.get("36m") is not None else 0.0,
+                float(de),
+                float(b),
+            )
+            if best_rank is None or rank < best_rank:
+                best_rank = rank
+                best = {"b": float(b), "de": float(de)}
+    return best
+
+
+def _with_peak_60(play, prior, cases):
+    """Type curve for a rising Bone Spring 60-day pair, chosen on ``cases``."""
+    out = dict(prior)
+    out.pop("peak_60", None)
+    if play != "bone_spring":
+        return out
+    spec = choose_peak_60(cases, out)
+    if not spec:
+        return out
+    out["peak_60"] = spec
+    return out
+
+
 def _with_blend_180(play, prior, cases):
     if play != "bone_spring":
         return prior
@@ -1779,6 +1907,7 @@ def _training_frozen_prior(
     import copy
 
     prior = _strip_relevel(copy.deepcopy(frozen))
+    prior.pop("peak_60", None)
     prior = _with_one_rate_profile(prior, train)
     prior = _with_hyperbolic_60(play, prior)
     prior = _with_bone_spring_180(play, prior, train)
@@ -1794,7 +1923,7 @@ def _training_frozen_prior(
     prior = _with_blend_180(play, prior, train)
     if with_relevel:
         prior = _with_relevel(play, prior, train)
-    return prior
+    return _with_peak_60(play, prior, train)
 
 
 def _training_searched_prior(
@@ -1803,6 +1932,7 @@ def _training_searched_prior(
 ):
     """The full grid search on this fold's training wells."""
     prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
+    prior.pop("peak_60", None)
     prior = _with_one_rate_profile(prior, train)
     prior = _with_bone_spring_blend(play, prior, train)
     prior = _with_bone_spring_180(play, prior, train)
@@ -1815,7 +1945,7 @@ def _training_searched_prior(
         prior = _with_relevel(play, prior, train)
     if with_vintage:
         prior = _with_vintage_scales(play, prior, train)
-    return prior
+    return _with_peak_60(play, prior, train)
 
 
 def held_out_priors(
@@ -1872,13 +2002,14 @@ def held_out_priors(
                 if key not in (
                     "one_duong", "tail_scales", "one_anchor",
                     "blend_60", "blend_180", "hyperbolic_60",
-                    "vintage_scales",
+                    "vintage_scales", "peak_60",
                 )
             }
             blend_60 = prior.get("blend_60") if isinstance(prior.get("blend_60"), dict) else None
             blend_90 = prior.get("blend_90") if isinstance(prior.get("blend_90"), dict) else None
             blend_180 = prior.get("blend_180") if isinstance(prior.get("blend_180"), dict) else None
             vintage = prior.get("vintage_scales") if isinstance(prior.get("vintage_scales"), dict) else {}
+            peak = prior.get("peak_60") if isinstance(prior.get("peak_60"), dict) else {}
             report.append({
                 "play": play,
                 "fold": fold,
@@ -1905,6 +2036,8 @@ def held_out_priors(
                 "v_60": vintage.get("60d"),
                 "v_90": vintage.get("90d"),
                 "v_180": vintage.get("180d"),
+                "peak_b": peak.get("b"),
+                "peak_de": peak.get("de"),
             })
     return chosen, report
 
@@ -1923,7 +2056,8 @@ def full_sample_priors(cases, grids=None):
         prior = _with_tail_scales(prior, play_cases)
         prior = _with_one_anchor(prior, play_cases)
         prior = _with_blend_60(play, prior, play_cases)
-        table[play] = _with_blend_180(play, prior, play_cases)
+        prior = _with_blend_180(play, prior, play_cases)
+        table[play] = _with_peak_60(play, prior, play_cases)
     return table
 
 

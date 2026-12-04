@@ -8,6 +8,21 @@ from backtest.eur_ratio import apply_eur_ratios, shrink_ratio
 from src.eur_predictor import CUM36_DAYS, EURPredictor, dmin_per_day, extend_curve
 
 
+def test_stored_k_is_kept_unless_the_inner_error_falls_by_more_than_half_a_point(monkeypatch):
+    from backtest import eur_ratio
+
+    scores = {0.0: (10.0, 0.0), 32.0: (10.2, 1.0), 1024.0: (12.0, 0.0)}
+
+    def fake(_rows, _wells, k):
+        return scores.get(float(k), (20.0, 0.0))
+
+    monkeypatch.setattr(eur_ratio, "_k_score", fake)
+    assert eur_ratio._choose_k(None, None) == 0.0
+    # 10.2 is only 0.2 above the best, inside the half-point bar.
+    assert eur_ratio._choose_k(None, None, incumbent=32.0) == 32.0
+    assert eur_ratio._choose_k(None, None, incumbent=1024.0) == 0.0
+
+
 def test_shrink_ratio_stays_between_the_play_and_the_pool():
     play = 2.0
     pool = 1.5

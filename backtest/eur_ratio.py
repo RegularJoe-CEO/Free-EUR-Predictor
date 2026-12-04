@@ -8,13 +8,23 @@ Midland and the DJ Basin each shrink only toward their own wells. k is chosen
 on that group's training wells. The 12-, 24-, and 36-month forecasts are not changed.
 """
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
 from backtest.priors import SEED, assign_folds
 
+EUR_K_PATH = Path(__file__).resolve().parent / "eur_k.json"
+
 # Inner-fold search. A large k stays near the group median.
 K_GRID = (0.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 1024.0)
+# A stored k is replaced only when another k cuts the inner-fold EUR median
+# absolute error by more than this. The grid is close: on the current oil
+# board the runner-up is within a tenth of a point, so a smaller bar would
+# let a Bone Spring 60-day forecast change move every core play's ratio.
+K_MIN_GAIN = 0.5
 # Fixed groups. Membership does not depend on which other plays happen to be
 # loaded. The five plays already on main share one group: splitting them moves
 # Wolfcamp's 90-day late-life EUR by more than 2 points. A play that is not
@@ -87,27 +97,47 @@ def _inner_errors(rows, wells, k):
     return errors
 
 
-def _choose_k(rows, wells):
+def _k_score(rows, wells, k):
+    values = np.asarray(_inner_errors(rows, wells, k), dtype=float)
+    values = values[np.isfinite(values)]
+    if len(values) == 0:
+        return None
+    return float(np.median(np.abs(values))), abs(float(np.median(values)))
+
+
+def _choose_k(rows, wells, incumbent=None):
     best = None
+    best_rank = None
     for k in K_GRID:
-        values = np.asarray(_inner_errors(rows, wells, k), dtype=float)
-        values = values[np.isfinite(values)]
-        if len(values) == 0:
+        rank = _k_score(rows, wells, k)
+        if rank is None:
             continue
-        rank = (float(np.median(np.abs(values))), abs(float(np.median(values))))
-        if best is None or rank < best[0]:
-            best = (rank, float(k))
+        if best_rank is None or rank < best_rank:
+            best_rank = rank
+            best = float(k)
     if best is None:
-        return K_GRID[-1]
-    return best[1]
+        return float(K_GRID[-1])
+    if incumbent is None:
+        return best
+    try:
+        incumbent = float(incumbent)
+    except (TypeError, ValueError):
+        return best
+    held = _k_score(rows, wells, incumbent)
+    if held is not None and best_rank[0] > held[0] - K_MIN_GAIN:
+        return incumbent
+    return best
 
 
-def apply_eur_ratios(errors):
+def apply_eur_ratios(errors, incumbents=None):
     """Replace current-app EUR forecasts with forecast_36 times the held-out ratio.
 
     Returns the updated frame and one record per play and outer fold. Each
     basin chooses its own k and its own pool, using only that basin's wells.
+    ``incumbents`` maps a region to ``{fold: k}``. A stored k is kept when no
+    other k cuts the inner-fold EUR error by more than ``K_MIN_GAIN``.
     """
+    incumbents = incumbents or {}
     rows, wells = _well_frame(errors)
     wells = wells.copy()
     rows = rows.copy()
@@ -121,7 +151,10 @@ def apply_eur_ratios(errors):
             train = region_wells[region_wells["fold"] != fold]
             if train.empty:
                 continue
-            k = _choose_k(region_rows[region_rows["fold"] != fold], train)
+            stored = (incumbents.get(str(region)) or {}).get(str(fold))
+            if stored is None:
+                stored = (incumbents.get(str(region)) or {}).get(fold)
+            k = _choose_k(region_rows[region_rows["fold"] != fold], train, incumbent=stored)
             ratios, pool = _play_ratios(train, k)
             test_wells = region_wells[region_wells["fold"] == fold]
             for play, group in test_wells.groupby("play"):
@@ -156,6 +189,27 @@ def apply_eur_ratios(errors):
         updated.at[index, "forecast_bbl"] = predicted
         updated.at[index, "pct_error"] = (predicted - float(actual)) / float(actual) * 100.0
     return updated, report
+
+
+def load_eur_k(path=EUR_K_PATH):
+    """Stored shrinkage per region and fold. Missing file means choose freely."""
+    if not path.exists():
+        return {}
+    try:
+        loaded = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def write_eur_k(report, path=EUR_K_PATH):
+    """Write the k each region actually used, one value per fold."""
+    stored = {}
+    for row in report:
+        region = play_region(row["play"])
+        stored.setdefault(region, {})[str(int(row["fold"]))] = float(row["k"])
+    path.write_text(json.dumps(stored, indent=2, sort_keys=True) + "\n")
+    return path
 
 
 def shipped_ratios(errors):
