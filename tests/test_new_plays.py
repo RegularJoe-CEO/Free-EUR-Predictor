@@ -98,9 +98,9 @@ def test_rising_two_point_window_uses_the_legacy_prior():
     from backtest.priors import _fit_params
     from src.eur_predictor import DEFAULT_PRIOR
 
-    # Midland 17337283, 60-day window. The rate rises and the hyperbolic
-    # solver does not converge. The legacy baseline falls back to the
-    # one-point prior; the held-out search leaves that training row unscored.
+    # Midland 17337283, 60-day window. The rate rises, so it is not a
+    # decline. The legacy baseline uses the one-point prior, and the
+    # held-out search leaves that training row unscored.
     days = [15.5, 46.5]
     rates = [328.3225806451613, 1140.3548387096773]
     params = legacy_params(days, rates)
