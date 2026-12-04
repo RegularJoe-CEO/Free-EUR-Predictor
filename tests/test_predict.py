@@ -1153,14 +1153,115 @@ def test_county_scale_is_chosen_on_training_wells_and_stays_off_when_centered():
     assert choose_county_scales(low[:8], prior) is None
     spec = choose_county_scales(low + level, prior)
     assert spec is not None
-    # 16 / (16 + 8) of the 1.40 grid step. The held-out well is not in this list.
-    assert spec["30d"]["LOVING"] == pytest.approx(1.0 + 0.40 * 16 / 24)
+    # The gate scores the shrunk factor, so the search steps the raw grid out
+    # until shrinkage lands on the 1.40 that zeros the error.
+    assert spec["30d"]["LOVING"] == pytest.approx(1.40)
     assert "REEVES" not in spec["30d"]
     centered = [make_case(i, "LOVING", 1.0) for i in range(16)]
     centered += [make_case(100 + i, "REEVES", 1.0) for i in range(16)]
     assert choose_county_scales(centered, prior) is None
     untouched = _with_county_scales("bone_spring", dict(prior), low + level)
     assert "county_scales" not in untouched
+    # A well with no county is not adjusted, and it stays in the play check.
+    blank = [make_case(200 + i, "", 1.0) for i in range(4)]
+    for case in blank:
+        case["county"] = ""
+    with_blank = choose_county_scales(low + level + blank, prior)
+    assert with_blank is not None
+    assert "" not in with_blank["30d"]
+    assert "LOVING" in with_blank["30d"]
+
+
+def test_shrunk_county_factor_has_to_pass_the_gate():
+    """A raw 0.60 can pass and then shrink to 0.76, which misses the 12-month allowance."""
+    from backtest.priors import COUNTY_SLACK_12, _best_county_scale, _county_stats
+
+    def piece(head, tail, actual):
+        return (float(head), float(tail), float(actual))
+
+    actuals = (173.64, 102.30, 87.25, 42.79, 184.11, 181.70, 88.82, 77.14, 173.44, 215.05, 43.92, 104.58)
+    prepared = []
+    for index, actual in enumerate(actuals):
+        prepared.append((
+            "REEVES",
+            {
+                "12m": piece(0.0, 100.0, actual),
+                # Zero at 0.60, so the raw grid point looks like the bias winner.
+                "24m": piece(0.0, 100.0, 100.0 / 0.60),
+                "36m": piece(0.0, 100.0, 100.0 / 0.60),
+                "eur": piece(0.0, 100.0, 100.0 / 0.60),
+            },
+        ))
+    base = _county_stats(prepared, {})
+    at_raw = _county_stats(prepared, {"REEVES": 0.60})
+    at_shrunk = _county_stats(prepared, {"REEVES": 0.76})
+    assert at_raw["12m"]["med"] <= base["12m"]["med"] + COUNTY_SLACK_12
+    assert at_shrunk["12m"]["med"] > base["12m"]["med"] + COUNTY_SLACK_12
+    chosen = _best_county_scale(prepared, "REEVES", base)
+    assert chosen != pytest.approx(0.76)
+    if chosen is not None:
+        got = _county_stats(prepared, {"REEVES": chosen})
+        assert got["12m"]["med"] <= base["12m"]["med"] + COUNTY_SLACK_12 + 1e-9
+
+
+def test_wells_without_a_county_stay_in_the_play_gate():
+    """Twelve unnamed wells keep a named-only factor from blowing up the play median."""
+    from backtest.priors import _best_county_scale, _county_stats
+
+    def flat(error):
+        # error percent, independent of the factor
+        actual = 100.0
+        head = actual * (1.0 + error / 100.0)
+        return (head, 0.0, actual)
+
+    def swing():
+        # 40% at scale 1, 80% at scale 1.396
+        actual = 100.0
+        head = 38.99
+        tail = 101.01
+        return (head, tail, actual)
+
+    def level_36(scale_at_zero):
+        # Signed error is zero at ``scale_at_zero``.
+        actual = 100.0
+        tail = actual / scale_at_zero
+        return (0.0, tail, actual)
+
+    named = []
+    for index in range(10):
+        named.append(("LOVING", {
+            "12m": flat(0.0),
+            "24m": flat(0.0),
+            "36m": level_36(1.396),
+            "eur": flat(0.0),
+        }))
+    for index in range(2):
+        named.append(("LOVING", {
+            "12m": swing(),
+            "24m": flat(0.0),
+            "36m": level_36(1.396),
+            "eur": flat(0.0),
+        }))
+    unnamed = [("" , {
+        "12m": flat(80.0),
+        "24m": flat(0.0),
+        "36m": flat(0.0),
+        "eur": flat(0.0),
+    }) for _ in range(12)]
+    full = named + unnamed
+    base_full = _county_stats(full, {})
+    base_named = _county_stats(named, {})
+    blown = _county_stats(full, {"LOVING": 1.396})
+    assert base_full["12m"]["med"] == pytest.approx(60.0)
+    assert blown["12m"]["med"] == pytest.approx(80.0)
+    # Named wells alone still like the factor. The play does not.
+    named_only = _best_county_scale(named, "LOVING", base_named)
+    assert named_only is not None and named_only > 1.3
+    kept = _best_county_scale(full, "LOVING", base_full)
+    if kept is not None:
+        got = _county_stats(full, {"LOVING": kept})
+        assert got["12m"]["med"] <= base_full["12m"]["med"] + 0.5 + 1e-6
+    assert kept is None or kept < 1.2
 
 
 def test_run_eur_prints_barrels_and_mbo():

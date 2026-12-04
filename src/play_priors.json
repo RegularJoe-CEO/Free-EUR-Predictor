@@ -181,6 +181,7 @@
     "b_one": 1.2,
     "county_scales": {
       "30d": {
+        "FISHER": 1.033333,
         "LOVING": 1.20592,
         "REEVES": 0.73913
       }

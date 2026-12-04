@@ -1278,27 +1278,56 @@ def _county_gate(got, base):
     return True
 
 
+def _shrunk_county_scale(scale, n_wells):
+    """Pull ``scale`` toward 1 by n/(n+8). This is the factor that is applied."""
+    weight = float(n_wells) / (float(n_wells) + COUNTY_STRENGTH)
+    return round(1.0 + (float(scale) - 1.0) * weight, 6)
+
+
+def _county_group(prepared, county):
+    return [row for row in prepared if row[0] == county]
+
+
+def _applied_passes(prepared, county, applied, base_all, base_county):
+    """The factor that ships has to pass. A raw grid point is not the forecast."""
+    moved = {county: float(applied)}
+    group = _county_group(prepared, county)
+    county_stats = _county_stats(group, moved)
+    play_stats = _county_stats(prepared, moved)
+    if county_stats is None or play_stats is None:
+        return None
+    if not _county_gate(county_stats, base_county) or not _county_gate(play_stats, base_all):
+        return None
+    if abs(county_stats["36m"]["bias"]) > abs(base_county["36m"]["bias"]) - COUNTY_MIN_BIAS_DROP + 1e-9:
+        return None
+    return county_stats
+
+
 def _best_county_scale(prepared, county, base_all):
-    """One shrunk factor for ``county``, or None when the county stays at 1."""
-    group = [(name, pieces) for name, pieces in prepared if name == county]
+    """One shrunk factor for ``county``, or None when the county stays at 1.
+
+    The gate is scored on the shrunk factor. Median absolute error between a
+    raw grid point and 1 is not monotone, so a point that passes can shrink
+    into a factor that misses the allowance.
+    """
+    group = _county_group(prepared, county)
     if len(group) < COUNTY_MIN_WELLS:
         return None
     base_county = _county_stats(group, {})
     if base_county is None or base_all is None:
         return None
     passed = []
+    seen = set()
     for scale in COUNTY_SCALE_GRID:
-        moved = {county: float(scale)}
-        county_stats = _county_stats(group, moved)
-        play_stats = _county_stats(prepared, moved)
-        if county_stats is None or play_stats is None:
+        applied = _shrunk_county_scale(scale, len(group))
+        if abs(applied - 1.0) < 1e-6 or applied in seen:
             continue
-        if not _county_gate(county_stats, base_county) or not _county_gate(play_stats, base_all):
-            continue
-        if abs(county_stats["36m"]["bias"]) > abs(base_county["36m"]["bias"]) - COUNTY_MIN_BIAS_DROP + 1e-9:
+        seen.add(applied)
+        county_stats = _applied_passes(prepared, county, applied, base_all, base_county)
+        if county_stats is None:
             continue
         passed.append((
-            float(scale),
+            float(applied),
             abs(county_stats["36m"]["bias"]),
             abs(county_stats["eur"]["bias"]),
             county_stats["36m"]["med"],
@@ -1308,24 +1337,22 @@ def _best_county_scale(prepared, county, base_all):
     best_bias = min(item[1] for item in passed)
     near = [item for item in passed if item[1] <= best_bias + COUNTY_BIAS_TIE + 1e-9]
     # Closest to 1, then tighter EUR bias, then tighter 36-month error.
-    scale, _bias, _eur, _med = min(near, key=lambda item: (abs(item[0] - 1.0), item[2], item[3], item[0]))
-    weight = len(group) / (len(group) + COUNTY_STRENGTH)
-    shrunk = 1.0 + (scale - 1.0) * weight
-    shrunk = round(float(shrunk), 6)
-    if abs(shrunk - 1.0) < 1e-6:
-        return None
-    return shrunk
+    applied, _bias, _eur, _med = min(near, key=lambda item: (abs(item[0] - 1.0), item[2], item[3], item[0]))
+    return float(applied)
 
 
 def choose_county_scales(cases, prior):
     """Per-county 30-day factor, chosen on these training wells.
 
-    Returns None when every county stays at 1. Each county is chosen against
-    the unscaled curve. The counties are then applied together, and the
-    smallest move is dropped until that combination still passes the play gate.
+    Returns None when every county stays at 1. Every 30-day well is in the
+    play gate and in the EUR ratio, including a well with no county. A missing
+    county is not a county to adjust. Each county is chosen on the shrunk
+    factor. The counties are then applied together, and the smallest move is
+    dropped until every chosen county and the whole play still pass.
     """
-    window = [case for case in cases if case.get("window") == COUNTY_WINDOW and case.get("county")]
-    if len(window) < COUNTY_MIN_WELLS:
+    window = [case for case in cases if case.get("window") == COUNTY_WINDOW]
+    named = [case for case in window if case.get("county")]
+    if len(named) < COUNTY_MIN_WELLS:
         return None
     ratio = _eur_ratio(window)
     prepared = []
@@ -1334,21 +1361,31 @@ def choose_county_scales(cases, prior):
             grid, rate, cut = _county_curve(case, prior)
         except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
             continue
-        prepared.append((case["county"], _county_pieces(case, grid, rate, cut, ratio)))
-    if len(prepared) < COUNTY_MIN_WELLS:
+        prepared.append((case.get("county") or "", _county_pieces(case, grid, rate, cut, ratio)))
+    if sum(1 for name, _pieces in prepared if name) < COUNTY_MIN_WELLS:
         return None
     base_all = _county_stats(prepared, {})
     if base_all is None:
         return None
     chosen = {}
-    for county in sorted({name for name, _pieces in prepared}):
+    for county in sorted({name for name, _pieces in prepared if name}):
         scale = _best_county_scale(prepared, county, base_all)
         if scale is not None:
             chosen[county] = scale
 
     def combined_ok(spec):
         got = _county_stats(prepared, spec)
-        return got is not None and _county_gate(got, base_all)
+        if got is None or not _county_gate(got, base_all):
+            return False
+        for county in spec:
+            group = _county_group(prepared, county)
+            base_county = _county_stats(group, {})
+            county_stats = _county_stats(group, spec)
+            if base_county is None or county_stats is None:
+                return False
+            if not _county_gate(county_stats, base_county):
+                return False
+        return True
 
     while chosen and not combined_ok(chosen):
         drop = min(chosen, key=lambda name: (abs(chosen[name] - 1.0), name))
