@@ -27,6 +27,8 @@ def test_default_window_is_the_largest_the_history_covers():
     assert default_fit_window(105) == 90
     assert default_fit_window(180) == 180
     assert default_fit_window(400) == 180
+    # Day 45 is past a 30-day window. The default moves out until that rate is inside it.
+    assert default_fit_window(45, days=[15, 45], rates=[0, 600]) == 60
 
 
 def test_signed_error_inverts_to_the_actual():

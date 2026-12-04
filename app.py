@@ -194,7 +194,8 @@ def _main_picks(parsed: ParseResult | None, well_key: str | None) -> dict:
         st.session_state.fit_window = 180
     forecast_identity = f"{st.session_state.get('source_identity')}:{well_key or ''}"
     if parsed is not None and st.session_state.get("window_for") != forecast_identity:
-        st.session_state.fit_window = default_fit_window(parsed.last_day)
+        _oil = parsed.frame["rate_bblpd"] if "rate_bblpd" in parsed.frame.columns else None
+        st.session_state.fit_window = default_fit_window(parsed.last_day, parsed.frame["days"], _oil)
         st.session_state.window_for = forecast_identity
     play_col, window_col = st.columns(2)
     with play_col:

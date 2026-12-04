@@ -57,18 +57,37 @@ PLAY_SAMPLE = {
 }
 
 
-def default_fit_window(last_day: float) -> int:
-    """Largest standard window the history reaches.
+def default_fit_window(last_day: float, days=None, rates=None) -> int:
+    """Largest standard window the history reaches that still holds a positive rate.
 
     A file whose last rate is on day 105 covers 90 days and not 180, so the
-    page starts at 90. The selector still offers the shorter windows. A
-    history shorter than 30 days stays on the 30-day row.
+    page starts at 90. If that window holds no positive rate, the smallest
+    longer window that does is used, so a lone rate on day 45 is not hidden
+    behind a 30-day default. The selector still offers the shorter windows.
+    A history shorter than 30 days stays on the 30-day row.
     """
     day = float(last_day)
     covered = [window for window in FIT_WINDOWS if day + 1e-9 >= window]
-    if not covered:
-        return FIT_WINDOWS[0]
-    return covered[-1]
+    chosen = covered[-1] if covered else FIT_WINDOWS[0]
+    positive = _positive_rate_days(days, rates)
+    if positive is None or len(positive) == 0 or np.any(positive <= chosen + 1e-9):
+        return chosen
+    for window in FIT_WINDOWS:
+        if np.any(positive <= window + 1e-9):
+            return window
+    return FIT_WINDOWS[-1]
+
+
+def _positive_rate_days(days, rates):
+    """Days that carry a positive rate, or None when the caller did not pass a series."""
+    if days is None or rates is None:
+        return None
+    day_values = pd.to_numeric(pd.Series(days), errors="coerce").to_numpy(dtype=float)
+    rate_values = pd.to_numeric(pd.Series(rates), errors="coerce").to_numpy(dtype=float)
+    if len(day_values) != len(rate_values):
+        return None
+    keep = np.isfinite(day_values) & np.isfinite(rate_values) & (rate_values > 0) & (day_values > 0)
+    return day_values[keep]
 
 
 def format_number(value: float | None) -> str:

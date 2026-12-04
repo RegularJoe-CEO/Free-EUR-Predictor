@@ -241,6 +241,17 @@ def test_supplied_day_clock_keeps_its_spacing_after_a_leading_zero():
     assert list(parsed.frame["date"]) == ["2019-02-15", "2019-03-15"]
 
 
+def test_default_window_includes_the_only_positive_rate():
+    text = "days,BOPD\n15,0\n45,600\n"
+    parsed = load_production(text)
+    window = default_fit_window(parsed.last_day, parsed.frame["days"], parsed.frame["rate_bblpd"])
+    assert window == 60
+    case = compute_case(parsed, fit_window=window, play="wolfcamp", rate_col="rate_bblpd", economic_limit=50)
+    assert case.ok
+    assert case.n_points >= 1
+    assert "No positive rates" not in case.reason
+
+
 def test_short_pdq_lease_uses_the_largest_window_the_history_covers():
     parsed = load_production(PDQ.read_bytes(), well=_smith_key())
     window = default_fit_window(parsed.last_day)
