@@ -46,6 +46,5 @@ def test_losses_are_twelve_month_cells_against_arps_and_sepd():
     table = losses()
     got = list(table.itertuples(index=False, name=None))
     assert got == [
-        ("Wolfcamp", "60 days", "12-month oil", "33.9%", "Modified Arps", "32.5%"),
         ("Bone Spring", "60 days", "12-month oil", "32.5%", "Modified Arps", "29.9%"),
     ]

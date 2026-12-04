@@ -545,6 +545,30 @@ def test_tail_scale_shrinks_like_the_duong_data_weight():
     assert _shrink_tail(1.0, 3) == pytest.approx(1.0)
 
 
+def test_relevel_matches_the_last_rate_and_leaves_the_tail():
+    predictor = EURPredictor()
+    days = np.array([20.0, 50.0])
+    rates = np.array([500.0, 280.0])
+    prior = {
+        "multi": "legacy",
+        "m": 1.35,
+        "a_prior": 4.0,
+        "k": 8.0,
+        "b_one": 1.2,
+        "de_one": 0.7,
+        "hyperbolic_60": True,
+    }
+    plain, _method = predictor.forecast_parameters(days, rates, prior, early_days=60.0)
+    leveled_prior = {**prior, "relevel": {"end_day": 400.0}}
+    leveled, _method = predictor.forecast_parameters(days, rates, leveled_prior, early_days=60.0)
+    grid = np.array([50.0, 200.0, 500.0])
+    q_plain = np.asarray(predictor.curve(grid, *plain), dtype=float)
+    q_level = np.asarray(predictor.curve(grid, *leveled), dtype=float)
+    assert q_level[0] == pytest.approx(280.0)
+    assert q_level[2] == pytest.approx(q_plain[2])
+    assert min(q_plain[1], 280.0) - 1e-6 <= q_level[1] <= max(q_plain[1], 280.0) + 1e-6
+
+
 def test_run_eur_prints_barrels_and_mbo():
     completed = subprocess.run(
         [sys.executable, "run_eur.py", "sample_well.csv", "--days=45"],
