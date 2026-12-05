@@ -1043,7 +1043,7 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | scoop_stack | 30d (1 mo) | 36-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
 | scoop_stack | 30d (1 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | scoop_stack | 30d (1 mo) | 36-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
-| scoop_stack | 30d (1 mo) | late-life EUR | current app | 240 | 240 | 70.6 | -96.9 | 110.0 | -44.3 |
+| scoop_stack | 30d (1 mo) | late-life EUR | current app | 240 | 240 | 70.3 | -96.8 | 112.0 | -45.0 |
 | scoop_stack | 30d (1 mo) | late-life EUR | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
 | scoop_stack | 30d (1 mo) | late-life EUR | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | scoop_stack | 30d (1 mo) | late-life EUR | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
@@ -1059,7 +1059,7 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | scoop_stack | 60d (2 mo) | 36-month cum | modified Arps | 240 | 237 | 103.1 | -32.6 | 222.8 | 103.1 |
 | scoop_stack | 60d (2 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | scoop_stack | 60d (2 mo) | 36-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
-| scoop_stack | 60d (2 mo) | late-life EUR | current app | 240 | 240 | 34.5 | -76.1 | 31.4 | -26.4 |
+| scoop_stack | 60d (2 mo) | late-life EUR | current app | 240 | 240 | 34.3 | -75.8 | 34.2 | -26.2 |
 | scoop_stack | 60d (2 mo) | late-life EUR | modified Arps | 240 | 237 | 305.3 | -84.9 | 1040.9 | 305.3 |
 | scoop_stack | 60d (2 mo) | late-life EUR | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | scoop_stack | 60d (2 mo) | late-life EUR | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
@@ -1075,7 +1075,7 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | scoop_stack | 90d (3 mo) | 36-month cum | modified Arps | 240 | 239 | 108.0 | -32.7 | 217.4 | 108.0 |
 | scoop_stack | 90d (3 mo) | 36-month cum | Duong | 240 | 236 | 45.9 | -36.1 | 269.6 | 33.4 |
 | scoop_stack | 90d (3 mo) | 36-month cum | SEPD | 240 | 236 | 114.6 | -37.4 | 230.8 | 114.6 |
-| scoop_stack | 90d (3 mo) | late-life EUR | current app | 240 | 240 | 27.1 | -61.8 | 38.6 | -13.5 |
+| scoop_stack | 90d (3 mo) | late-life EUR | current app | 240 | 240 | 26.3 | -62.7 | 38.2 | -13.3 |
 | scoop_stack | 90d (3 mo) | late-life EUR | modified Arps | 240 | 239 | 257.4 | -81.0 | 976.4 | 257.4 |
 | scoop_stack | 90d (3 mo) | late-life EUR | Duong | 240 | 236 | 68.5 | -83.5 | 935.9 | -13.6 |
 | scoop_stack | 90d (3 mo) | late-life EUR | SEPD | 240 | 236 | 1049.7 | -80.5 | 2117.6 | 1049.7 |
@@ -1091,7 +1091,7 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | scoop_stack | 180d (6 mo) | 36-month cum | modified Arps | 240 | 239 | 35.6 | -26.6 | 130.0 | 29.1 |
 | scoop_stack | 180d (6 mo) | 36-month cum | Duong | 240 | 240 | 20.1 | -25.1 | 59.0 | 8.2 |
 | scoop_stack | 180d (6 mo) | 36-month cum | SEPD | 240 | 240 | 40.8 | -28.3 | 147.7 | 34.9 |
-| scoop_stack | 180d (6 mo) | late-life EUR | current app | 240 | 240 | 24.5 | -47.0 | 42.7 | -3.4 |
+| scoop_stack | 180d (6 mo) | late-life EUR | current app | 240 | 240 | 23.9 | -44.6 | 40.8 | -4.1 |
 | scoop_stack | 180d (6 mo) | late-life EUR | modified Arps | 240 | 239 | 80.0 | -83.6 | 638.0 | -21.1 |
 | scoop_stack | 180d (6 mo) | late-life EUR | Duong | 240 | 240 | 54.2 | -81.8 | 69.7 | -40.7 |
 | scoop_stack | 180d (6 mo) | late-life EUR | SEPD | 240 | 240 | 86.1 | -83.3 | 1475.2 | -12.3 |
