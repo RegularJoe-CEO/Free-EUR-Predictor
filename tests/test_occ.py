@@ -119,7 +119,14 @@ def test_the_app_keeps_the_default_curve_and_the_oil_eur_ratio():
     assert prior["eur_ratio_k"] == 0.0
     assert "tail_scales" not in prior
     raw = json.loads((ROOT / "src" / "play_priors.json").read_text())["scoop_stack"]
-    assert set(raw) == {"eur_ratio", "eur_ratio_k"}
+    assert set(raw) == {"eur_ratio", "eur_ratio_k", "year_scale"}
+    assert raw["year_scale"]["60d"]["scale"] == 1.25
+    assert raw["year_scale"]["90d"]["scale"] == 1.15
+    assert raw["year_scale"]["180d"]["scale"] == 1.25
+    for window in ("60d", "90d", "180d"):
+        assert raw["year_scale"][window]["hold_day"] == 365.0
+        assert raw["year_scale"][window]["pay_day"] == 730.0
+        assert raw["year_scale"][window]["floor"] == 0.05
     gas = json.loads((ROOT / "src" / "play_priors_gas.json").read_text())
     assert "scoop_stack" not in gas
 
@@ -187,15 +194,22 @@ def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
         assert round(stats["median_abs_pct_error"], 2) == pytest.approx(abs_error)
         assert round(stats["bias_signed_median_pct"], 2) == pytest.approx(bias)
 
-    # 12-month oil is the curve. The ratio does not move it.
-    month = board[
-        (board["stream"] == "oil")
-        & (board["play"] == "scoop_stack")
-        & (board["fit_window"] == "180d")
-        & (board["target"] == "12m")
-        & (board["model"] == "current_app")
-    ].iloc[0]
-    assert month["median_abs_pct_error"] == pytest.approx(10.24)
+    # The ratio does not move 12-month oil. The first-year scale does.
+    for window, abs_error, bias in (
+        ("60d", 25.76, -12.17),
+        ("90d", 17.32, -3.20),
+        ("180d", 8.42, 0.20),
+    ):
+        cell = board[
+            (board["stream"] == "oil")
+            & (board["play"] == "scoop_stack")
+            & (board["fit_window"] == window)
+            & (board["target"] == "12m")
+            & (board["model"] == "current_app")
+        ].iloc[0]
+        assert cell["median_abs_pct_error"] == pytest.approx(abs_error)
+        assert cell["bias_signed_median_pct"] == pytest.approx(bias)
+        assert int(cell["n_scored"]) == 240
     gas = board[
         (board["stream"] == "gas")
         & (board["play"] == "scoop_stack")
@@ -282,6 +296,47 @@ def test_oil_score_covers_every_cached_well():
     assert len(oil) == 16
     assert (oil["n_wells"] == 240).all()
     assert (oil["n_scored"] == 240).all()
+
+
+def test_shipped_scoop_prior_chooses_the_year_scale_without_a_curve_key():
+    """The scoreboard passes play_priors.json straight in. That file has no m."""
+    from backtest.priors import _with_scoop_oil_year_scale, build_cases
+    from backtest.run_scoreboard import load_inputs
+
+    raw = json.loads((ROOT / "src" / "play_priors.json").read_text())["scoop_stack"]
+    assert "m" not in raw
+    wells, production, _source = load_inputs()
+    wells = wells[wells["play"] == "scoop_stack"]
+    production = production[production["well_id"].isin(set(wells["well_id"]))]
+    cases = [case for case in build_cases(wells, production) if case["play"] == "scoop_stack"]
+    chosen = _with_scoop_oil_year_scale(raw, cases)
+    assert "m" not in chosen
+    assert set(chosen) == {"eur_ratio", "eur_ratio_k", "year_scale"}
+    assert chosen["year_scale"]["60d"]["scale"] == raw["year_scale"]["60d"]["scale"] == 1.25
+    assert chosen["year_scale"]["90d"]["scale"] == raw["year_scale"]["90d"]["scale"] == 1.15
+    assert chosen["year_scale"]["180d"]["scale"] == raw["year_scale"]["180d"]["scale"] == 1.25
+
+
+def test_scoop_oil_year_scale_holds_the_first_year_and_pays_it_back_by_day_730():
+    from src.eur_predictor import EURPredictor
+
+    prior = resolve_prior(None, "scoop_stack")
+    bare = {key: value for key, value in prior.items() if key != "year_scale"}
+    days = np.array([15.0, 45.0, 75.0, 105.0, 135.0, 165.0])
+    rates = np.array([400.0, 280.0, 200.0, 150.0, 120.0, 100.0])
+    predictor = EURPredictor()
+    plain, _method = predictor.forecast_parameters(days, rates, bare, early_days=180.0, first_year=2015)
+    scaled, _method = predictor.forecast_parameters(days, rates, prior, early_days=180.0, first_year=2015)
+    grid = np.arange(1, 1100, dtype=float)
+    plain_rate = np.asarray(predictor.curve(grid, *plain), dtype=float)
+    scaled_rate = np.asarray(predictor.curve(grid, *scaled), dtype=float)
+
+    def cumulative(rate, last):
+        return float(np.trapezoid(rate[:last], grid[:last]))
+
+    assert cumulative(scaled_rate, 365) > cumulative(plain_rate, 365)
+    assert cumulative(scaled_rate, 730) == pytest.approx(cumulative(plain_rate, 730), rel=1e-6)
+    assert cumulative(scaled_rate, 1095) == pytest.approx(cumulative(plain_rate, 1095), rel=1e-6)
 
 
 def test_oil_series_keeps_a_gas_only_month_and_leaves_a_silent_month_out():

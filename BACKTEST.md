@@ -81,7 +81,7 @@ Months are counted from the first month with oil greater than zero. Nominal day 
 
 Each producing month is placed at its calendar midpoint, in days since the start of the first producing month. Shut-in months (oil = 0) stay on that calendar so later midpoints keep the gap, and they are left out of the rate fit. Actual cumulative oil is the sum of reported monthly oil, including zeros. When a month reports days on production between 1 and the calendar length, the rate is monthly oil divided by that count. A missing count, a zero, or a longer count uses the calendar length. NDIC and the Colorado ECMC production reports supply that count. RRC does not, so RRC and Midland rates use the calendar length.
 
-Targets are actual cumulative oil at 12, 24, and 36 months, and a late-life EUR reference. The reference is cumulative oil through the last reported month plus the remaining oil from an exponential decline fit to the last 24 months (at least 12 of them producing). It does not require 108 months of measured cumulative. A well under 108 months still gets a reference when the 24-month tail has 12 producing months. The exponential stops at 50 bbl/d or 40 years. If the fitted tail is flatter than a 6% effective annual decline, or is still rising, the tail is replaced by that 6% floor. Across 702 Texas wells the median share of the late-life EUR reference already produced is 100.0% (P10 84.1%, P90 100.0%). 73.1% of the wells are already at or below 50 bbl/d, so for those wells the reference is the measured cumulative and the tail adds nothing. The 6% tail floor was applied on 29.6% of wells. This reference is not measured ultimate recovery. The published late-life EUR rows score every well that has a reference, including wells with fewer than 108 months. The reference on a short well is still measured cumulative plus that exponential tail, not 108 months of measured oil. Wells with at least 108 months: Wolfcamp 116 of 240; Bone Spring 62 of 222; Eagle Ford 141 of 240; Middle Bakken 120 of 120; Three Forks 120 of 120; Midland 240 of 240; DJ Basin 120 of 120. On a shale well that is still in transient flow, the floor cuts the tail and the exponential ignores a hyperbolic b, so the reference can sit below a real EUR.
+Targets are actual cumulative oil at 12, 24, and 36 months, and a late-life EUR reference. The reference is cumulative oil through the last reported month plus the remaining oil from an exponential decline fit to the last 24 months (at least 12 of them producing). It does not require 108 months of measured cumulative. A well under 108 months still gets a reference when the 24-month tail has 12 producing months. The exponential stops at 50 bbl/d or 40 years. If the fitted tail is flatter than a 6% effective annual decline, or is still rising, the tail is replaced by that 6% floor. Across 702 Texas wells the median share of the late-life EUR reference already produced is 100.0% (P10 84.1%, P90 100.0%). 73.1% of the wells are already at or below 50 bbl/d, so for those wells the reference is the measured cumulative and the tail adds nothing. The 6% tail floor was applied on 29.6% of wells. This reference is not measured ultimate recovery. The published late-life EUR rows score every well that has a reference, including wells with fewer than 108 months. The reference on a short well is still measured cumulative plus that exponential tail, not 108 months of measured oil. Wells with at least 108 months: Wolfcamp 116 of 240; Bone Spring 62 of 222; Eagle Ford 141 of 240; Middle Bakken 120 of 120; Three Forks 120 of 120; Midland 240 of 240; DJ Basin 120 of 120; SCOOP/STACK 230 of 240. On a shale well that is still in transient flow, the floor cuts the tail and the exponential ignores a hyperbolic b, so the reference can sit below a real EUR.
 
 Historical audit of the 227-well cache (Wolfcamp, Bone Spring, Middle Bakken, and Three Forks) that this scoreboard expands, checked once against the model EUR and left unchanged. These counts are not recomputed from whatever files the scoreboard loads, so a Texas-only cache still prints this paragraph and does not drop the Three Forks figures. The model uses the same 50 bbl/d limit and the same 6% terminal decline. Its time cap is 10949 days from first production. The reference cap is 40 years from the last producing month. Rebuilding the tail with only the days left until day 10949 changes 1 of those 227 wells, by 2.6% of that well's reference. Median remaining oil is zero: 89.4% of those wells are already at or below 50 bbl/d, so the reference is the measured cumulative, not an Arps tail. Oil reported after the last month still at or above 50 bbl/d is a median 8.5% of cumulative. The forecast does not count barrels below that limit. Dropping that oil and using the model's time cap would shrink the reference by about 9% and move current-app EUR bias by about 5 to 13 points (Wolfcamp 90-day -60.7 to -50.7, Bone Spring 90-day -84.1 to -73.0, Three Forks 180-day -35.3 to -26.1). The same change pushes high baselines further high (Wolfcamp 90-day modified Arps +284.5 to +301.4). The low bias would remain, and the dropped barrels were reported, so the reference stays the measured cumulative plus the exponential tail.
 
@@ -99,7 +99,7 @@ The Duong cells above are not filtered. Separately, some of those scored fits ar
 
 ## Late-life EUR
 
-The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland, the DJ Basin, and SCOOP/STACK oil each use only their own wells. SCOOP/STACK stays on the default curve. Gas for that play is not in this ratio. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A k already stored for that region and fold is kept when no other k cuts that inner error by more than 0.5 points. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
+The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland, the DJ Basin, and SCOOP/STACK oil each use only their own wells. SCOOP/STACK stays on the default curve. Oil holds a first-year scale through day 365 and gives that volume back by day 730. The scale is chosen on the other wells of the fold. Gas for that play is not in this ratio. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A k already stored for that region and fold is kept when no other k cuts that inner error by more than 0.5 points. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
 
 | Play | Fold | k | Ratio | Test wells |
 | --- | --- | --- | --- | --- |
@@ -158,7 +158,7 @@ Current app, held out by well, against modified Arps and Duong. Median absolute 
 | bone_spring | 60d (2 mo) | 36-month cum | modified Arps | 222 | 214 | 57.6 | -53.9 | 191.2 | 37.3 |
 | bone_spring | 60d (2 mo) | 36-month cum | Duong | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 90d (3 mo) | 36-month cum | current app | 222 | 222 | 27.1 | -53.7 | 58.0 | -4.5 |
-| bone_spring | 90d (3 mo) | 36-month cum | modified Arps | 222 | 221 | 65.7 | -52.1 | 172.4 | 57.3 |
+| bone_spring | 90d (3 mo) | 36-month cum | modified Arps | 222 | 221 | 65.7 | -52.1 | 172.5 | 57.3 |
 | bone_spring | 90d (3 mo) | 36-month cum | Duong | 222 | 211 | 48.9 | -43.5 | 546.9 | 32.7 |
 | bone_spring | 180d (6 mo) | 36-month cum | current app | 222 | 222 | 19.7 | -31.9 | 43.4 | 1.7 |
 | bone_spring | 180d (6 mo) | 36-month cum | modified Arps | 222 | 222 | 44.2 | -32.7 | 113.0 | 31.9 |
@@ -167,7 +167,7 @@ Current app, held out by well, against modified Arps and Duong. Median absolute 
 | wolfcamp | 30d (1 mo) | 36-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 30d (1 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 36-month cum | current app | 240 | 240 | 36.2 | -74.1 | 59.4 | -11.4 |
-| wolfcamp | 60d (2 mo) | 36-month cum | modified Arps | 240 | 220 | 70.6 | -52.4 | 188.9 | 48.4 |
+| wolfcamp | 60d (2 mo) | 36-month cum | modified Arps | 240 | 220 | 70.6 | -52.4 | 188.8 | 48.3 |
 | wolfcamp | 60d (2 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 90d (3 mo) | 36-month cum | current app | 240 | 240 | 29.7 | -61.0 | 42.7 | -13.5 |
 | wolfcamp | 90d (3 mo) | 36-month cum | modified Arps | 240 | 230 | 68.0 | -33.7 | 170.5 | 62.9 |
@@ -179,10 +179,10 @@ Current app, held out by well, against modified Arps and Duong. Median absolute 
 | eagle_ford | 30d (1 mo) | 36-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 30d (1 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 36-month cum | current app | 240 | 240 | 24.9 | -54.7 | 34.8 | -6.6 |
-| eagle_ford | 60d (2 mo) | 36-month cum | modified Arps | 240 | 236 | 88.9 | -19.9 | 230.9 | 87.2 |
+| eagle_ford | 60d (2 mo) | 36-month cum | modified Arps | 240 | 236 | 89.0 | -19.9 | 230.9 | 87.2 |
 | eagle_ford | 60d (2 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 90d (3 mo) | 36-month cum | current app | 240 | 240 | 17.5 | -49.6 | 21.7 | -7.7 |
-| eagle_ford | 90d (3 mo) | 36-month cum | modified Arps | 240 | 240 | 82.9 | -32.9 | 190.1 | 78.8 |
+| eagle_ford | 90d (3 mo) | 36-month cum | modified Arps | 240 | 240 | 82.9 | -32.9 | 190.2 | 78.8 |
 | eagle_ford | 90d (3 mo) | 36-month cum | Duong | 240 | 235 | 36.0 | -34.1 | 184.8 | 18.0 |
 | eagle_ford | 180d (6 mo) | 36-month cum | current app | 240 | 240 | 10.1 | -27.7 | 19.7 | -1.9 |
 | eagle_ford | 180d (6 mo) | 36-month cum | modified Arps | 240 | 240 | 28.5 | -30.5 | 104.6 | 11.7 |
@@ -203,7 +203,7 @@ Current app, held out by well, against modified Arps and Duong. Median absolute 
 | three_forks | 30d (1 mo) | 36-month cum | modified Arps | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 28.3 | -72.1 | 32.4 | -17.0 |
-| three_forks | 60d (2 mo) | 36-month cum | modified Arps | 120 | 109 | 54.4 | -56.9 | 240.8 | 14.3 |
+| three_forks | 60d (2 mo) | 36-month cum | modified Arps | 120 | 108 | 54.1 | -57.3 | 241.0 | 11.5 |
 | three_forks | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 90d (3 mo) | 36-month cum | current app | 120 | 120 | 23.2 | -55.8 | 34.5 | -11.0 |
 | three_forks | 90d (3 mo) | 36-month cum | modified Arps | 120 | 118 | 53.4 | -58.6 | 198.0 | 13.6 |
@@ -235,6 +235,18 @@ Current app, held out by well, against modified Arps and Duong. Median absolute 
 | dj_basin | 180d (6 mo) | 36-month cum | current app | 120 | 120 | 18.0 | -12.3 | 35.3 | 14.9 |
 | dj_basin | 180d (6 mo) | 36-month cum | modified Arps | 120 | 120 | 66.3 | -15.8 | 155.2 | 66.3 |
 | dj_basin | 180d (6 mo) | 36-month cum | Duong | 120 | 120 | 31.8 | -4.0 | 95.1 | 31.8 |
+| scoop_stack | 30d (1 mo) | 36-month cum | current app | 240 | 240 | 69.7 | -97.0 | 102.6 | -43.8 |
+| scoop_stack | 30d (1 mo) | 36-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 60d (2 mo) | 36-month cum | current app | 240 | 240 | 30.1 | -72.4 | 23.9 | -24.6 |
+| scoop_stack | 60d (2 mo) | 36-month cum | modified Arps | 240 | 237 | 103.1 | -32.6 | 222.8 | 103.1 |
+| scoop_stack | 60d (2 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 90d (3 mo) | 36-month cum | current app | 240 | 240 | 21.2 | -57.6 | 25.8 | -9.7 |
+| scoop_stack | 90d (3 mo) | 36-month cum | modified Arps | 240 | 239 | 108.0 | -32.7 | 217.4 | 108.0 |
+| scoop_stack | 90d (3 mo) | 36-month cum | Duong | 240 | 236 | 45.9 | -36.1 | 269.6 | 33.4 |
+| scoop_stack | 180d (6 mo) | 36-month cum | current app | 240 | 240 | 16.1 | -37.8 | 29.5 | -4.7 |
+| scoop_stack | 180d (6 mo) | 36-month cum | modified Arps | 240 | 239 | 35.6 | -26.6 | 130.0 | 29.1 |
+| scoop_stack | 180d (6 mo) | 36-month cum | Duong | 240 | 240 | 20.1 | -25.1 | 59.0 | 8.2 |
 
 On this scoreboard the current app does not lose to modified Arps, Duong, or SEPD in any scored cell.
 
@@ -343,19 +355,19 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | wolfcamp | 60d (2 mo) | 12-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 12-month cum | flow blend | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 24-month cum | current app | 240 | 240 | 33.9 | -69.5 | 60.7 | -9.7 |
-| wolfcamp | 60d (2 mo) | 24-month cum | modified Arps | 240 | 220 | 50.4 | -53.7 | 133.7 | 30.2 |
+| wolfcamp | 60d (2 mo) | 24-month cum | modified Arps | 240 | 220 | 50.4 | -53.7 | 133.6 | 30.2 |
 | wolfcamp | 60d (2 mo) | 24-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 24-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 24-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 24-month cum | flow blend | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 36-month cum | current app | 240 | 240 | 36.2 | -74.1 | 59.4 | -11.4 |
-| wolfcamp | 60d (2 mo) | 36-month cum | modified Arps | 240 | 220 | 70.6 | -52.4 | 188.9 | 48.4 |
+| wolfcamp | 60d (2 mo) | 36-month cum | modified Arps | 240 | 220 | 70.6 | -52.4 | 188.8 | 48.3 |
 | wolfcamp | 60d (2 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 36-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 36-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | 36-month cum | flow blend | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | late-life EUR | current app | 240 | 240 | 38.9 | -73.8 | 64.6 | -12.7 |
-| wolfcamp | 60d (2 mo) | late-life EUR | modified Arps | 240 | 220 | 304.8 | -77.8 | 845.9 | 304.8 |
+| wolfcamp | 60d (2 mo) | late-life EUR | modified Arps | 240 | 220 | 304.8 | -77.8 | 844.8 | 304.8 |
 | wolfcamp | 60d (2 mo) | late-life EUR | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | late-life EUR | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
 | wolfcamp | 60d (2 mo) | late-life EUR | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
@@ -474,13 +486,13 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | bone_spring | 90d (3 mo) | 24-month cum | flow regime | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 90d (3 mo) | 24-month cum | flow blend | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 90d (3 mo) | 36-month cum | current app | 222 | 222 | 27.1 | -53.7 | 58.0 | -4.5 |
-| bone_spring | 90d (3 mo) | 36-month cum | modified Arps | 222 | 221 | 65.7 | -52.1 | 172.4 | 57.3 |
+| bone_spring | 90d (3 mo) | 36-month cum | modified Arps | 222 | 221 | 65.7 | -52.1 | 172.5 | 57.3 |
 | bone_spring | 90d (3 mo) | 36-month cum | Duong | 222 | 211 | 48.9 | -43.5 | 546.9 | 32.7 |
 | bone_spring | 90d (3 mo) | 36-month cum | SEPD | 222 | 211 | 70.9 | -48.1 | 178.9 | 63.5 |
 | bone_spring | 90d (3 mo) | 36-month cum | flow regime | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 90d (3 mo) | 36-month cum | flow blend | 222 | 0 | n/a | n/a | n/a | n/a |
 | bone_spring | 90d (3 mo) | late-life EUR | current app | 222 | 222 | 40.9 | -66.8 | 78.2 | -11.1 |
-| bone_spring | 90d (3 mo) | late-life EUR | modified Arps | 222 | 221 | 328.8 | -87.6 | 899.5 | 328.8 |
+| bone_spring | 90d (3 mo) | late-life EUR | modified Arps | 222 | 221 | 328.8 | -87.6 | 899.6 | 328.8 |
 | bone_spring | 90d (3 mo) | late-life EUR | Duong | 222 | 211 | 89.1 | -85.7 | 4606.6 | 38.0 |
 | bone_spring | 90d (3 mo) | late-life EUR | SEPD | 222 | 211 | 800.7 | -85.4 | 1777.4 | 800.7 |
 | bone_spring | 90d (3 mo) | late-life EUR | flow regime | 222 | 0 | n/a | n/a | n/a | n/a |
@@ -545,13 +557,13 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | eagle_ford | 60d (2 mo) | 12-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 12-month cum | flow blend | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 24-month cum | current app | 240 | 240 | 22.2 | -52.3 | 36.3 | -4.8 |
-| eagle_ford | 60d (2 mo) | 24-month cum | modified Arps | 240 | 236 | 64.3 | -28.9 | 163.4 | 61.0 |
+| eagle_ford | 60d (2 mo) | 24-month cum | modified Arps | 240 | 236 | 64.3 | -28.9 | 163.4 | 60.9 |
 | eagle_ford | 60d (2 mo) | 24-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 24-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 24-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 24-month cum | flow blend | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 36-month cum | current app | 240 | 240 | 24.9 | -54.7 | 34.8 | -6.6 |
-| eagle_ford | 60d (2 mo) | 36-month cum | modified Arps | 240 | 236 | 88.9 | -19.9 | 230.9 | 87.2 |
+| eagle_ford | 60d (2 mo) | 36-month cum | modified Arps | 240 | 236 | 89.0 | -19.9 | 230.9 | 87.2 |
 | eagle_ford | 60d (2 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 36-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 60d (2 mo) | 36-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
@@ -575,7 +587,7 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | eagle_ford | 90d (3 mo) | 24-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 90d (3 mo) | 24-month cum | flow blend | 240 | 0 | n/a | n/a | n/a | n/a |
 | eagle_ford | 90d (3 mo) | 36-month cum | current app | 240 | 240 | 17.5 | -49.6 | 21.7 | -7.7 |
-| eagle_ford | 90d (3 mo) | 36-month cum | modified Arps | 240 | 240 | 82.9 | -32.9 | 190.1 | 78.8 |
+| eagle_ford | 90d (3 mo) | 36-month cum | modified Arps | 240 | 240 | 82.9 | -32.9 | 190.2 | 78.8 |
 | eagle_ford | 90d (3 mo) | 36-month cum | Duong | 240 | 235 | 36.0 | -34.1 | 184.8 | 18.0 |
 | eagle_ford | 90d (3 mo) | 36-month cum | SEPD | 240 | 235 | 86.8 | -32.2 | 202.0 | 85.9 |
 | eagle_ford | 90d (3 mo) | 36-month cum | flow regime | 240 | 0 | n/a | n/a | n/a | n/a |
@@ -741,25 +753,25 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | three_forks | 30d (1 mo) | late-life EUR | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | late-life EUR | flow blend | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 12-month cum | current app | 120 | 120 | 22.6 | -66.2 | 29.1 | -9.5 |
-| three_forks | 60d (2 mo) | 12-month cum | modified Arps | 120 | 109 | 40.0 | -42.5 | 100.4 | 18.0 |
+| three_forks | 60d (2 mo) | 12-month cum | modified Arps | 120 | 108 | 38.3 | -42.7 | 100.7 | 17.6 |
 | three_forks | 60d (2 mo) | 12-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 12-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 12-month cum | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 12-month cum | flow blend | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 24-month cum | current app | 120 | 120 | 26.6 | -72.6 | 29.7 | -13.8 |
-| three_forks | 60d (2 mo) | 24-month cum | modified Arps | 120 | 109 | 48.9 | -49.0 | 168.9 | 13.4 |
+| three_forks | 60d (2 mo) | 24-month cum | modified Arps | 120 | 108 | 48.7 | -49.0 | 169.4 | 11.8 |
 | three_forks | 60d (2 mo) | 24-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 24-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 24-month cum | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 24-month cum | flow blend | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 28.3 | -72.1 | 32.4 | -17.0 |
-| three_forks | 60d (2 mo) | 36-month cum | modified Arps | 120 | 109 | 54.4 | -56.9 | 240.8 | 14.3 |
+| three_forks | 60d (2 mo) | 36-month cum | modified Arps | 120 | 108 | 54.1 | -57.3 | 241.0 | 11.5 |
 | three_forks | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | flow blend | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 33.9 | -79.8 | 36.3 | -21.8 |
-| three_forks | 60d (2 mo) | late-life EUR | modified Arps | 120 | 109 | 89.1 | -86.4 | 1014.2 | -19.8 |
+| three_forks | 60d (2 mo) | late-life EUR | modified Arps | 120 | 108 | 88.1 | -86.5 | 1018.5 | -23.7 |
 | three_forks | 60d (2 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | late-life EUR | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -943,7 +955,7 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | dj_basin | 30d (1 mo) | late-life EUR | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
 | dj_basin | 30d (1 mo) | late-life EUR | flow blend | 120 | 0 | n/a | n/a | n/a | n/a |
 | dj_basin | 60d (2 mo) | 12-month cum | current app | 120 | 120 | 24.1 | -40.1 | 52.8 | -1.0 |
-| dj_basin | 60d (2 mo) | 12-month cum | modified Arps | 120 | 120 | 34.4 | -29.3 | 100.5 | 21.3 |
+| dj_basin | 60d (2 mo) | 12-month cum | modified Arps | 120 | 120 | 34.3 | -29.3 | 100.5 | 21.3 |
 | dj_basin | 60d (2 mo) | 12-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | dj_basin | 60d (2 mo) | 12-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
 | dj_basin | 60d (2 mo) | 12-month cum | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -961,7 +973,7 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | dj_basin | 60d (2 mo) | 36-month cum | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
 | dj_basin | 60d (2 mo) | 36-month cum | flow blend | 120 | 0 | n/a | n/a | n/a | n/a |
 | dj_basin | 60d (2 mo) | late-life EUR | current app | 120 | 120 | 25.4 | -45.8 | 62.8 | -5.0 |
-| dj_basin | 60d (2 mo) | late-life EUR | modified Arps | 120 | 120 | 500.2 | -44.4 | 1194.0 | 500.2 |
+| dj_basin | 60d (2 mo) | late-life EUR | modified Arps | 120 | 120 | 500.2 | -44.4 | 1194.1 | 500.2 |
 | dj_basin | 60d (2 mo) | late-life EUR | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | dj_basin | 60d (2 mo) | late-life EUR | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
 | dj_basin | 60d (2 mo) | late-life EUR | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -1014,6 +1026,75 @@ The late-life EUR rows in the scoreboard include every well with a reference. Wh
 | dj_basin | 180d (6 mo) | late-life EUR | SEPD | 120 | 120 | 169.8 | -55.1 | 1685.4 | 169.8 |
 | dj_basin | 180d (6 mo) | late-life EUR | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
 | dj_basin | 180d (6 mo) | late-life EUR | flow blend | 120 | 0 | n/a | n/a | n/a | n/a |
+
+### SCOOP/STACK
+
+| Play | Fit window | Target | Model | Wells | Scored | Median abs % | P10 % | P90 % | Bias % |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| scoop_stack | 30d (1 mo) | 12-month cum | current app | 240 | 240 | 64.0 | -97.2 | 52.2 | -51.5 |
+| scoop_stack | 30d (1 mo) | 12-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | 12-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | 12-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | 24-month cum | current app | 240 | 240 | 69.9 | -97.2 | 84.1 | -46.7 |
+| scoop_stack | 30d (1 mo) | 24-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | 24-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | 24-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | 36-month cum | current app | 240 | 240 | 69.7 | -97.0 | 102.6 | -43.8 |
+| scoop_stack | 30d (1 mo) | 36-month cum | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | 36-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | late-life EUR | current app | 240 | 240 | 70.6 | -96.9 | 110.0 | -44.3 |
+| scoop_stack | 30d (1 mo) | late-life EUR | modified Arps | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | late-life EUR | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 30d (1 mo) | late-life EUR | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 60d (2 mo) | 12-month cum | current app | 240 | 240 | 25.8 | -63.9 | 35.4 | -12.2 |
+| scoop_stack | 60d (2 mo) | 12-month cum | modified Arps | 240 | 237 | 32.7 | -32.6 | 77.4 | 24.0 |
+| scoop_stack | 60d (2 mo) | 12-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 60d (2 mo) | 12-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 60d (2 mo) | 24-month cum | current app | 240 | 240 | 31.1 | -72.0 | 15.2 | -26.5 |
+| scoop_stack | 60d (2 mo) | 24-month cum | modified Arps | 240 | 237 | 69.2 | -31.7 | 154.1 | 66.9 |
+| scoop_stack | 60d (2 mo) | 24-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 60d (2 mo) | 24-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 60d (2 mo) | 36-month cum | current app | 240 | 240 | 30.1 | -72.4 | 23.9 | -24.6 |
+| scoop_stack | 60d (2 mo) | 36-month cum | modified Arps | 240 | 237 | 103.1 | -32.6 | 222.8 | 103.1 |
+| scoop_stack | 60d (2 mo) | 36-month cum | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 60d (2 mo) | 36-month cum | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 60d (2 mo) | late-life EUR | current app | 240 | 240 | 34.5 | -76.1 | 31.4 | -26.4 |
+| scoop_stack | 60d (2 mo) | late-life EUR | modified Arps | 240 | 237 | 305.3 | -84.9 | 1040.9 | 305.3 |
+| scoop_stack | 60d (2 mo) | late-life EUR | Duong | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 60d (2 mo) | late-life EUR | SEPD | 240 | 0 | n/a | n/a | n/a | n/a |
+| scoop_stack | 90d (3 mo) | 12-month cum | current app | 240 | 240 | 17.3 | -48.0 | 23.5 | -3.2 |
+| scoop_stack | 90d (3 mo) | 12-month cum | modified Arps | 240 | 239 | 34.1 | -20.6 | 68.4 | 29.9 |
+| scoop_stack | 90d (3 mo) | 12-month cum | Duong | 240 | 236 | 28.9 | -18.4 | 134.6 | 22.4 |
+| scoop_stack | 90d (3 mo) | 12-month cum | SEPD | 240 | 236 | 33.4 | -21.5 | 71.6 | 27.9 |
+| scoop_stack | 90d (3 mo) | 24-month cum | current app | 240 | 240 | 19.9 | -53.4 | 21.8 | -11.6 |
+| scoop_stack | 90d (3 mo) | 24-month cum | modified Arps | 240 | 239 | 72.6 | -29.0 | 145.3 | 70.9 |
+| scoop_stack | 90d (3 mo) | 24-month cum | Duong | 240 | 236 | 40.7 | -28.7 | 213.6 | 31.1 |
+| scoop_stack | 90d (3 mo) | 24-month cum | SEPD | 240 | 236 | 76.2 | -30.4 | 150.5 | 74.7 |
+| scoop_stack | 90d (3 mo) | 36-month cum | current app | 240 | 240 | 21.2 | -57.6 | 25.8 | -9.7 |
+| scoop_stack | 90d (3 mo) | 36-month cum | modified Arps | 240 | 239 | 108.0 | -32.7 | 217.4 | 108.0 |
+| scoop_stack | 90d (3 mo) | 36-month cum | Duong | 240 | 236 | 45.9 | -36.1 | 269.6 | 33.4 |
+| scoop_stack | 90d (3 mo) | 36-month cum | SEPD | 240 | 236 | 114.6 | -37.4 | 230.8 | 114.6 |
+| scoop_stack | 90d (3 mo) | late-life EUR | current app | 240 | 240 | 27.1 | -61.8 | 38.6 | -13.5 |
+| scoop_stack | 90d (3 mo) | late-life EUR | modified Arps | 240 | 239 | 257.4 | -81.0 | 976.4 | 257.4 |
+| scoop_stack | 90d (3 mo) | late-life EUR | Duong | 240 | 236 | 68.5 | -83.5 | 935.9 | -13.6 |
+| scoop_stack | 90d (3 mo) | late-life EUR | SEPD | 240 | 236 | 1049.7 | -80.5 | 2117.6 | 1049.7 |
+| scoop_stack | 180d (6 mo) | 12-month cum | current app | 240 | 240 | 8.4 | -27.4 | 14.6 | 0.2 |
+| scoop_stack | 180d (6 mo) | 12-month cum | modified Arps | 240 | 239 | 12.4 | -8.8 | 31.0 | 10.6 |
+| scoop_stack | 180d (6 mo) | 12-month cum | Duong | 240 | 240 | 8.7 | -9.2 | 24.5 | 4.4 |
+| scoop_stack | 180d (6 mo) | 12-month cum | SEPD | 240 | 240 | 13.8 | -8.6 | 32.6 | 11.3 |
+| scoop_stack | 180d (6 mo) | 24-month cum | current app | 240 | 240 | 14.5 | -33.3 | 19.8 | -6.2 |
+| scoop_stack | 180d (6 mo) | 24-month cum | modified Arps | 240 | 239 | 27.0 | -18.5 | 83.3 | 23.3 |
+| scoop_stack | 180d (6 mo) | 24-month cum | Duong | 240 | 240 | 16.2 | -19.5 | 47.5 | 5.5 |
+| scoop_stack | 180d (6 mo) | 24-month cum | SEPD | 240 | 240 | 30.6 | -19.1 | 92.0 | 27.0 |
+| scoop_stack | 180d (6 mo) | 36-month cum | current app | 240 | 240 | 16.1 | -37.8 | 29.5 | -4.7 |
+| scoop_stack | 180d (6 mo) | 36-month cum | modified Arps | 240 | 239 | 35.6 | -26.6 | 130.0 | 29.1 |
+| scoop_stack | 180d (6 mo) | 36-month cum | Duong | 240 | 240 | 20.1 | -25.1 | 59.0 | 8.2 |
+| scoop_stack | 180d (6 mo) | 36-month cum | SEPD | 240 | 240 | 40.8 | -28.3 | 147.7 | 34.9 |
+| scoop_stack | 180d (6 mo) | late-life EUR | current app | 240 | 240 | 24.5 | -47.0 | 42.7 | -3.4 |
+| scoop_stack | 180d (6 mo) | late-life EUR | modified Arps | 240 | 239 | 80.0 | -83.6 | 638.0 | -21.1 |
+| scoop_stack | 180d (6 mo) | late-life EUR | Duong | 240 | 240 | 54.2 | -81.8 | 69.7 | -40.7 |
+| scoop_stack | 180d (6 mo) | late-life EUR | SEPD | 240 | 240 | 86.1 | -83.3 | 1475.2 | -12.3 |
 
 ## Current app fit coverage
 
@@ -1071,6 +1152,11 @@ Each row is the prior fit on the other folds and then applied to the test wells.
 | three_forks | 2 | 24 | duong | 1.25 | 2.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 2.87 | 1.27 | 1.024 | 1.000 | 0.991 | 1.00 | 0.40 | 461.8 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 | three_forks | 3 | 24 | duong | 1.25 | 2.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 2.86 | 1.26 | 1.020 | 1.000 | 1.000 | 1.00 | 0.50 | 492.4 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 | three_forks | 4 | 24 | duong | 1.25 | 2.0 | 8 | 0.8 | 0.90 | n/a | n/a | n/a | 2.72 | 1.25 | 1.024 | 1.005 | 1.000 | 1.10 | 0.50 | 438.4 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| scoop_stack | 0 | 48 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| scoop_stack | 1 | 48 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| scoop_stack | 2 | 48 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| scoop_stack | 3 | 48 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| scoop_stack | 4 | 48 | duong | 1.35 | 4.0 | 8 | 1.2 | 0.70 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 
 The same Duong profile was applied to the 30-day window on the previous sample (120 wells in each Texas play, 68 Middle Bakken, 47 Three Forks), held out on that split, and rejected. 36-month median absolute error and bias moved from 38.0 / -3.4 to 70.7 / -0.5 on Wolfcamp, from 48.7 / -31.6 to 74.1 / -3.8 on Bone Spring, from 41.9 / -17.8 to 77.1 / +6.3 on Eagle Ford, from 33.2 / -4.3 to 59.0 / +0.7 on Middle Bakken, and from 26.7 / -9.1 to 59.2 / +1.1 on Three Forks. Twelve- and 24-month median absolute errors rose by more than 2 points on every play. The 30-day window keeps the anchored hyperbolic type curve.
 
@@ -1142,7 +1228,7 @@ All four models. Median absolute percent error, signed P10 and P90, and signed-m
 | three_forks | 30d (1 mo) | 36-month cum | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 30d (1 mo) | 36-month cum | flow blend | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | current app | 120 | 120 | 28.3 | -72.1 | 32.4 | -17.0 |
-| three_forks | 60d (2 mo) | 36-month cum | modified Arps | 120 | 109 | 54.4 | -56.9 | 240.8 | 14.3 |
+| three_forks | 60d (2 mo) | 36-month cum | modified Arps | 120 | 108 | 54.1 | -57.3 | 241.0 | 11.5 |
 | three_forks | 60d (2 mo) | 36-month cum | Duong | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | SEPD | 120 | 0 | n/a | n/a | n/a | n/a |
 | three_forks | 60d (2 mo) | 36-month cum | flow regime | 120 | 0 | n/a | n/a | n/a | n/a |
@@ -1177,7 +1263,7 @@ Gas and water use the same model on the stream, held out by well (5 folds, seed 
 
 Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.
 
-A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 240, Eagle Ford 239 of 240.
+A well with no positive volume for the stream is left out. Gas: Wolfcamp 238 of 240, Eagle Ford 239 of 240, SCOOP/STACK 191 of 240.
 
 ### Gas against modified Arps
 
@@ -1297,8 +1383,24 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | DJ Basin | 180d | 24-month | 31.9 | 16.9 | 31.4 | 20.8 | yes |
 | DJ Basin | 180d | 36-month | 40.0 | 31.2 | 42.4 | 36.1 |  |
 | DJ Basin | 180d | EUR | 36.0 | 7.7 | 182.7 | 182.7 |  |
+| SCOOP/STACK | 30d | 12-month | 66.2 | -64.0 | n/a | n/a |  |
+| SCOOP/STACK | 30d | 24-month | 70.7 | -64.8 | n/a | n/a |  |
+| SCOOP/STACK | 30d | 36-month | 70.3 | -66.2 | n/a | n/a |  |
+| SCOOP/STACK | 30d | EUR | 74.7 | -66.3 | n/a | n/a |  |
+| SCOOP/STACK | 60d | 12-month | 43.4 | -41.0 | 27.5 | -9.6 | yes |
+| SCOOP/STACK | 60d | 24-month | 54.7 | -52.4 | 35.4 | -3.9 | yes |
+| SCOOP/STACK | 60d | 36-month | 59.0 | -57.9 | 40.4 | 3.7 | yes |
+| SCOOP/STACK | 60d | EUR | 75.6 | -74.9 | 94.6 | 92.0 |  |
+| SCOOP/STACK | 90d | 12-month | 31.4 | -31.3 | 24.0 | 0.3 | yes |
+| SCOOP/STACK | 90d | 24-month | 41.5 | -41.5 | 33.6 | 5.6 | yes |
+| SCOOP/STACK | 90d | 36-month | 46.2 | -46.2 | 41.3 | 11.4 | yes |
+| SCOOP/STACK | 90d | EUR | 67.8 | -67.8 | 94.5 | 82.7 |  |
+| SCOOP/STACK | 180d | 12-month | 19.1 | -17.6 | 11.7 | 3.5 | yes |
+| SCOOP/STACK | 180d | 24-month | 28.4 | -27.2 | 23.6 | 8.0 | yes |
+| SCOOP/STACK | 180d | 36-month | 31.8 | -31.8 | 33.3 | 12.9 |  |
+| SCOOP/STACK | 180d | EUR | 58.8 | -57.9 | 78.8 | 51.6 |  |
 
-Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.6 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4).
+Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.6 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (43.4 vs 27.5); SCOOP/STACK 60d 24-month (54.7 vs 35.4); SCOOP/STACK 60d 36-month (59.0 vs 40.4); SCOOP/STACK 90d 12-month (31.4 vs 24.0); SCOOP/STACK 90d 24-month (41.5 vs 33.6); SCOOP/STACK 90d 36-month (46.2 vs 41.3); SCOOP/STACK 180d 12-month (19.1 vs 11.7); SCOOP/STACK 180d 24-month (28.4 vs 23.6).
 
 ### Gas
 
@@ -1474,6 +1576,22 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | DJ Basin | 180d | SEPD | 120 | 118 | 43.3 | 40.2 |
 | DJ Basin | 180d | flow regime | 120 | 120 | 25.0 | -9.4 |
 | DJ Basin | 180d | flow blend | 120 | 120 | 34.5 | 15.8 |
+| SCOOP/STACK | 30d | current app | 191 | 191 | 70.3 | -66.2 |
+| SCOOP/STACK | 30d | modified Arps | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 30d | Duong | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 30d | SEPD | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 60d | current app | 191 | 191 | 59.0 | -57.9 |
+| SCOOP/STACK | 60d | modified Arps | 191 | 175 | 40.4 | 3.7 |
+| SCOOP/STACK | 60d | Duong | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 60d | SEPD | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 90d | current app | 191 | 191 | 46.2 | -46.2 |
+| SCOOP/STACK | 90d | modified Arps | 191 | 191 | 41.3 | 11.4 |
+| SCOOP/STACK | 90d | Duong | 191 | 173 | 36.4 | -15.5 |
+| SCOOP/STACK | 90d | SEPD | 191 | 173 | 44.2 | 14.6 |
+| SCOOP/STACK | 180d | current app | 191 | 191 | 31.8 | -31.8 |
+| SCOOP/STACK | 180d | modified Arps | 191 | 191 | 33.3 | 12.9 |
+| SCOOP/STACK | 180d | Duong | 191 | 191 | 27.4 | -13.9 |
+| SCOOP/STACK | 180d | SEPD | 191 | 191 | 34.0 | 17.9 |
 
 **late-life EUR.** Median absolute percent error and signed-median bias.
 
@@ -1647,6 +1765,22 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | DJ Basin | 180d | SEPD | 120 | 106 | 435.2 | 435.2 |
 | DJ Basin | 180d | flow regime | 120 | 108 | 46.0 | -36.2 |
 | DJ Basin | 180d | flow blend | 120 | 108 | 41.0 | -2.3 |
+| SCOOP/STACK | 30d | current app | 191 | 190 | 74.7 | -66.3 |
+| SCOOP/STACK | 30d | modified Arps | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 30d | Duong | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 30d | SEPD | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 60d | current app | 191 | 190 | 75.6 | -74.9 |
+| SCOOP/STACK | 60d | modified Arps | 191 | 174 | 94.6 | 92.0 |
+| SCOOP/STACK | 60d | Duong | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 60d | SEPD | 191 | 0 | n/a | n/a |
+| SCOOP/STACK | 90d | current app | 191 | 190 | 67.8 | -67.8 |
+| SCOOP/STACK | 90d | modified Arps | 191 | 190 | 94.5 | 82.7 |
+| SCOOP/STACK | 90d | Duong | 191 | 172 | 68.3 | -41.7 |
+| SCOOP/STACK | 90d | SEPD | 191 | 172 | 259.1 | 259.1 |
+| SCOOP/STACK | 180d | current app | 191 | 190 | 58.8 | -57.9 |
+| SCOOP/STACK | 180d | modified Arps | 191 | 190 | 78.8 | 51.6 |
+| SCOOP/STACK | 180d | Duong | 191 | 190 | 62.9 | -38.5 |
+| SCOOP/STACK | 180d | SEPD | 191 | 190 | 187.7 | 187.7 |
 
 ### Water
 
@@ -1757,8 +1891,6 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | DJ Basin | 180d | SEPD | 120 | 110 | 61.8 | -47.9 |
 
 A GOR variant, the oil forecast times gas/oil over the fit window, was scored on the same wells. It beat the direct gas fit on 7 of 56 36-month and late-life cells, which is not a win, so it is not in the app or the scoreboard.
-
-
 ## SCOOP/STACK
 
 Oklahoma reports oil and gas by PUN, a lease number, not by well. A PUN is kept only when the Oklahoma Corporation Commission completion file lists exactly one API on it. There is no allocation of a multi-well PUN. That is the same rule Texas uses for a single-well lease.
@@ -1780,11 +1912,11 @@ Files, hashes, and the pull date are `occ` in `backtest/data/source.json`.
 * Public PUN search: https://oktap.tax.ok.gov/OkTAP/web?link=PUBLICPUNLKP
 * Completions SHA-256: `be5371c1b771f43741bd831787267374612815dd462f644f3c0d0edb65c98c79`
 
-The curve is the default modified-Duong prior: m = 1.35, a shrunk toward 4 with strength 8, one-rate b = 1.2 and first-year effective decline 0.70. There is no tail scale and no county factor. The score does not search a replacement curve. Oil late-life EUR is the 36-month forecast times this play's own ratio of reference EUR to actual 36-month oil. The play is its own group, so the ratio is the training-fold median and every fold chooses k = 0. The full-sample ratio in `src/play_priors.json` is 1.404. Months 12, 24, and 36 stay the curve integral. Oil scores all 240 wells at 12, 24, and 36 months and on late-life EUR. Modified Arps cannot fit a 30-day window, and it skips 3 wells at 60 days and 1 well at 90 and 180 days. Gas is not on this ratio.
+The curve is the default modified-Duong prior: m = 1.35, a shrunk toward 4 with strength 8, one-rate b = 1.2 and first-year effective decline 0.70. There is no tail scale and no county factor. The score does not search a replacement curve. From 60 days on, oil holds a scale through day 365 and gives that volume back by day 730, so months 24 and 36 and late-life EUR stay on the unscaled curve. On the training wells the scale has to cut 12-month median absolute error by more than 0.5 points, keep later horizons within 0.5 points, and not make the 108-month wells worse on any horizon. The scale whose 12-month signed bias is closest to zero wins. The five folds choose 1.25, 1.25, 1.30, 1.30, and 1.30 at 60 days, 1.20, 1.15, 1.20, 1.20, and 1.15 at 90 days, and 1.25, 1.20, 1.20, 1.25, and 1.25 at 180 days. The same rule on every well chooses 1.25, 1.15, and 1.25, and those are the shipped scales. Held-out 12-month oil moves from 28.49% to 25.76% at 60 days (bias −25.49 to −12.17), from 18.11% to 17.32% at 90 days (bias −15.16 to −3.20), and from 10.24% to 8.42% at 180 days (bias −9.07 to +0.20). Oil late-life EUR is the 36-month forecast times this play's own ratio of reference EUR to actual 36-month oil. The play is its own group, so the ratio is the training-fold median and every fold chooses k = 0. The full-sample ratio in `src/play_priors.json` is 1.404. Months 12, 24, and 36 stay the curve integral. Oil scores all 240 wells at 12, 24, and 36 months and on late-life EUR. Modified Arps cannot fit a 30-day window, and it skips 3 wells at 60 days and 1 well at 90 and 180 days. Gas is not on this ratio.
 
-On oil, modified Arps does not win a cell. Where Arps has a score, the app is ahead, and Arps runs high: 60-day 36-month oil is 30.1% against 103.1%, and 180-day 36-month oil is 16.1% against 35.6%. 180-day bias is −4.7% at 36 months and −3.4% on late-life EUR. Duong, which is only scored from 90 days, is still ahead at 180 days on 12-month oil (8.7% vs 10.2%). The app is ahead of Duong on late-life EUR at 90 days (27.1% vs 68.5%) and at 180 days (24.5% vs 54.2%).
+On oil, modified Arps does not win a cell. Where Arps has a score, the app is ahead, and Arps runs high: 60-day 36-month oil is 30.1% against 103.1%, and 180-day 36-month oil is 16.1% against 35.6%. 180-day bias is −4.7% at 36 months and −3.4% on late-life EUR. Duong, which is only scored from 90 days, is behind the app at 180 days on 12-month oil (8.7% vs 8.4%). The app is ahead of Duong on late-life EUR at 90 days (27.1% vs 68.5%) and at 180 days (24.5% vs 54.2%).
 
-On the 230 wells with at least 108 months, 12-, 24-, and 36-month oil are the same forecasts as the full set. Late-life EUR median absolute error on that subset is 69.8% at 30 days, 34.3% at 60 days, 26.9% at 90 days, and 24.5% at 180 days (bias −47.0%, −27.8%, −14.9%, and −4.7%).
+On the 230 wells with at least 108 months, 24- and 36-month oil and late-life EUR are the same forecasts as before the first-year scale. 12-month median absolute error on that subset moves from 28.6% to 25.9% at 60 days, from 18.2% to 17.3% at 90 days, and from 10.3% to 8.4% at 180 days. Late-life EUR median absolute error on that subset is 69.8% at 30 days, 34.3% at 60 days, 26.9% at 90 days, and 24.5% at 180 days (bias −47.0%, −27.8%, −14.9%, and −4.7%).
 
 Gas is the same prior on the 191 wells whose netted gas stays non-negative. Forty-nine wells have a negative gas month after the reversals are summed, and they are not in the gas score: 3501724312, 3501724483, 3501724504, 3501724506, 3501724510, 3501724517, 3501724519, 3501724520, 3501724521, 3501724544, 3501724545, 3501724556, 3501724571, 3501724572, 3501724585, 3501724586, 3501724587, 3501724588, 3501724589, 3501724702, 3501925637, 3501925649, 3501925661, 3501925662, 3501925667, 3501925669, 3501925748, 3501925789, 3501925866, 3501925867, 3501925868, 3501925869, 3501925872, 3501925882, 3501925883, 3501925910, 3501925954, 3501926006, 3501926048, 3501926050, 3501926070, 3501926131, 3501926132, 3501926133, 3501926180, 3501926182, 3501926184, 3501926188, 3505123641. One of the 191 has no late-life gas reference, so gas EUR scores 190. Modified Arps wins the 60-day and 90-day gas cells at 12, 24, and 36 months, and the 180-day cells at 12 and 24 months. The app is ahead of Arps on 180-day 36-month gas (31.8% vs 33.3%) and on late-life gas EUR at 60, 90, and 180 days. The default prior has no gas tail scale, so those losses are a low forecast against an Arps fit that is closer to flat.
 
@@ -1796,15 +1928,15 @@ Gas is the same prior on the 191 wells whose netted gas stays non-negative. Fort
 | 30d | 24-month | 69.9 | -46.7 | n/a | n/a |  |
 | 30d | 36-month | 69.7 | -43.8 | n/a | n/a |  |
 | 30d | EUR | 70.6 | -44.3 | n/a | n/a |  |
-| 60d | 12-month | 28.5 | -25.5 | 32.8 | 24.0 |  |
+| 60d | 12-month | 25.8 | -12.2 | 32.8 | 24.0 |  |
 | 60d | 24-month | 31.1 | -26.5 | 69.2 | 66.9 |  |
 | 60d | 36-month | 30.1 | -24.6 | 103.1 | 103.1 |  |
 | 60d | EUR | 34.4 | -26.4 | 305.3 | 305.3 |  |
-| 90d | 12-month | 18.1 | -15.2 | 34.1 | 29.9 |  |
+| 90d | 12-month | 17.3 | -3.2 | 34.1 | 29.9 |  |
 | 90d | 24-month | 19.9 | -11.6 | 72.6 | 70.9 |  |
 | 90d | 36-month | 21.2 | -9.7 | 108.0 | 108.0 |  |
 | 90d | EUR | 27.1 | -13.5 | 257.4 | 257.4 |  |
-| 180d | 12-month | 10.2 | -9.1 | 12.4 | 10.6 |  |
+| 180d | 12-month | 8.4 | 0.2 | 12.4 | 10.6 |  |
 | 180d | 24-month | 14.5 | -6.2 | 27.0 | 23.3 |  |
 | 180d | 36-month | 16.1 | -4.7 | 35.6 | 29.1 |  |
 | 180d | EUR | 24.5 | -3.4 | 80.0 | -21.1 |  |

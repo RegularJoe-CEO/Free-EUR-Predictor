@@ -12,6 +12,9 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+# One OpenBLAS kernel on every machine. SkylakeX and Haswell kernels round
+# differently, and that moved board cells between CI and a local rebuild.
+os.environ.setdefault("OPENBLAS_CORETYPE", "Haswell")
 
 import json
 from pathlib import Path
@@ -72,6 +75,8 @@ EAGLE_FORD_PLAYS = ("eagle_ford",)
 RRC_PLAYS = TEXAS_PLAYS + EAGLE_FORD_PLAYS
 BAKKEN_PLAYS = ("middle_bakken", "three_forks")
 NEW_PLAYS = ("midland", "dj_basin", "scoop_stack")
+# Plays the oil flow-regime search was run on. Other plays get no flow rows.
+FLOW_SEARCH_PLAYS = ("bone_spring", "wolfcamp", "eagle_ford", "middle_bakken", "three_forks", "midland", "dj_basin")
 PLAY_ORDER = TEXAS_PLAYS + EAGLE_FORD_PLAYS + BAKKEN_PLAYS + NEW_PLAYS
 PLAY_LABEL = {
     "wolfcamp": "Wolfcamp",
@@ -494,7 +499,7 @@ def _eur_ratio_section(rows):
     table = _markdown_table(show, list(show.columns))
     return f"""## Late-life EUR
 
-The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland, the DJ Basin, and SCOOP/STACK oil each use only their own wells. SCOOP/STACK stays on the default curve. Gas for that play is not in this ratio. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A k already stored for that region and fold is kept when no other k cuts that inner error by more than 0.5 points. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
+The 12-, 24-, and 36-month rows are the integral of the forecast rate. They do not use this ratio. The current-app late-life EUR is that 36-month forecast times a held-out per-play ratio. On the other wells of the fold, the ratio is reference EUR divided by actual 36-month oil. The play median is shrunk toward the median of the training wells in a fixed group by n/(n+k), where n is the number of training wells in the play. Wolfcamp, Bone Spring, Eagle Ford, Middle Bakken, and Three Forks share one group. Midland, the DJ Basin, and SCOOP/STACK oil each use only their own wells. SCOOP/STACK stays on the default curve. Oil holds a first-year scale through day 365 and gives that volume back by day 730. The scale is chosen on the other wells of the fold. Gas for that play is not in this ratio. k is chosen on the inner folds of that group's training wells (seed 4860), by the lowest EUR median absolute error. A k already stored for that region and fold is kept when no other k cuts that inner error by more than 0.5 points. A well outside the group is not in the pool and does not choose k. The page keeps the forecast through month 36 and extends the tail after that, starting at the month-36 rate, so the drawn integral matches this EUR.
 
 {table}
 
@@ -759,6 +764,16 @@ def render_report(
         )
     else:
         new_sample = ""
+    scoop_n = counts.get("scoop_stack", 0)
+    scoop_sample = ""
+    if scoop_n:
+        scoop_sample = (
+            f"\nSCOOP/STACK is {scoop_n} horizontal Woodford and Meramec wells. "
+            "The section at the end records the single-well PUN rule, the county round-robin, "
+            "and the score against modified Arps.\n\n"
+            "| Play | Wells |\n| --- | --- |\n"
+            f"| SCOOP/STACK | {scoop_n} |\n"
+        )
 
     pdq_url = source.get("pdq_url", "")
     permit_url = source.get("horizontal_permits_url", "")
@@ -791,7 +806,7 @@ The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_
 {rrc_counts}
 {bakken_sample}
 {new_sample}
-
+{scoop_sample}
 ## Where the data comes from
 
 Oil volumes are lease-month `LEASE_OIL_PROD_VOL` from the RRC Production Data Query dump (`PDQ_DSV.zip`, table `OG_LEASE_CYCLE_DATA_TABLE`).
@@ -842,6 +857,8 @@ Historical audit of the 227-well cache (Wolfcamp, Bone Spring, Middle Bakken, an
 * **flow blend** — `(1 - w)` times the current app plus `w` times the flow regime. `w` for a fold is fit on the other folds only, and each training well's flow prior also excludes that well's own fold. A weight that raises any training horizon by more than 2 points, or grows training late-life EUR absolute bias by more than 10 points, is dropped. The page ships the same rule on every well of the play. `src/play_priors.json` is not that file and is left as the full-sample structural prior. The current app keeps a play and window only when the held-out late-life EUR falls by at least 2 points, no horizon is more than 2 points worse, held-out EUR absolute bias does not grow by more than 10 points, and a play that has wells under 108 months does not get worse on the 108-month subset. The reported blend EUR is that volume blend, not a second integral of the drawn curve.
 
 Percent error is `(forecast - actual) / actual * 100`. Positive means the forecast is high. Median percent error in the tables is the median of the absolute percent errors. Bias is the median of the signed percent errors. P10 and P90 are the 10th and 90th percentiles of the signed errors. A well counts as scored only when that model returned a finite forecast and the actual is positive. `Wells` is every cached well in the play. `Scored` is the subset with a forecast.
+
+The Duong cells above are not filtered. Separately, some of those scored fits are still rising at the last observation: nominal decline is negative there, or the fitted rate at the first observation is under 10% of that observed rate. q1 is the rate at day 1 and is not that comparison. Of the wells with at least three rates, that count is Bone Spring 93 of 211 at 90 days and 27 of 222 at 180 days, Wolfcamp 85 of 218 and 34 of 238, Eagle Ford 69 of 235 and 12 of 240, Middle Bakken 24 of 108 and 13 of 120, Three Forks 16 of 107 and 13 of 120, Midland 63 of 238 and 5 of 240, DJ Basin 51 of 120 and 3 of 120, and SCOOP/STACK 82 of 236 and 13 of 240.
 
 {_eur_ratio_section(eur_ratio_rows)}
 ## Headline: 36-month cumulative oil
@@ -1080,7 +1097,8 @@ def _with_flow_candidate_rows(errors):
 def main():
     from backtest.eur_ratio import OIL_RATIO_PLAYS, apply_eur_ratios, load_eur_k, write_eur_k
     from backtest.priors import (
-        RETUNE_PLAYS, _with_county_scales, _with_peak_60, _with_relevel, _with_vintage_scales, build_cases,
+        RETUNE_PLAYS, _with_county_scales, _with_peak_60, _with_relevel, _with_scoop_oil_year_scale,
+        _with_vintage_scales, build_cases,
         held_out_priors, load_shipped_priors, write_shipped_priors,
     )
 
@@ -1094,7 +1112,7 @@ def main():
         play_cases = by_play.get(play)
         if not play_cases:
             continue
-        shipped[play] = _with_county_scales(
+        updated = _with_county_scales(
             play,
             _with_peak_60(
                 play,
@@ -1104,6 +1122,9 @@ def main():
             ),
             play_cases,
         )
+        if play == "scoop_stack":
+            updated = _with_scoop_oil_year_scale(updated, play_cases)
+        shipped[play] = updated
     write_shipped_priors(shipped)
     frozen_plays = [play for play in shipped if play not in RETUNE_PLAYS]
     app_priors, fold_rows = held_out_priors(
@@ -1123,6 +1144,8 @@ def main():
     write_eur_k(eur_ratio_rows)
     score_errors = _keep_shipped_flow_blends(errors)
     table = scoreboard_table(score_errors)
+    flow_models = table["model"].isin(["flow_regime", "flow_blend"])
+    table = table[~flow_models | table["play"].isin(FLOW_SEARCH_PLAYS)].reset_index(drop=True)
     texas_errors = errors[errors["play"].isin(list(TEXAS_PLAYS))]
     eagle_errors = errors[errors["play"].isin(list(EAGLE_FORD_PLAYS))]
     bakken_errors = errors[errors["play"].isin(list(BAKKEN_PLAYS))]
@@ -1172,11 +1195,21 @@ def main():
         oil_rows = written.copy()
         oil_rows.insert(0, "stream", "oil")
         pd.concat([oil_rows, preserved_streams], ignore_index=True).to_csv(scoreboard_path, index=False)
-    REPORT_PATH.write_text(render_report(
+    report = render_report(
         source, wells, oil_written, report_diag, references, bakken_diagnostics,
         fold_rows, eur_ratio_rows, _eur_subset_note(errors, wells),
         vintage_note=_wolfcamp_vintage_section(score_errors, wells, fold_rows),
-    ))
+    )
+    # The basin notes after the generated scoreboard are maintained with the
+    # fetch write-up. A rebuild keeps that tail so the file stays reproducible.
+    if REPORT_PATH.exists():
+        previous = REPORT_PATH.read_text()
+        marker = "\n## SCOOP/STACK\n"
+        if marker in previous and marker not in report:
+            report = report.rstrip("\n") + previous[previous.find(marker):]
+            if not report.endswith("\n"):
+                report += "\n"
+    REPORT_PATH.write_text(report)
     print(f"wrote {REPORT_PATH}")
     print(f"wrote {scoreboard_path}")
     headline = written[

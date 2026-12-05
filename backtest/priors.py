@@ -1120,10 +1120,10 @@ def _year_bundle(records, scale, min_year, ratio):
     return scored, long_scored, n_scaled
 
 
-def _year_passes(scored, long_scored, base, base_long):
+def _year_passes(scored, long_scored, base, base_long, min_drop=YEAR_SCALE_MIN_DROP):
     if scored is None or base is None or scored.get("12m") is None or base.get("12m") is None:
         return False
-    if scored["12m"]["med"] > base["12m"]["med"] - YEAR_SCALE_MIN_DROP:
+    if scored["12m"]["med"] > base["12m"]["med"] - min_drop:
         return False
     for name in TARGETS:
         cell, origin = scored.get(name), base.get(name)
@@ -1218,6 +1218,107 @@ def choose_year_scale(cases, prior, window):
     if min_year is not None:
         spec["min_year"] = int(min_year)
     return spec
+
+
+# SCOOP/STACK oil keeps the default Duong curve. The 12-month forecast runs
+# low, and a new (m, a, k) that lifts month 12 also lifts months 24 and 36 by
+# more than the gate allows. A constant scale holds through day 365 and is
+# paid back by day 730, so those later integrals stay on the unscaled curve.
+# The scale is the one that brings training 12-month signed bias closest to
+# zero. Median absolute error is the tie-break. The gas year-scale search
+# ranks the median first and demands a 2-point drop; that bar is larger than
+# the 180-day gap to Duong, and the median on this play is flat enough that
+# the argmin jumps between folds. Bias is the quantity the low forecast
+# actually misses.
+SCOOP_OIL_YEAR_WINDOWS = ("60d", "90d", "180d")
+SCOOP_OIL_YEAR_MIN_DROP = 0.5
+
+
+def choose_scoop_oil_year_scale(cases, prior, window):
+    """First-year oil scale for one SCOOP/STACK window, or None.
+
+    Chosen on these wells only. The rate holds the scale through day 365 and
+    gives the volume back by day 730. A candidate has to cut 12-month median
+    absolute error by more than half a point, leave later horizons within half
+    a point, and not grow 12-month absolute bias. The 108-month subset cannot
+    get worse on any horizon.     Among the scales that pass, the one whose
+    12-month signed bias is closest to zero wins.
+
+    ``prior`` may be the shipped file, which stores only the ratio and this
+    scale. The curve parameters are the default, filled in here.
+    """
+    from src.eur_predictor import resolve_prior
+
+    prior = resolve_prior(prior, "scoop_stack")
+    group = [
+        case for case in cases
+        if case.get("window") == window and len(np.asarray(case.get("t", []))) >= 1
+    ]
+    if len(group) < YEAR_SCALE_MIN_WELLS:
+        return None
+    ratio = _eur_ratio(group)
+    prepared = []
+    for case in group:
+        try:
+            grid, rate, start = _year_curve(case, prior)
+        except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            continue
+        prepared.append({
+            "case": case,
+            "grid": grid,
+            "rate": rate,
+            "start": start,
+            "year": case.get("first_year"),
+            "n_months": case.get("n_months"),
+            "n_points": len(np.asarray(case["t"])),
+        })
+    if len(prepared) < YEAR_SCALE_MIN_WELLS:
+        return None
+    base, base_long, _n = _year_bundle(prepared, 1.0, None, ratio)
+    if base is None:
+        return None
+    best = None
+    best_rank = None
+    for scale in YEAR_SCALE_GRID:
+        if abs(float(scale) - 1.0) < 1e-12:
+            continue
+        scored, long_scored, n_scaled = _year_bundle(prepared, scale, None, ratio)
+        if n_scaled < YEAR_SCALE_MIN_WELLS:
+            continue
+        if not _year_passes(
+            scored, long_scored, base, base_long, min_drop=SCOOP_OIL_YEAR_MIN_DROP,
+        ):
+            continue
+        rank = (
+            round(abs(scored["12m"]["bias"]), 6),
+            round(scored["12m"]["med"], 6),
+            abs(float(scale) - 1.0),
+        )
+        if best_rank is None or rank < best_rank:
+            best_rank = rank
+            best = float(scale)
+    if best is None:
+        return None
+    return {
+        "scale": float(best),
+        "hold_day": YEAR_SCALE_HOLD,
+        "pay_day": YEAR_SCALE_PAY,
+        "floor": YEAR_SCALE_FLOOR,
+    }
+
+
+def _with_scoop_oil_year_scale(prior, cases):
+    """Attach the SCOOP/STACK oil first-year scales chosen on ``cases``."""
+    out = dict(prior)
+    out.pop("year_scale", None)
+    chosen = {}
+    for window in SCOOP_OIL_YEAR_WINDOWS:
+        spec = choose_scoop_oil_year_scale(cases, out, window)
+        if spec:
+            chosen[window] = spec
+    if chosen:
+        out["year_scale"] = chosen
+    return out
 
 
 def _with_year_scales(play, prior, cases):
@@ -2528,9 +2629,12 @@ def _with_relevel(play, prior, cases):
 
 
 RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
-# SCOOP/STACK stays on the default modified-Duong curve. Do not search a
-# prior or refit tail scales for it. Oil late-life EUR uses the 36-month
-# ratio (OIL_RATIO_PLAYS). Gas scoring does not, so gas EUR stays the integral.
+# SCOOP/STACK keeps the default modified-Duong curve. Do not search a
+# replacement (m, a, k) or a tail scale. Oil adds a first-year scale, chosen
+# on the training wells, that is paid back by day 730. Gas scoring does not
+# attach that scale, so gas stays the default curve. Oil late-life EUR uses
+# the 36-month ratio (OIL_RATIO_PLAYS). The ratio is actual EUR over actual
+# 36-month oil, so a scale that does not move month 36 does not move it.
 UNTUNED_PLAYS = frozenset({"scoop_stack"})
 
 
@@ -2627,6 +2731,9 @@ def held_out_priors(
             if play in UNTUNED_PLAYS:
                 from src.eur_predictor import DEFAULT_PRIOR
                 prior = dict(DEFAULT_PRIOR)
+                # Oil only. Gas for this play stays on the default curve.
+                if stream == "oil" and play == "scoop_stack":
+                    prior = _with_scoop_oil_year_scale(prior, train)
             elif play in frozen_plays and play in frozen_priors:
                 prior = _training_frozen_prior(
                     play, frozen_priors[play], train, blend_objective, with_relevel=with_relevel,
