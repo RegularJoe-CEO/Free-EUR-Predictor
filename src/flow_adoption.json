@@ -1,5 +1,14 @@
 {
   "gas": {
+    "eagle_ford": {
+      "30d": {
+        "b": 0.0,
+        "d": 0.0010350370494043425,
+        "model": "flow_blend",
+        "t_elf": 970.6986301369864,
+        "weight": 0.1
+      }
+    },
     "midland": {
       "180d": {
         "b": 0.0,
@@ -20,16 +29,23 @@
       "180d": {
         "b": 0.0,
         "d": 0.0004943472853136676,
-        "model": "flow_regime",
+        "model": "flow_blend",
         "t_elf": 1445.5,
-        "weight": 1.0
+        "weight": 0.6
+      },
+      "60d": {
+        "b": 0.0,
+        "d": 0.0004943472853136676,
+        "model": "flow_blend",
+        "t_elf": 1445.5,
+        "weight": 0.3
       },
       "90d": {
         "b": 0.0,
         "d": 0.0004943472853136676,
-        "model": "flow_regime",
+        "model": "flow_blend",
         "t_elf": 1445.5,
-        "weight": 1.0
+        "weight": 0.6
       }
     }
   },

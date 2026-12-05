@@ -2,21 +2,31 @@
 
     python -m backtest.run_scoreboard
 
-This does not download anything and does not change the forecast model.
-Oil, gas, and water are all scored from scratch. A row already in
-``backtest/results/scoreboard.csv`` is not copied forward.
+This does not download anything. Oil forecasts stay on the shipped curve.
+Gas and water score from scratch on their own held-out priors. A row already
+in ``backtest/results/scoreboard.csv`` is not copied forward.
 """
 
 import os
+import sys
 
-# Set before NumPy loads its BLAS. One thread keeps curve fits repeatable.
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+# OpenBLAS picks its kernel when NumPy first loads it. Setting the variables
+# after that load does not change the kernel. Restart the process so the pin
+# is in the environment before any library is loaded.
+if os.environ.get("OPENBLAS_CORETYPE") != "Haswell" or os.environ.get("OPENBLAS_NUM_THREADS") != "1":
+    os.environ["OPENBLAS_CORETYPE"] = "Haswell"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
+    os.environ["NUMEXPR_NUM_THREADS"] = "1"
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    prior = os.environ.get("PYTHONPATH", "")
+    os.environ["PYTHONPATH"] = root if not prior else root + os.pathsep + prior
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
-# One OpenBLAS kernel on every machine. SkylakeX and Haswell kernels round
-# differently, and that moved board cells between CI and a local rebuild.
-os.environ.setdefault("OPENBLAS_CORETYPE", "Haswell")
 
 import json
 from pathlib import Path

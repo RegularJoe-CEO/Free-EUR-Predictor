@@ -187,6 +187,15 @@ def test_rising_two_point_window_uses_the_legacy_prior():
         [days[0]], [rates[0]], prior, early_days=60.0,
     )[0]
     assert packed == pytest.approx(one)
+    # Gas keeps both rates. The one-point oil Duong is not the gas forecast.
+    gas_prior = dict(prior)
+    gas_prior["stream"] = "gas"
+    gas_packed = _fit_params(
+        {"t": days, "q": rates, "early_uptime": 1.0, "early_until": 0.0},
+        gas_prior,
+    )
+    assert gas_packed is not None
+    assert float(gas_packed[5]) == pytest.approx(1.0)
 
 
 def test_qualify_history_drops_a_gap_and_keeps_a_shut_in():

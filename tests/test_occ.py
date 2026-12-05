@@ -250,8 +250,9 @@ def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
         & (board["target"] == "eur")
         & (board["model"] == "current_app")
     ].iloc[0]
-    assert gas["median_abs_pct_error"] == pytest.approx(42.48)
-    assert gas["bias_signed_median_pct"] == pytest.approx(-39.74)
+    # Gas does not use the oil ratio. It uses the prior searched on the other wells.
+    assert gas["median_abs_pct_error"] == pytest.approx(39.48)
+    assert gas["bias_signed_median_pct"] == pytest.approx(-26.34)
     assert int(gas["n_wells"]) == 240
     assert int(gas["n_scored"]) == 238
     horizons = updated[updated["target"] != "eur"].merge(

@@ -442,13 +442,17 @@ def _acceptable(scored, slack):
     return worst <= slack
 
 
-def choose_prior(cases, grids=None):
+def choose_prior(cases, grids=None, stream="oil"):
     """Grid-search one prior for ``cases``. Every case is a training well.
 
     ``grids`` overrides the module grids in tests. Returns the prior dict.
+    ``stream`` is recorded on the prior so a rising gas or water pair keeps
+    both rates. Oil keeps the one-point prior.
     """
     if not cases:
-        return dict(DEFAULT_PRIOR)
+        prior = dict(DEFAULT_PRIOR)
+        prior["stream"] = stream
+        return prior
     attach_legacy(cases)
     legacy_by_key = _legacy_map(cases)
     grids = grids or {}
@@ -459,19 +463,21 @@ def choose_prior(cases, grids=None):
     k_grid = grids.get("k", K_GRID)
 
     one_cases = [case for case in cases if case["window"] in ONE_WINDOWS]
-    one = _best_one_point(one_cases, legacy_by_key, b_one_grid, de_one_grid)
+    one = _best_one_point(one_cases, legacy_by_key, b_one_grid, de_one_grid, stream)
     multi_cases = [case for case in cases if case["window"] in MULTI_WINDOWS]
-    multi = _best_multi(multi_cases, legacy_by_key, one, m_grid, a_grid, k_grid)
+    multi = _best_multi(multi_cases, legacy_by_key, one, m_grid, a_grid, k_grid, stream)
     prior = dict(DEFAULT_PRIOR)
     prior.update(one)
     prior.update(multi)
+    prior["stream"] = stream
     return prior
 
 
-def _best_one_point(cases, legacy_by_key, b_grid, de_grid):
+def _best_one_point(cases, legacy_by_key, b_grid, de_grid, stream="oil"):
     if not cases:
         return {"b_one": DEFAULT_PRIOR["b_one"], "de_one": DEFAULT_PRIOR["de_one"]}
     base = dict(DEFAULT_PRIOR)
+    base["stream"] = stream
     candidates = []
     for b_one in b_grid:
         for de_one in de_grid:
@@ -488,7 +494,7 @@ def _best_one_point(cases, legacy_by_key, b_grid, de_grid):
     return {"b_one": picked["b_one"], "de_one": picked["de_one"]}
 
 
-def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid):
+def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid, stream="oil"):
     if not cases:
         return {
             "m": DEFAULT_PRIOR["m"],
@@ -500,6 +506,7 @@ def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid):
     legacy = dict(DEFAULT_PRIOR)
     legacy.update(one)
     legacy["multi"] = "legacy"
+    legacy["stream"] = stream
     scored = _score_prior(cases, legacy, legacy_by_key)
     if scored is not None:
         candidates.append((legacy, scored))
@@ -509,6 +516,7 @@ def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid):
                 prior = dict(DEFAULT_PRIOR)
                 prior.update(one)
                 prior["multi"] = "duong"
+                prior["stream"] = stream
                 prior["m"] = float(m)
                 prior["a_prior"] = float(a_prior)
                 prior["k"] = float(k)
@@ -2465,8 +2473,8 @@ def choose_peak_60(cases, prior, b_grid=None, de_grid=None):
 def _with_peak_60(play, prior, cases, stream="oil"):
     """Type curve for a rising Bone Spring oil pair, chosen on ``cases``.
 
-    Gas and water use the same training entry points. This search is the oil
-    result, so another stream does not pick it up or keep a copied oil value.
+    Gas and water do not copy that oil result. A rising gas or water pair
+    fits the legacy hyperbolic on both rates instead.
     """
     out = dict(prior)
     out.pop("peak_60", None)
@@ -2628,11 +2636,12 @@ def _with_relevel(play, prior, cases):
 
 
 RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
-# SCOOP/STACK keeps the default modified-Duong curve. Do not search a
-# replacement (m, a, k) or a tail scale. Oil adds a first-year scale, chosen
-# on the training wells, that is paid back by day 730. Gas scoring does not
-# attach that scale, so gas stays the default curve. Oil late-life EUR uses
-# the 36-month ratio (OIL_RATIO_PLAYS). The ratio is actual EUR over actual
+# SCOOP/STACK oil keeps the default modified-Duong curve. Do not search a
+# replacement (m, a, k) or a tail scale for oil. Oil adds a first-year scale,
+# chosen on the training wells, that is paid back by day 730. Gas and water
+# search a prior on the training wells: the oil default runs low on gas
+# because casinghead gas declines more slowly. Oil late-life EUR uses the
+# 36-month ratio (OIL_RATIO_PLAYS). The ratio is actual EUR over actual
 # 36-month oil, so a scale that does not move month 36 does not move it.
 UNTUNED_PLAYS = frozenset({"scoop_stack"})
 
@@ -2645,6 +2654,7 @@ def _training_frozen_prior(
     import copy
 
     prior = _strip_relevel(copy.deepcopy(frozen))
+    prior["stream"] = stream
     prior.pop("peak_60", None)
     # The shipped year scale is the full-sample choice. A fold chooses its own.
     prior.pop("year_scale", None)
@@ -2665,7 +2675,9 @@ def _training_frozen_prior(
         prior = _with_relevel(play, prior, train)
     if with_year_scale:
         prior = _with_year_scales(play, prior, train)
-    return _with_peak_60(play, prior, train, stream=stream)
+    prior = _with_peak_60(play, prior, train, stream=stream)
+    prior["stream"] = stream
+    return prior
 
 
 def _training_searched_prior(
@@ -2674,7 +2686,8 @@ def _training_searched_prior(
     with_year_scale=False, stream="oil",
 ):
     """The full grid search on this fold's training wells."""
-    prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
+    prior = _strip_relevel(choose_prior(train, grids=grids, stream=stream) if train else dict(DEFAULT_PRIOR))
+    prior["stream"] = stream
     prior.pop("peak_60", None)
     prior = _with_one_rate_profile(prior, train)
     prior = _with_bone_spring_blend(play, prior, train)
@@ -2727,12 +2740,25 @@ def held_out_priors(
             test_ids = [well_id for well_id, assigned in folds.items() if assigned == fold]
             if not test_ids:
                 continue
-            if play in UNTUNED_PLAYS:
+            if play in UNTUNED_PLAYS and stream == "oil":
                 from src.eur_predictor import DEFAULT_PRIOR
                 prior = dict(DEFAULT_PRIOR)
-                # Oil only. Gas for this play stays on the default curve.
-                if stream == "oil" and play == "scoop_stack":
+                prior["stream"] = "oil"
+                # Oil only. The first-year scale is paid back by day 730.
+                if play == "scoop_stack":
                     prior = _with_scoop_oil_year_scale(prior, train)
+            elif play in UNTUNED_PLAYS:
+                # Gas and water are not the oil curve. The default Duong
+                # (a shrunk toward 4, m = 1.35) stays low because casinghead
+                # gas declines more slowly than that prior. The same grid
+                # search the other plays use is fit on this fold's wells.
+                prior = _training_searched_prior(
+                    play, train, grids, blend_objective,
+                    with_relevel=with_relevel, with_vintage=with_vintage,
+                    with_county=with_county,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
+                    with_year_scale=with_year_scale, stream=stream,
+                )
             elif play in frozen_plays and play in frozen_priors:
                 prior = _training_frozen_prior(
                     play, frozen_priors[play], train, blend_objective, with_relevel=with_relevel,
@@ -2760,6 +2786,7 @@ def held_out_priors(
                     "one_duong", "tail_scales", "one_anchor",
                     "blend_60", "blend_180", "hyperbolic_60",
                     "vintage_scales", "peak_60", "county_scales", "year_scale",
+                    "stream",
                 )
             }
             blend_60 = prior.get("blend_60") if isinstance(prior.get("blend_60"), dict) else None

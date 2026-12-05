@@ -618,7 +618,7 @@ def test_bone_spring_gas_90_day_board_ramps_after_the_first_year():
         & (board["target"] == "12m")
         & (board["model"] == "current_app")
     ].iloc[0]
-    assert midland["median_abs_pct_error"] == pytest.approx(65.77)
+    assert midland["median_abs_pct_error"] == pytest.approx(31.45)
     assert int(midland["n_scored"]) == 240
 
 
