@@ -12,6 +12,9 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+# One OpenBLAS kernel on every machine. SkylakeX and Haswell kernels round
+# differently, and that moved board cells between CI and a local rebuild.
+os.environ.setdefault("OPENBLAS_CORETYPE", "Haswell")
 
 import json
 from pathlib import Path
@@ -72,6 +75,8 @@ EAGLE_FORD_PLAYS = ("eagle_ford",)
 RRC_PLAYS = TEXAS_PLAYS + EAGLE_FORD_PLAYS
 BAKKEN_PLAYS = ("middle_bakken", "three_forks")
 NEW_PLAYS = ("midland", "dj_basin", "scoop_stack")
+# Plays the oil flow-regime search was run on. Other plays get no flow rows.
+FLOW_SEARCH_PLAYS = ("bone_spring", "wolfcamp", "eagle_ford", "middle_bakken", "three_forks", "midland", "dj_basin")
 PLAY_ORDER = TEXAS_PLAYS + EAGLE_FORD_PLAYS + BAKKEN_PLAYS + NEW_PLAYS
 PLAY_LABEL = {
     "wolfcamp": "Wolfcamp",
@@ -1139,6 +1144,8 @@ def main():
     write_eur_k(eur_ratio_rows)
     score_errors = _keep_shipped_flow_blends(errors)
     table = scoreboard_table(score_errors)
+    flow_models = table["model"].isin(["flow_regime", "flow_blend"])
+    table = table[~flow_models | table["play"].isin(FLOW_SEARCH_PLAYS)].reset_index(drop=True)
     texas_errors = errors[errors["play"].isin(list(TEXAS_PLAYS))]
     eagle_errors = errors[errors["play"].isin(list(EAGLE_FORD_PLAYS))]
     bakken_errors = errors[errors["play"].isin(list(BAKKEN_PLAYS))]
