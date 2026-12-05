@@ -901,6 +901,42 @@ On that same 227-well cache, refitting b and the first-year decline on a wider g
 """
 
 
+def _well_years(wells):
+    """First-production year and history length, keyed by well id."""
+    years = {}
+    months = {}
+    if wells is None or "well_id" not in wells.columns:
+        return years, months
+    first = wells["first_ym"] if "first_ym" in wells.columns else pd.Series("", index=wells.index)
+    history = wells["n_months"] if "n_months" in wells.columns else pd.Series(np.nan, index=wells.index)
+    for well_id, text, count in zip(wells["well_id"], first, history):
+        key = str(well_id)
+        text = str(text)
+        if len(text) >= 4 and text[:4].isdigit():
+            years[key] = int(text[:4])
+        months[key] = pd.to_numeric(count, errors="coerce")
+    return years, months
+
+
+def _write_eur_vintage(priors, errors, years, months):
+    """Store the full-sample year factors the page multiplies into the EUR ratio."""
+    from backtest.eur_ratio import OIL_RATIO_PLAYS, shipped_vintage
+    from backtest.priors import write_shipped_priors
+
+    chosen = shipped_vintage(errors, years, months, ratio_plays=OIL_RATIO_PLAYS)
+    for play, prior in list(priors.items()):
+        if not isinstance(prior, dict):
+            continue
+        spec = chosen.get(play)
+        if spec is None:
+            prior.pop("eur_vintage", None)
+            prior.pop("eur_vintage_k", None)
+            continue
+        prior["eur_vintage"] = spec["years"]
+        prior["eur_vintage_k"] = float(spec["k"])
+    write_shipped_priors(priors)
+
+
 def _apply_shipped_eur(errors, priors):
     """Replace current-app EUR with the 36-month forecast times the ratio in the prior file."""
     month = errors[(errors["model"] == "current_app") & (errors["target"] == "36m")][
@@ -1138,9 +1174,13 @@ def main():
         stream="oil",
     )
     errors, references = run_hindcast(wells, production, app_priors=app_priors)
+    years, history_months = _well_years(wells)
+    ratio_inputs = errors
     errors, eur_ratio_rows = apply_eur_ratios(
-        errors, incumbents=load_eur_k(), ratio_plays=OIL_RATIO_PLAYS,
+        ratio_inputs, incumbents=load_eur_k(), ratio_plays=OIL_RATIO_PLAYS,
+        years=years, months=history_months,
     )
+    _write_eur_vintage(shipped, ratio_inputs, years, history_months)
     write_eur_k(eur_ratio_rows)
     score_errors = _keep_shipped_flow_blends(errors)
     table = scoreboard_table(score_errors)

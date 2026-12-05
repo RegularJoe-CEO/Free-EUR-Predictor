@@ -752,11 +752,20 @@ def _life_text(case: ForecastCase) -> str:
         return ""
     if "36-month forecast times" in case.reason:
         noun = {"rate_bblpd": "oil", "rate_bwpd": "water"}.get(case.rate_col, "gas")
-        return (
+        text = (
             " EUR is the 36-month forecast times the play ratio of late-life EUR "
             f"to actual 36-month {noun}. The tail after month 36 starts at that rate "
             "and is extended so the integral matches the EUR."
         )
+        marker = "First production in "
+        if marker in case.reason:
+            clause = case.reason[case.reason.index(marker):]
+            # Split on the sentence break, not the decimal point in the factor.
+            end = clause.find(". ")
+            if end == -1:
+                end = len(clause)
+            text += f" {clause[:end].strip()}."
+        return text
     years = case.life_days / 365.25
     if case.hit_time_cap:
         return f" The forecast runs to the {EURPredictor.forecast_days / 365.25:.0f}-year limit."

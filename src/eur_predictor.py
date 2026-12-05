@@ -932,6 +932,9 @@ class EURPredictor:
                 eur_ratio = float(raw_ratio)
             except (TypeError, ValueError):
                 eur_ratio = None
+        vintage_eur = eur_vintage_factor(prior, first_year)
+        if eur_ratio is not None and vintage_eur != 1.0:
+            eur_ratio = float(eur_ratio) * vintage_eur
         if eur_ratio is not None and np.isfinite(eur_ratio) and eur_ratio > 0.0:
             last = int(np.floor(CUM36_DAYS))
             month_days = np.arange(1, last + 1, dtype=float)
@@ -961,6 +964,12 @@ class EURPredictor:
                 reason += (
                     f" The county factor {eur_level:.2f} is included in that tail, "
                     "not in months 24 and 36."
+                )
+            if vintage_eur != 1.0 and first_year is not None:
+                reason += (
+                    f" First production in {int(first_year)} multiplies that ratio by {vintage_eur:.3f}. "
+                    "The factor is this vintage's late-life EUR over actual 36-month oil, "
+                    "divided by the play median and shrunk toward 1 on the other wells."
                 )
         else:
             eur_ratio = None
@@ -1477,6 +1486,21 @@ def _vintage_window(days, early_days=None):
     if early_days is not None and float(early_days) < 45.0:
         return "30d"
     return fit_window_name(days, early_days)
+
+
+def eur_vintage_factor(prior, first_year):
+    """SCOOP year factor on the EUR ratio, or 1 when this well has no vintage entry."""
+    table = prior.get("eur_vintage") if isinstance(prior, dict) else None
+    if not isinstance(table, dict) or first_year is None:
+        return 1.0
+    try:
+        year = str(int(first_year))
+        factor = float(table.get(year, 1.0))
+    except (TypeError, ValueError):
+        return 1.0
+    if not np.isfinite(factor) or factor <= 0.0:
+        return 1.0
+    return float(factor)
 
 
 def vintage_factor(prior, window, first_year):
