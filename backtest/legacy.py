@@ -64,8 +64,8 @@ def legacy_params(days, rates):
                 maxfev=8000,
             )
         except (RuntimeError, ValueError):
-            # A first rate below the qi bound makes the guess illegal.
-            # That is the same failed decline as a solver error.
+            # A start below the bound (a first rate under 0.001 bbl/d) never
+            # begins the fit. Same fallback as a solver that does not converge.
             return legacy_prior(t[0], q[0])
     return np.asarray(popt, dtype=float)
 

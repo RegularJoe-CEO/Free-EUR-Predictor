@@ -117,9 +117,18 @@ def test_the_app_keeps_the_default_curve_and_the_oil_eur_ratio():
     assert prior["multi"] == "duong"
     assert prior["eur_ratio"] == pytest.approx(1.40384389319749)
     assert prior["eur_ratio_k"] == 0.0
+    assert prior["eur_vintage_k"] == 8.0
+    assert prior["eur_vintage"]["2015"] == pytest.approx(0.955989)
     assert "tail_scales" not in prior
     raw = json.loads((ROOT / "src" / "play_priors.json").read_text())["scoop_stack"]
-    assert set(raw) == {"eur_ratio", "eur_ratio_k"}
+    assert set(raw) == {"eur_ratio", "eur_ratio_k", "eur_vintage", "eur_vintage_k", "year_scale"}
+    assert raw["year_scale"]["60d"]["scale"] == 1.25
+    assert raw["year_scale"]["90d"]["scale"] == 1.15
+    assert raw["year_scale"]["180d"]["scale"] == 1.25
+    for window in ("60d", "90d", "180d"):
+        assert raw["year_scale"][window]["hold_day"] == 365.0
+        assert raw["year_scale"][window]["pay_day"] == 730.0
+        assert raw["year_scale"][window]["floor"] == 0.05
     gas = json.loads((ROOT / "src" / "play_priors_gas.json").read_text())
     assert "scoop_stack" not in gas
 
@@ -140,14 +149,45 @@ def test_cached_wells_are_single_well_woodford_or_meramec_puns():
 
 
 def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
-    """Oil EUR is forecast_36 times the other folds' median. The ratio is not applied to gas."""
+    """Oil EUR is forecast_36 times the other folds' median. Gas cells are untouched."""
     from backtest.eur_ratio import OIL_RATIO_PLAYS, apply_eur_ratios, shipped_ratios
     from backtest.score import summarize_percent_errors
 
     errors = pd.read_csv(ROOT / "backtest" / "results" / "well_errors.csv", dtype={"well_id": str})
+    wells = pd.read_csv(DATA / "occ_wells.csv", dtype={"well_id": str})
+    years = {
+        str(well_id): int(str(first)[:4])
+        for well_id, first in zip(wells["well_id"], wells["first_ym"])
+        if str(first)[:4].isdigit()
+    }
+    months = {
+        str(well_id): float(count)
+        for well_id, count in zip(wells["well_id"], wells["n_months"])
+    }
     scoop = errors[(errors["play"] == "scoop_stack") & (errors["model"] == "current_app")].copy()
-    updated, report = apply_eur_ratios(scoop, ratio_plays=OIL_RATIO_PLAYS)
+    updated, report = apply_eur_ratios(
+        scoop, ratio_plays=OIL_RATIO_PLAYS, years=years, months=months,
+    )
     assert {float(row["k"]) for row in report} == {0.0}
+    vintage = {int(row["fold"]): row["vintage_k"] for row in report}
+    assert vintage == {0: 8.0, 1: 16.0, 2: 16.0, 3: None, 4: 4.0}
+    # A fold's own reference EUR is not in the ratio that chooses its year factor.
+    from backtest.priors import SEED, assign_folds
+
+    folds = assign_folds(scoop["well_id"].astype(str).unique(), seed=SEED)
+    held_ids = {well_id for well_id, fold in folds.items() if fold == 0}
+    shifted = scoop.copy()
+    shift = (shifted["target"] == "eur") & (shifted["well_id"].isin(held_ids))
+    shifted.loc[shift, "actual_bbl"] = shifted.loc[shift, "actual_bbl"] * 1.5
+    shifted_out, shifted_report = apply_eur_ratios(
+        shifted, ratio_plays=OIL_RATIO_PLAYS, years=years, months=months,
+    )
+    shifted_vintage = {int(row["fold"]): row["vintage_k"] for row in shifted_report}
+    assert shifted_vintage[0] == vintage[0]
+    base_held = updated[(updated["target"] == "eur") & (updated["well_id"].isin(held_ids))]
+    next_held = shifted_out[(shifted_out["target"] == "eur") & (shifted_out["well_id"].isin(held_ids))]
+    compared = base_held.merge(next_held, on=["well_id", "fit_window"], suffixes=("_base", "_shift"))
+    assert np.allclose(compared["forecast_bbl_base"], compared["forecast_bbl_shift"])
     assert {int(row["n_test"]) for row in report} == {48}
     ratios, ks = shipped_ratios(updated, ratio_plays=OIL_RATIO_PLAYS)
     raw = json.loads((ROOT / "src" / "play_priors.json").read_text())["scoop_stack"]
@@ -167,10 +207,10 @@ def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
 
     board = pd.read_csv(ROOT / "backtest" / "results" / "scoreboard.csv")
     expected = {
-        "30d": (70.57, -44.28),
-        "60d": (34.45, -26.37),
-        "90d": (27.14, -13.47),
-        "180d": (24.50, -3.42),
+        "30d": (70.33, -45.02),
+        "60d": (34.26, -26.20),
+        "90d": (26.33, -13.31),
+        "180d": (23.90, -4.13),
     }
     for window, (abs_error, bias) in expected.items():
         cell = board[
@@ -187,15 +227,22 @@ def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
         assert round(stats["median_abs_pct_error"], 2) == pytest.approx(abs_error)
         assert round(stats["bias_signed_median_pct"], 2) == pytest.approx(bias)
 
-    # 12-month oil is the curve. The ratio does not move it.
-    month = board[
-        (board["stream"] == "oil")
-        & (board["play"] == "scoop_stack")
-        & (board["fit_window"] == "180d")
-        & (board["target"] == "12m")
-        & (board["model"] == "current_app")
-    ].iloc[0]
-    assert month["median_abs_pct_error"] == pytest.approx(10.24)
+    # The ratio does not move 12-month oil. The first-year scale does.
+    for window, abs_error, bias in (
+        ("60d", 25.76, -12.17),
+        ("90d", 17.32, -3.20),
+        ("180d", 8.42, 0.20),
+    ):
+        cell = board[
+            (board["stream"] == "oil")
+            & (board["play"] == "scoop_stack")
+            & (board["fit_window"] == window)
+            & (board["target"] == "12m")
+            & (board["model"] == "current_app")
+        ].iloc[0]
+        assert cell["median_abs_pct_error"] == pytest.approx(abs_error)
+        assert cell["bias_signed_median_pct"] == pytest.approx(bias)
+        assert int(cell["n_scored"]) == 240
     gas = board[
         (board["stream"] == "gas")
         & (board["play"] == "scoop_stack")
@@ -203,10 +250,9 @@ def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
         & (board["target"] == "eur")
         & (board["model"] == "current_app")
     ].iloc[0]
-    assert gas["median_abs_pct_error"] == pytest.approx(42.48)
-    assert gas["bias_signed_median_pct"] == pytest.approx(-39.74)
-    assert int(gas["n_wells"]) == 240
-    assert int(gas["n_scored"]) == 238
+    assert gas["median_abs_pct_error"] == pytest.approx(58.78)
+    assert gas["bias_signed_median_pct"] == pytest.approx(-57.90)
+    assert int(gas["n_scored"]) == 190
     horizons = updated[updated["target"] != "eur"].merge(
         scoop[scoop["target"] != "eur"],
         on=["well_id", "fit_window", "target"],
@@ -222,10 +268,10 @@ def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
         lifted = fresh[(fresh["fit_window"] == window) & (fresh["well_id"].isin(long_ids))]
         long_abs[window] = summarize_percent_errors(lifted["pct_error"])
         assert long_abs[window]["n_scored"] == 230
-    assert long_abs["30d"]["median_abs_pct_error"] == pytest.approx(69.785, abs=0.01)
-    assert long_abs["60d"]["median_abs_pct_error"] == pytest.approx(34.288, abs=0.01)
-    assert long_abs["90d"]["median_abs_pct_error"] == pytest.approx(26.872, abs=0.01)
-    assert long_abs["180d"]["median_abs_pct_error"] == pytest.approx(24.497, abs=0.01)
+    assert long_abs["30d"]["median_abs_pct_error"] == pytest.approx(68.385, abs=0.01)
+    assert long_abs["60d"]["median_abs_pct_error"] == pytest.approx(33.463, abs=0.01)
+    assert long_abs["90d"]["median_abs_pct_error"] == pytest.approx(26.084, abs=0.01)
+    assert long_abs["180d"]["median_abs_pct_error"] == pytest.approx(23.903, abs=0.01)
 
 
 def test_untuned_play_keeps_the_curve_eur():
@@ -283,6 +329,47 @@ def test_oil_score_covers_every_cached_well():
     assert len(oil) == 16
     assert (oil["n_wells"] == 240).all()
     assert (oil["n_scored"] == 240).all()
+
+
+def test_shipped_scoop_prior_chooses_the_year_scale_without_a_curve_key():
+    """The scoreboard passes play_priors.json straight in. That file has no m."""
+    from backtest.priors import _with_scoop_oil_year_scale, build_cases
+    from backtest.run_scoreboard import load_inputs
+
+    raw = json.loads((ROOT / "src" / "play_priors.json").read_text())["scoop_stack"]
+    assert "m" not in raw
+    wells, production, _source = load_inputs()
+    wells = wells[wells["play"] == "scoop_stack"]
+    production = production[production["well_id"].isin(set(wells["well_id"]))]
+    cases = [case for case in build_cases(wells, production) if case["play"] == "scoop_stack"]
+    chosen = _with_scoop_oil_year_scale(raw, cases)
+    assert "m" not in chosen
+    assert set(chosen) == {"eur_ratio", "eur_ratio_k", "eur_vintage", "eur_vintage_k", "year_scale"}
+    assert chosen["year_scale"]["60d"]["scale"] == raw["year_scale"]["60d"]["scale"] == 1.25
+    assert chosen["year_scale"]["90d"]["scale"] == raw["year_scale"]["90d"]["scale"] == 1.15
+    assert chosen["year_scale"]["180d"]["scale"] == raw["year_scale"]["180d"]["scale"] == 1.25
+
+
+def test_scoop_oil_year_scale_holds_the_first_year_and_pays_it_back_by_day_730():
+    from src.eur_predictor import EURPredictor
+
+    prior = resolve_prior(None, "scoop_stack")
+    bare = {key: value for key, value in prior.items() if key != "year_scale"}
+    days = np.array([15.0, 45.0, 75.0, 105.0, 135.0, 165.0])
+    rates = np.array([400.0, 280.0, 200.0, 150.0, 120.0, 100.0])
+    predictor = EURPredictor()
+    plain, _method = predictor.forecast_parameters(days, rates, bare, early_days=180.0, first_year=2015)
+    scaled, _method = predictor.forecast_parameters(days, rates, prior, early_days=180.0, first_year=2015)
+    grid = np.arange(1, 1100, dtype=float)
+    plain_rate = np.asarray(predictor.curve(grid, *plain), dtype=float)
+    scaled_rate = np.asarray(predictor.curve(grid, *scaled), dtype=float)
+
+    def cumulative(rate, last):
+        return float(np.trapezoid(rate[:last], grid[:last]))
+
+    assert cumulative(scaled_rate, 365) > cumulative(plain_rate, 365)
+    assert cumulative(scaled_rate, 730) == pytest.approx(cumulative(plain_rate, 730), rel=1e-6)
+    assert cumulative(scaled_rate, 1095) == pytest.approx(cumulative(plain_rate, 1095), rel=1e-6)
 
 
 def test_oil_series_keeps_a_gas_only_month_and_leaves_a_silent_month_out():

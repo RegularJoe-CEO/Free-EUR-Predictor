@@ -21,6 +21,9 @@ EXPECTED_WELLS = {
 }
 MAIN_WELL_IDS = Path(__file__).parent / "fixtures" / "main_well_ids.json"
 MAIN_SCOREBOARD = Path(__file__).parent / "fixtures" / "scoreboard_main_1bd6d02.csv"
+# Modified Arps, Duong, and SEPD rows from the first board built on the pinned
+# Haswell OpenBLAS kernel. The SkylakeX kernel rounded a few Arps fits differently.
+BASELINE_SCOREBOARD = Path(__file__).parent / "fixtures" / "scoreboard_baselines_haswell.csv"
 SCOREBOARD = ROOT / "backtest" / "results" / "scoreboard.csv"
 MAX_REGRESSION_POINTS = 2.0
 
@@ -38,7 +41,7 @@ def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
 
     The gas and water rows in the old fixture were preserved from an earlier
     scorer. The from-scratch board is checked by regenerating it in CI.
-    Modified Arps, Duong, and SEPD stay on the previous oil numbers.
+    Modified Arps, Duong, and SEPD stay on the pinned-kernel oil numbers.
     """
     main = _stream_frame(pd.read_csv(MAIN_SCOREBOARD))
     current = _stream_frame(pd.read_csv(SCOREBOARD))
@@ -60,7 +63,10 @@ def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
     assert worse.empty, worse[
         ["stream", "play", "fit_window", "target", "median_abs_pct_error_main", "median_abs_pct_error_now"]
     ].to_string(index=False)
-    baselines = merged[merged["model"] != "current_app"]
+    pinned = _stream_frame(pd.read_csv(BASELINE_SCOREBOARD))
+    pinned = pinned[pinned["stream"] == "oil"]
+    baselines = pinned.merge(current, on=keys, suffixes=("_main", "_now"))
+    assert len(baselines) == len(pinned) == int((current["model"] != "current_app").sum())
     for column in (
         "n_wells",
         "n_scored",
@@ -145,6 +151,17 @@ def test_new_play_sample_target_caps_a_vintage_at_the_120_well_floor():
     for well in picked:
         by_year[well["first_year"]] = by_year.get(well["first_year"], 0) + 1
     assert by_year == {year: 20 for year in range(2012, 2018)}
+
+
+def test_legacy_guess_below_the_qi_bound_uses_the_one_point_prior():
+    from backtest.legacy import legacy_params, legacy_prior
+
+    days = [15.5, 45.5, 75.5]
+    rates = [0.000967741935483871, 0.0008, 0.0005]
+    assert legacy_params(days, rates) == pytest.approx(legacy_prior(days[0], rates[0]))
+    # A guess already inside the bounds still takes the curve fit.
+    ordinary = legacy_params([15.0, 45.0, 75.0], [800.0, 500.0, 320.0])
+    assert ordinary == pytest.approx([1.02180102e03, 1.65417602e-02, 1.13041662e-01])
 
 
 def test_rising_two_point_window_uses_the_legacy_prior():

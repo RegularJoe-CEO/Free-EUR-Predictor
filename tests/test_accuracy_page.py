@@ -44,8 +44,6 @@ def test_gas_and_water_tables_match_the_scoreboard():
 
 
 def test_oil_board_has_no_cell_behind_a_scored_baseline():
-    """The tuned plays stay ahead. On SCOOP/STACK, Duong still wins 180-day 12-month oil."""
+    """No oil cell trails a scored baseline, including SCOOP/STACK at 180-day 12 months."""
     table = losses()
-    assert list(table.itertuples(index=False, name=None)) == [
-        ("SCOOP/STACK", "180 days", "12-month oil", "10.2%", "Duong", "8.7%"),
-    ]
+    assert list(table.itertuples(index=False, name=None)) == []
