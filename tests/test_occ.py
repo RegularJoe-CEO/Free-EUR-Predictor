@@ -344,7 +344,7 @@ def test_shipped_scoop_prior_chooses_the_year_scale_without_a_curve_key():
     cases = [case for case in build_cases(wells, production) if case["play"] == "scoop_stack"]
     chosen = _with_scoop_oil_year_scale(raw, cases)
     assert "m" not in chosen
-    assert set(chosen) == {"eur_ratio", "eur_ratio_k", "year_scale"}
+    assert set(chosen) == {"eur_ratio", "eur_ratio_k", "eur_vintage", "eur_vintage_k", "year_scale"}
     assert chosen["year_scale"]["60d"]["scale"] == raw["year_scale"]["60d"]["scale"] == 1.25
     assert chosen["year_scale"]["90d"]["scale"] == raw["year_scale"]["90d"]["scale"] == 1.15
     assert chosen["year_scale"]["180d"]["scale"] == raw["year_scale"]["180d"]["scale"] == 1.25
