@@ -21,6 +21,9 @@ EXPECTED_WELLS = {
 }
 MAIN_WELL_IDS = Path(__file__).parent / "fixtures" / "main_well_ids.json"
 MAIN_SCOREBOARD = Path(__file__).parent / "fixtures" / "scoreboard_main_1bd6d02.csv"
+# Modified Arps, Duong, and SEPD rows from the first board built on the pinned
+# Haswell OpenBLAS kernel. The SkylakeX kernel rounded a few Arps fits differently.
+BASELINE_SCOREBOARD = Path(__file__).parent / "fixtures" / "scoreboard_baselines_haswell.csv"
 SCOREBOARD = ROOT / "backtest" / "results" / "scoreboard.csv"
 MAX_REGRESSION_POINTS = 2.0
 
@@ -36,7 +39,7 @@ def _stream_frame(frame):
 def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
     """Flow adoption may move a current-app cell, and not by more than 2 points.
 
-    Modified Arps, Duong, and SEPD stay on main's numbers in every stream.
+    Modified Arps, Duong, and SEPD stay on the pinned-kernel numbers in every stream.
     """
     main = _stream_frame(pd.read_csv(MAIN_SCOREBOARD))
     current = _stream_frame(pd.read_csv(SCOREBOARD))
@@ -53,7 +56,9 @@ def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
     assert worse.empty, worse[
         ["stream", "play", "fit_window", "target", "median_abs_pct_error_main", "median_abs_pct_error_now"]
     ].to_string(index=False)
-    baselines = merged[merged["model"] != "current_app"]
+    pinned = _stream_frame(pd.read_csv(BASELINE_SCOREBOARD))
+    baselines = pinned.merge(current, on=keys, suffixes=("_main", "_now"))
+    assert len(baselines) == len(pinned) == int((current["model"] != "current_app").sum())
     for column in (
         "n_wells",
         "n_scored",
