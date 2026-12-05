@@ -17,7 +17,7 @@ dj_basin,180d,36m,120,38.32,27.77,-25.61,True,False
 dj_basin,180d,eur,108,36.04,51.01,-50.68,False,False
 bone_spring,30d,36m,222,56.59,62.0,-44.73,False,False
 bone_spring,30d,eur,215,64.67,73.35,-64.2,False,False
-bone_spring,60d,36m,222,43.23,45.63,-39.18,False,False
+bone_spring,60d,36m,222,43.24,45.63,-39.18,False,False
 bone_spring,60d,eur,215,51.73,62.67,-60.97,False,False
 bone_spring,90d,36m,222,37.1,40.47,-34.03,False,False
 bone_spring,90d,eur,215,47.33,58.33,-55.6,False,False
@@ -56,10 +56,10 @@ three_forks,90d,eur,120,45.04,67.85,-67.85,False,False
 three_forks,180d,36m,120,25.69,26.06,-20.07,False,False
 three_forks,180d,eur,120,41.69,56.14,-56.14,False,False
 scoop_stack,30d,36m,239,69.48,78.08,-74.89,False,False
-scoop_stack,30d,eur,238,73.58,86.79,-86.79,False,False
+scoop_stack,30d,eur,238,73.58,86.32,-86.32,False,False
 scoop_stack,60d,36m,239,59.0,61.94,-61.67,False,False
-scoop_stack,60d,eur,238,75.38,81.29,-81.29,False,False
+scoop_stack,60d,eur,238,75.38,81.1,-81.1,False,False
 scoop_stack,90d,36m,239,46.3,53.56,-53.35,False,False
-scoop_stack,90d,eur,238,67.94,77.47,-77.47,False,False
+scoop_stack,90d,eur,238,67.94,77.32,-77.32,False,False
 scoop_stack,180d,36m,239,29.68,39.39,-39.23,False,False
-scoop_stack,180d,eur,238,57.74,71.65,-71.57,False,False
+scoop_stack,180d,eur,238,57.74,70.94,-70.82,False,False
