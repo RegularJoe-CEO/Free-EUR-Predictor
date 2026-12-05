@@ -1261,7 +1261,7 @@ All four models. Median absolute percent error, signed P10 and P90, and signed-m
 
 ## Gas and water
 
-Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines. A rising oil or water pair keeps the one-point prior, because that pair is not a decline. Casinghead gas month 2 is often above month 1, because the first month is short or gas is still climbing, so gas fits the legacy hyperbolic on both rates instead of the oil one-point Duong. SCOOP/STACK gas and water search a prior on the training wells. The oil default, a Duong with a shrunk toward 4 and m = 1.35, stays low on casinghead gas because gas declines more slowly as the gas/oil ratio rises. Oil for that play stays on the default curve plus its first-year scale. Oil and water shrink the post-window scale toward 1 by n/(n+8). When the gas search pins a window to the top of that grid, the extra scale stays at the shrunk value through day 365 and ramps to a late scale by day 730. Bone Spring gas can also hold a scale through day 365 and give that volume back by day 730. Every gas and water cell below is this held-out score. Water publishes the same flow-regime and flow-blend rows as oil and gas. No water cell is adopted. Gas adopts a flow blend only when the held-out gate clears.
+Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines. A rising oil or water pair keeps the one-point prior, because that pair is not a decline. Casinghead gas month 2 is often above month 1, because the first month is short or gas is still climbing, so gas fits the legacy hyperbolic on both rates instead of the oil one-point Duong. A gas well with one rate in a window of 60 days or longer uses a hyperbolic type curve pulled toward the training median rate, chosen on the other wells, instead of the play's late Duong profile. At 90 and 180 days a two-point water rise is fit as a hyperbolic. The 60-day water pair stays on the one-point prior. SCOOP/STACK gas and water search a prior on the training wells. The oil default, a Duong with a shrunk toward 4 and m = 1.35, stays low on casinghead gas because gas declines more slowly as the gas/oil ratio rises. Oil for that play stays on the default curve plus its first-year scale. Oil and water shrink the post-window scale toward 1 by n/(n+8). When the gas search pins a window to the top of that grid, the extra scale stays at the shrunk value through day 365 and ramps to a late scale by day 730. Bone Spring gas can also hold a scale through day 365 and give that volume back by day 730. Every gas and water cell below is this held-out score. Water publishes the same flow-regime and flow-blend rows as oil and gas. No water cell is adopted. Gas adopts a flow blend only when the held-out gate clears.
 
 Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.
 
@@ -1280,7 +1280,7 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | Bone Spring | 60d | 12-month | 33.6 | -8.9 | 32.8 | -14.6 | yes |
 | Bone Spring | 60d | 24-month | 39.5 | -4.8 | 39.6 | -6.5 |  |
 | Bone Spring | 60d | 36-month | 43.2 | 0.9 | 42.8 | -1.2 | yes |
-| Bone Spring | 60d | EUR | 51.7 | -12.9 | 99.5 | 76.5 |  |
+| Bone Spring | 60d | EUR | 51.7 | -13.0 | 99.5 | 76.5 |  |
 | Bone Spring | 90d | 12-month | 24.6 | -3.3 | 25.1 | -6.5 |  |
 | Bone Spring | 90d | 24-month | 33.3 | -21.6 | 36.3 | -4.5 |  |
 | Bone Spring | 90d | 36-month | 37.1 | -16.9 | 46.0 | 3.5 |  |
@@ -1293,66 +1293,66 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | Wolfcamp | 30d | 24-month | 47.4 | -29.6 | n/a | n/a |  |
 | Wolfcamp | 30d | 36-month | 47.8 | -28.8 | n/a | n/a |  |
 | Wolfcamp | 30d | EUR | 53.9 | -31.0 | n/a | n/a |  |
-| Wolfcamp | 60d | 12-month | 40.3 | -18.3 | 42.4 | -9.8 |  |
-| Wolfcamp | 60d | 24-month | 45.2 | -30.4 | 50.9 | 3.0 |  |
-| Wolfcamp | 60d | 36-month | 49.8 | -37.4 | 56.9 | 13.8 |  |
-| Wolfcamp | 60d | EUR | 59.1 | -43.5 | 106.4 | 106.4 |  |
-| Wolfcamp | 90d | 12-month | 27.8 | -16.6 | 27.3 | -0.4 | yes |
-| Wolfcamp | 90d | 24-month | 36.0 | -26.2 | 37.8 | 12.4 |  |
-| Wolfcamp | 90d | 36-month | 39.3 | -31.5 | 49.2 | 24.5 |  |
-| Wolfcamp | 90d | EUR | 51.5 | -35.2 | 118.0 | 118.0 |  |
-| Wolfcamp | 180d | 12-month | 14.6 | -9.1 | 14.0 | 4.1 | yes |
-| Wolfcamp | 180d | 24-month | 21.2 | -15.9 | 27.8 | 12.1 |  |
-| Wolfcamp | 180d | 36-month | 26.4 | -21.4 | 36.8 | 19.3 |  |
-| Wolfcamp | 180d | EUR | 40.1 | -27.2 | 94.2 | 83.6 |  |
+| Wolfcamp | 60d | 12-month | 40.6 | -19.3 | 42.4 | -9.8 |  |
+| Wolfcamp | 60d | 24-month | 44.9 | -32.5 | 50.9 | 3.0 |  |
+| Wolfcamp | 60d | 36-month | 48.9 | -38.3 | 56.9 | 13.8 |  |
+| Wolfcamp | 60d | EUR | 58.3 | -44.5 | 106.4 | 106.4 |  |
+| Wolfcamp | 90d | 12-month | 28.1 | -17.1 | 27.3 | -0.4 | yes |
+| Wolfcamp | 90d | 24-month | 36.7 | -26.2 | 37.8 | 12.4 |  |
+| Wolfcamp | 90d | 36-month | 39.6 | -32.2 | 49.2 | 24.5 |  |
+| Wolfcamp | 90d | EUR | 51.9 | -37.8 | 118.0 | 118.0 |  |
+| Wolfcamp | 180d | 12-month | 14.6 | -9.3 | 14.0 | 4.1 | yes |
+| Wolfcamp | 180d | 24-month | 20.9 | -15.9 | 27.8 | 12.1 |  |
+| Wolfcamp | 180d | 36-month | 26.3 | -21.7 | 36.8 | 19.3 |  |
+| Wolfcamp | 180d | EUR | 40.1 | -27.8 | 94.2 | 83.6 |  |
 | Eagle Ford | 30d | 12-month | 40.9 | -26.7 | n/a | n/a |  |
 | Eagle Ford | 30d | 24-month | 43.2 | -25.9 | n/a | n/a |  |
 | Eagle Ford | 30d | 36-month | 41.9 | -23.5 | n/a | n/a |  |
-| Eagle Ford | 30d | EUR | 41.7 | -24.4 | n/a | n/a |  |
+| Eagle Ford | 30d | EUR | 41.4 | -24.4 | n/a | n/a |  |
 | Eagle Ford | 60d | 12-month | 26.6 | -11.2 | 33.9 | 7.9 |  |
 | Eagle Ford | 60d | 24-month | 31.3 | -10.3 | 55.4 | 31.0 |  |
 | Eagle Ford | 60d | 36-month | 36.2 | -8.9 | 69.8 | 45.2 |  |
-| Eagle Ford | 60d | EUR | 43.8 | -3.0 | 167.9 | 167.9 |  |
+| Eagle Ford | 60d | EUR | 44.1 | -3.0 | 167.9 | 167.9 |  |
 | Eagle Ford | 90d | 12-month | 21.7 | -6.9 | 31.0 | 11.6 |  |
 | Eagle Ford | 90d | 24-month | 27.3 | -7.0 | 51.0 | 29.3 |  |
 | Eagle Ford | 90d | 36-month | 31.6 | -4.5 | 59.9 | 37.6 |  |
-| Eagle Ford | 90d | EUR | 40.8 | -5.0 | 146.2 | 146.2 |  |
+| Eagle Ford | 90d | EUR | 40.7 | -5.0 | 146.2 | 146.2 |  |
 | Eagle Ford | 180d | 12-month | 11.8 | -1.6 | 13.2 | 2.6 |  |
 | Eagle Ford | 180d | 24-month | 21.0 | -1.3 | 30.0 | 5.0 |  |
 | Eagle Ford | 180d | 36-month | 27.0 | -2.1 | 39.6 | 9.5 |  |
-| Eagle Ford | 180d | EUR | 37.4 | 0.5 | 81.0 | -0.1 |  |
+| Eagle Ford | 180d | EUR | 37.5 | 0.4 | 81.0 | -0.1 |  |
 | Middle Bakken | 30d | 12-month | 39.6 | -17.2 | n/a | n/a |  |
 | Middle Bakken | 30d | 24-month | 39.5 | -19.3 | n/a | n/a |  |
 | Middle Bakken | 30d | 36-month | 40.7 | -22.1 | n/a | n/a |  |
-| Middle Bakken | 30d | EUR | 50.4 | -39.7 | n/a | n/a |  |
-| Middle Bakken | 60d | 12-month | 29.2 | -6.3 | 27.3 | -4.4 | yes |
-| Middle Bakken | 60d | 24-month | 46.7 | -13.6 | 40.0 | -9.0 | yes |
-| Middle Bakken | 60d | 36-month | 48.3 | -16.0 | 46.9 | -10.4 | yes |
-| Middle Bakken | 60d | EUR | 52.3 | -21.9 | 87.7 | -55.1 |  |
-| Middle Bakken | 90d | 12-month | 26.9 | -0.1 | 26.1 | 1.7 | yes |
-| Middle Bakken | 90d | 24-month | 40.8 | 0.1 | 39.2 | 1.6 | yes |
-| Middle Bakken | 90d | 36-month | 48.6 | -7.2 | 46.4 | -2.0 | yes |
-| Middle Bakken | 90d | EUR | 50.2 | -18.5 | 83.6 | -43.5 |  |
+| Middle Bakken | 30d | EUR | 50.5 | -38.1 | n/a | n/a |  |
+| Middle Bakken | 60d | 12-month | 28.1 | -4.7 | 27.3 | -4.4 | yes |
+| Middle Bakken | 60d | 24-month | 42.2 | -10.9 | 40.0 | -9.0 | yes |
+| Middle Bakken | 60d | 36-month | 46.9 | -11.8 | 46.9 | -10.4 |  |
+| Middle Bakken | 60d | EUR | 51.0 | -14.7 | 87.7 | -55.1 |  |
+| Middle Bakken | 90d | 12-month | 26.8 | 1.9 | 26.1 | 1.7 | yes |
+| Middle Bakken | 90d | 24-month | 40.0 | 0.9 | 39.2 | 1.6 | yes |
+| Middle Bakken | 90d | 36-month | 47.4 | -5.1 | 46.4 | -2.0 | yes |
+| Middle Bakken | 90d | EUR | 50.2 | -16.1 | 83.6 | -43.5 |  |
 | Middle Bakken | 180d | 12-month | 14.7 | 8.5 | 15.3 | 10.0 |  |
 | Middle Bakken | 180d | 24-month | 30.2 | 6.3 | 31.7 | 9.0 |  |
 | Middle Bakken | 180d | 36-month | 42.6 | 5.8 | 42.0 | 7.8 | yes |
-| Middle Bakken | 180d | EUR | 52.8 | -6.5 | 82.8 | -44.9 |  |
+| Middle Bakken | 180d | EUR | 52.0 | -4.7 | 82.8 | -44.9 |  |
 | Three Forks | 30d | 12-month | 45.5 | -4.4 | n/a | n/a |  |
 | Three Forks | 30d | 24-month | 45.2 | -9.7 | n/a | n/a |  |
 | Three Forks | 30d | 36-month | 41.2 | -3.7 | n/a | n/a |  |
-| Three Forks | 30d | EUR | 48.2 | -18.3 | n/a | n/a |  |
-| Three Forks | 60d | 12-month | 34.0 | -12.0 | 40.2 | 6.4 |  |
-| Three Forks | 60d | 24-month | 40.3 | -28.0 | 61.2 | 10.0 |  |
-| Three Forks | 60d | 36-month | 45.0 | -33.8 | 65.6 | 7.1 |  |
-| Three Forks | 60d | EUR | 52.3 | -40.5 | 92.2 | -2.3 |  |
-| Three Forks | 90d | 12-month | 30.8 | -1.6 | 37.0 | 19.0 |  |
-| Three Forks | 90d | 24-month | 33.2 | -18.2 | 43.0 | 10.1 |  |
-| Three Forks | 90d | 36-month | 36.5 | -24.6 | 50.4 | 6.9 |  |
-| Three Forks | 90d | EUR | 45.5 | -38.4 | 86.4 | -17.2 |  |
+| Three Forks | 30d | EUR | 48.0 | -17.4 | n/a | n/a |  |
+| Three Forks | 60d | 12-month | 29.6 | -6.5 | 40.2 | 6.4 |  |
+| Three Forks | 60d | 24-month | 36.1 | -23.2 | 61.2 | 10.0 |  |
+| Three Forks | 60d | 36-month | 40.1 | -28.2 | 65.6 | 7.1 |  |
+| Three Forks | 60d | EUR | 47.5 | -36.5 | 92.2 | -2.3 |  |
+| Three Forks | 90d | 12-month | 29.9 | 1.3 | 37.0 | 19.0 |  |
+| Three Forks | 90d | 24-month | 31.9 | -16.9 | 43.0 | 10.1 |  |
+| Three Forks | 90d | 36-month | 35.4 | -22.1 | 50.4 | 6.9 |  |
+| Three Forks | 90d | EUR | 43.9 | -36.0 | 86.4 | -17.2 |  |
 | Three Forks | 180d | 12-month | 13.2 | 1.1 | 16.7 | 13.1 |  |
 | Three Forks | 180d | 24-month | 20.5 | -7.7 | 27.2 | 13.4 |  |
 | Three Forks | 180d | 36-month | 25.7 | -11.6 | 37.1 | 12.1 |  |
-| Three Forks | 180d | EUR | 41.4 | -21.4 | 80.2 | -27.7 |  |
+| Three Forks | 180d | EUR | 42.3 | -20.3 | 80.2 | -27.7 |  |
 | Midland | 30d | 12-month | 39.2 | -11.4 | n/a | n/a |  |
 | Midland | 30d | 24-month | 42.2 | -14.7 | n/a | n/a |  |
 | Midland | 30d | 36-month | 43.6 | -19.3 | n/a | n/a |  |
@@ -1389,20 +1389,20 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | SCOOP/STACK | 30d | 24-month | 51.4 | -25.4 | n/a | n/a |  |
 | SCOOP/STACK | 30d | 36-month | 50.9 | -27.3 | n/a | n/a |  |
 | SCOOP/STACK | 30d | EUR | 49.0 | -29.6 | n/a | n/a |  |
-| SCOOP/STACK | 60d | 12-month | 31.8 | -18.6 | 27.5 | -10.3 | yes |
-| SCOOP/STACK | 60d | 24-month | 35.5 | -20.6 | 38.0 | -4.2 |  |
-| SCOOP/STACK | 60d | 36-month | 39.0 | -16.5 | 42.0 | 0.0 |  |
-| SCOOP/STACK | 60d | EUR | 62.2 | -26.4 | 92.0 | 76.9 |  |
-| SCOOP/STACK | 90d | 12-month | 23.4 | -17.0 | 24.1 | -1.8 |  |
-| SCOOP/STACK | 90d | 24-month | 30.5 | -19.6 | 37.0 | 4.4 |  |
-| SCOOP/STACK | 90d | 36-month | 31.7 | -19.8 | 43.7 | 10.7 |  |
-| SCOOP/STACK | 90d | EUR | 48.9 | -32.8 | 89.5 | 70.7 |  |
+| SCOOP/STACK | 60d | 12-month | 26.2 | -22.6 | 27.5 | -10.3 |  |
+| SCOOP/STACK | 60d | 24-month | 30.8 | -25.6 | 38.0 | -4.2 |  |
+| SCOOP/STACK | 60d | 36-month | 34.0 | -22.5 | 42.0 | 0.0 |  |
+| SCOOP/STACK | 60d | EUR | 50.1 | -31.9 | 92.0 | 76.9 |  |
+| SCOOP/STACK | 90d | 12-month | 22.0 | -17.9 | 24.1 | -1.8 |  |
+| SCOOP/STACK | 90d | 24-month | 27.2 | -22.2 | 37.0 | 4.4 |  |
+| SCOOP/STACK | 90d | 36-month | 29.0 | -20.8 | 43.7 | 10.7 |  |
+| SCOOP/STACK | 90d | EUR | 46.6 | -37.1 | 89.5 | 70.7 |  |
 | SCOOP/STACK | 180d | 12-month | 12.3 | -7.8 | 13.3 | 3.5 |  |
 | SCOOP/STACK | 180d | 24-month | 19.6 | -9.1 | 26.8 | 7.6 |  |
 | SCOOP/STACK | 180d | 36-month | 22.3 | -9.3 | 35.6 | 11.0 |  |
 | SCOOP/STACK | 180d | EUR | 39.5 | -26.3 | 76.6 | 50.7 |  |
 
-Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 36-month (43.2 vs 42.8); Wolfcamp 90d 12-month (27.8 vs 27.3); Wolfcamp 180d 12-month (14.6 vs 14.0); Middle Bakken 60d 12-month (29.2 vs 27.3); Middle Bakken 60d 24-month (46.7 vs 40.0); Middle Bakken 60d 36-month (48.3 vs 46.9); Middle Bakken 90d 12-month (26.9 vs 26.1); Middle Bakken 90d 24-month (40.8 vs 39.2); Middle Bakken 90d 36-month (48.6 vs 46.4); Middle Bakken 180d 36-month (42.6 vs 42.0); Midland 60d 12-month (31.4 vs 30.4); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (31.8 vs 27.5).
+Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 36-month (43.2 vs 42.8); Wolfcamp 90d 12-month (28.1 vs 27.3); Wolfcamp 180d 12-month (14.6 vs 14.0); Middle Bakken 60d 12-month (28.1 vs 27.3); Middle Bakken 60d 24-month (42.2 vs 40.0); Middle Bakken 90d 12-month (26.8 vs 26.1); Middle Bakken 90d 24-month (40.0 vs 39.2); Middle Bakken 90d 36-month (47.4 vs 46.4); Middle Bakken 180d 36-month (42.6 vs 42.0); Midland 60d 12-month (31.4 vs 30.4); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4).
 
 ### Gas
 
@@ -1440,24 +1440,24 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Wolfcamp | 30d | SEPD | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | flow regime | 238 | 238 | 83.2 | -83.2 |
 | Wolfcamp | 30d | flow blend | 238 | 238 | 47.8 | -28.8 |
-| Wolfcamp | 60d | current app | 238 | 238 | 49.8 | -37.4 |
+| Wolfcamp | 60d | current app | 238 | 238 | 48.9 | -38.3 |
 | Wolfcamp | 60d | modified Arps | 238 | 217 | 56.9 | 13.8 |
 | Wolfcamp | 60d | Duong | 238 | 0 | n/a | n/a |
 | Wolfcamp | 60d | SEPD | 238 | 0 | n/a | n/a |
 | Wolfcamp | 60d | flow regime | 238 | 238 | 62.1 | -60.6 |
-| Wolfcamp | 60d | flow blend | 238 | 238 | 49.8 | -37.7 |
-| Wolfcamp | 90d | current app | 238 | 238 | 39.3 | -31.5 |
+| Wolfcamp | 60d | flow blend | 238 | 238 | 48.9 | -38.3 |
+| Wolfcamp | 90d | current app | 238 | 238 | 39.6 | -32.2 |
 | Wolfcamp | 90d | modified Arps | 238 | 228 | 49.2 | 24.5 |
 | Wolfcamp | 90d | Duong | 238 | 215 | 51.2 | 19.4 |
 | Wolfcamp | 90d | SEPD | 238 | 215 | 50.0 | 30.8 |
 | Wolfcamp | 90d | flow regime | 238 | 238 | 48.1 | -41.5 |
-| Wolfcamp | 90d | flow blend | 238 | 238 | 39.3 | -31.5 |
-| Wolfcamp | 180d | current app | 238 | 238 | 26.4 | -21.4 |
+| Wolfcamp | 90d | flow blend | 238 | 238 | 40.8 | -31.7 |
+| Wolfcamp | 180d | current app | 238 | 238 | 26.3 | -21.7 |
 | Wolfcamp | 180d | modified Arps | 238 | 237 | 36.8 | 19.3 |
 | Wolfcamp | 180d | Duong | 238 | 235 | 32.9 | 7.7 |
 | Wolfcamp | 180d | SEPD | 238 | 235 | 39.5 | 21.6 |
 | Wolfcamp | 180d | flow regime | 238 | 238 | 27.1 | -17.6 |
-| Wolfcamp | 180d | flow blend | 238 | 238 | 26.3 | -20.7 |
+| Wolfcamp | 180d | flow blend | 238 | 238 | 26.0 | -21.0 |
 | Eagle Ford | 30d | current app | 239 | 239 | 41.9 | -23.5 |
 | Eagle Ford | 30d | modified Arps | 239 | 0 | n/a | n/a |
 | Eagle Ford | 30d | Duong | 239 | 0 | n/a | n/a |
@@ -1487,19 +1487,19 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Middle Bakken | 30d | Duong | 120 | 0 | n/a | n/a |
 | Middle Bakken | 30d | SEPD | 120 | 0 | n/a | n/a |
 | Middle Bakken | 30d | flow regime | 120 | 120 | 59.3 | -57.7 |
-| Middle Bakken | 30d | flow blend | 120 | 120 | 40.7 | -22.1 |
-| Middle Bakken | 60d | current app | 120 | 120 | 48.3 | -16.0 |
+| Middle Bakken | 30d | flow blend | 120 | 120 | 40.8 | -23.0 |
+| Middle Bakken | 60d | current app | 120 | 120 | 46.9 | -11.8 |
 | Middle Bakken | 60d | modified Arps | 120 | 110 | 46.9 | -10.4 |
 | Middle Bakken | 60d | Duong | 120 | 0 | n/a | n/a |
 | Middle Bakken | 60d | SEPD | 120 | 0 | n/a | n/a |
 | Middle Bakken | 60d | flow regime | 120 | 120 | 43.4 | -31.0 |
-| Middle Bakken | 60d | flow blend | 120 | 120 | 48.4 | -13.8 |
-| Middle Bakken | 90d | current app | 120 | 120 | 48.6 | -7.2 |
+| Middle Bakken | 60d | flow blend | 120 | 120 | 46.8 | -11.6 |
+| Middle Bakken | 90d | current app | 120 | 120 | 47.4 | -5.1 |
 | Middle Bakken | 90d | modified Arps | 120 | 114 | 46.4 | -2.0 |
 | Middle Bakken | 90d | Duong | 120 | 110 | 49.5 | -4.4 |
 | Middle Bakken | 90d | SEPD | 120 | 110 | 55.1 | -0.4 |
 | Middle Bakken | 90d | flow regime | 120 | 120 | 34.5 | -21.3 |
-| Middle Bakken | 90d | flow blend | 120 | 120 | 41.7 | -3.6 |
+| Middle Bakken | 90d | flow blend | 120 | 120 | 41.7 | -2.5 |
 | Middle Bakken | 180d | current app | 120 | 120 | 42.6 | 5.8 |
 | Middle Bakken | 180d | modified Arps | 120 | 120 | 42.0 | 7.8 |
 | Middle Bakken | 180d | Duong | 120 | 120 | 40.0 | 13.3 |
@@ -1512,24 +1512,24 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Three Forks | 30d | SEPD | 120 | 0 | n/a | n/a |
 | Three Forks | 30d | flow regime | 120 | 120 | 62.4 | -61.0 |
 | Three Forks | 30d | flow blend | 120 | 120 | 43.7 | -8.9 |
-| Three Forks | 60d | current app | 120 | 120 | 45.0 | -33.8 |
+| Three Forks | 60d | current app | 120 | 120 | 40.1 | -28.2 |
 | Three Forks | 60d | modified Arps | 120 | 110 | 65.6 | 7.1 |
 | Three Forks | 60d | Duong | 120 | 0 | n/a | n/a |
 | Three Forks | 60d | SEPD | 120 | 0 | n/a | n/a |
 | Three Forks | 60d | flow regime | 120 | 120 | 44.6 | -25.0 |
-| Three Forks | 60d | flow blend | 120 | 120 | 45.0 | -33.8 |
-| Three Forks | 90d | current app | 120 | 120 | 36.5 | -24.6 |
+| Three Forks | 60d | flow blend | 120 | 120 | 40.1 | -28.2 |
+| Three Forks | 90d | current app | 120 | 120 | 35.4 | -22.1 |
 | Three Forks | 90d | modified Arps | 120 | 115 | 50.4 | 6.9 |
 | Three Forks | 90d | Duong | 120 | 108 | 41.9 | 18.8 |
 | Three Forks | 90d | SEPD | 120 | 108 | 53.3 | 23.5 |
 | Three Forks | 90d | flow regime | 120 | 120 | 34.9 | -12.5 |
-| Three Forks | 90d | flow blend | 120 | 120 | 35.6 | -24.5 |
+| Three Forks | 90d | flow blend | 120 | 120 | 35.2 | -22.1 |
 | Three Forks | 180d | current app | 120 | 120 | 25.7 | -11.6 |
 | Three Forks | 180d | modified Arps | 120 | 120 | 37.1 | 12.1 |
 | Three Forks | 180d | Duong | 120 | 119 | 42.7 | 24.1 |
 | Three Forks | 180d | SEPD | 120 | 119 | 44.8 | 17.6 |
 | Three Forks | 180d | flow regime | 120 | 120 | 30.4 | -2.4 |
-| Three Forks | 180d | flow blend | 120 | 120 | 20.6 | -8.5 |
+| Three Forks | 180d | flow blend | 120 | 120 | 20.2 | -8.0 |
 | Midland | 30d | current app | 240 | 240 | 43.6 | -19.3 |
 | Midland | 30d | modified Arps | 240 | 0 | n/a | n/a |
 | Midland | 30d | Duong | 240 | 0 | n/a | n/a |
@@ -1584,18 +1584,18 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | SCOOP/STACK | 30d | SEPD | 240 | 0 | n/a | n/a |
 | SCOOP/STACK | 30d | flow regime | 240 | 239 | 82.2 | -82.2 |
 | SCOOP/STACK | 30d | flow blend | 240 | 239 | 51.6 | -27.3 |
-| SCOOP/STACK | 60d | current app | 240 | 239 | 39.0 | -16.5 |
+| SCOOP/STACK | 60d | current app | 240 | 239 | 34.0 | -22.5 |
 | SCOOP/STACK | 60d | modified Arps | 240 | 209 | 42.0 | 0.0 |
 | SCOOP/STACK | 60d | Duong | 240 | 0 | n/a | n/a |
 | SCOOP/STACK | 60d | SEPD | 240 | 0 | n/a | n/a |
 | SCOOP/STACK | 60d | flow regime | 240 | 239 | 53.3 | -53.1 |
-| SCOOP/STACK | 60d | flow blend | 240 | 239 | 39.0 | -16.5 |
-| SCOOP/STACK | 90d | current app | 240 | 239 | 31.7 | -19.8 |
+| SCOOP/STACK | 60d | flow blend | 240 | 239 | 34.0 | -22.5 |
+| SCOOP/STACK | 90d | current app | 240 | 239 | 29.0 | -20.8 |
 | SCOOP/STACK | 90d | modified Arps | 240 | 232 | 43.7 | 10.7 |
 | SCOOP/STACK | 90d | Duong | 240 | 207 | 37.2 | -14.4 |
 | SCOOP/STACK | 90d | SEPD | 240 | 207 | 46.3 | 17.5 |
 | SCOOP/STACK | 90d | flow regime | 240 | 239 | 41.2 | -38.6 |
-| SCOOP/STACK | 90d | flow blend | 240 | 239 | 31.7 | -19.8 |
+| SCOOP/STACK | 90d | flow blend | 240 | 239 | 29.0 | -20.8 |
 | SCOOP/STACK | 180d | current app | 240 | 239 | 22.3 | -9.3 |
 | SCOOP/STACK | 180d | modified Arps | 240 | 239 | 35.6 | 11.0 |
 | SCOOP/STACK | 180d | Duong | 240 | 232 | 27.2 | -11.3 |
@@ -1613,7 +1613,7 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Bone Spring | 30d | SEPD | 222 | 0 | n/a | n/a |
 | Bone Spring | 30d | flow regime | 222 | 215 | 96.8 | -96.8 |
 | Bone Spring | 30d | flow blend | 222 | 215 | 64.8 | -39.5 |
-| Bone Spring | 60d | current app | 222 | 215 | 51.7 | -12.9 |
+| Bone Spring | 60d | current app | 222 | 215 | 51.7 | -13.0 |
 | Bone Spring | 60d | modified Arps | 222 | 208 | 99.5 | 76.5 |
 | Bone Spring | 60d | Duong | 222 | 0 | n/a | n/a |
 | Bone Spring | 60d | SEPD | 222 | 0 | n/a | n/a |
@@ -1630,103 +1630,103 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Bone Spring | 180d | Duong | 222 | 215 | 78.7 | -14.2 |
 | Bone Spring | 180d | SEPD | 222 | 215 | 237.0 | 237.0 |
 | Bone Spring | 180d | flow regime | 222 | 215 | 61.7 | -61.7 |
-| Bone Spring | 180d | flow blend | 222 | 215 | 47.1 | -16.0 |
+| Bone Spring | 180d | flow blend | 222 | 215 | 47.1 | -16.1 |
 | Wolfcamp | 30d | current app | 238 | 229 | 53.9 | -31.0 |
 | Wolfcamp | 30d | modified Arps | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | Duong | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | SEPD | 238 | 0 | n/a | n/a |
 | Wolfcamp | 30d | flow regime | 238 | 229 | 96.5 | -96.5 |
 | Wolfcamp | 30d | flow blend | 238 | 229 | 53.9 | -31.0 |
-| Wolfcamp | 60d | current app | 238 | 229 | 59.1 | -43.5 |
+| Wolfcamp | 60d | current app | 238 | 229 | 58.3 | -44.5 |
 | Wolfcamp | 60d | modified Arps | 238 | 209 | 106.4 | 106.4 |
 | Wolfcamp | 60d | Duong | 238 | 0 | n/a | n/a |
 | Wolfcamp | 60d | SEPD | 238 | 0 | n/a | n/a |
 | Wolfcamp | 60d | flow regime | 238 | 229 | 82.6 | -81.6 |
-| Wolfcamp | 60d | flow blend | 238 | 229 | 59.4 | -44.5 |
-| Wolfcamp | 90d | current app | 238 | 229 | 51.5 | -35.2 |
+| Wolfcamp | 60d | flow blend | 238 | 229 | 58.3 | -44.5 |
+| Wolfcamp | 90d | current app | 238 | 229 | 51.9 | -37.8 |
 | Wolfcamp | 90d | modified Arps | 238 | 219 | 118.0 | 118.0 |
 | Wolfcamp | 90d | Duong | 238 | 207 | 86.8 | -7.1 |
 | Wolfcamp | 90d | SEPD | 238 | 207 | 327.9 | 327.9 |
 | Wolfcamp | 90d | flow regime | 238 | 229 | 73.8 | -72.9 |
-| Wolfcamp | 90d | flow blend | 238 | 229 | 52.6 | -35.3 |
-| Wolfcamp | 180d | current app | 238 | 229 | 40.1 | -27.2 |
+| Wolfcamp | 90d | flow blend | 238 | 229 | 54.8 | -42.5 |
+| Wolfcamp | 180d | current app | 238 | 229 | 40.1 | -27.8 |
 | Wolfcamp | 180d | modified Arps | 238 | 228 | 94.2 | 83.6 |
 | Wolfcamp | 180d | Duong | 238 | 226 | 76.4 | -15.5 |
 | Wolfcamp | 180d | SEPD | 238 | 226 | 256.8 | 256.8 |
 | Wolfcamp | 180d | flow regime | 238 | 229 | 54.7 | -52.9 |
-| Wolfcamp | 180d | flow blend | 238 | 229 | 42.5 | -29.1 |
-| Eagle Ford | 30d | current app | 239 | 227 | 41.7 | -24.4 |
+| Wolfcamp | 180d | flow blend | 238 | 229 | 42.5 | -29.6 |
+| Eagle Ford | 30d | current app | 239 | 227 | 41.4 | -24.4 |
 | Eagle Ford | 30d | modified Arps | 239 | 0 | n/a | n/a |
 | Eagle Ford | 30d | Duong | 239 | 0 | n/a | n/a |
 | Eagle Ford | 30d | SEPD | 239 | 0 | n/a | n/a |
 | Eagle Ford | 30d | flow regime | 239 | 227 | 94.6 | -94.6 |
-| Eagle Ford | 30d | flow blend | 239 | 227 | 41.7 | -24.4 |
-| Eagle Ford | 60d | current app | 239 | 227 | 43.8 | -3.0 |
+| Eagle Ford | 30d | flow blend | 239 | 227 | 41.4 | -24.4 |
+| Eagle Ford | 60d | current app | 239 | 227 | 44.1 | -3.0 |
 | Eagle Ford | 60d | modified Arps | 239 | 226 | 167.9 | 167.9 |
 | Eagle Ford | 60d | Duong | 239 | 0 | n/a | n/a |
 | Eagle Ford | 60d | SEPD | 239 | 0 | n/a | n/a |
 | Eagle Ford | 60d | flow regime | 239 | 227 | 76.5 | -72.6 |
-| Eagle Ford | 60d | flow blend | 239 | 227 | 44.2 | -5.4 |
-| Eagle Ford | 90d | current app | 239 | 227 | 40.8 | -5.0 |
+| Eagle Ford | 60d | flow blend | 239 | 227 | 44.2 | -6.8 |
+| Eagle Ford | 90d | current app | 239 | 227 | 40.7 | -5.0 |
 | Eagle Ford | 90d | modified Arps | 239 | 226 | 146.2 | 146.2 |
 | Eagle Ford | 90d | Duong | 239 | 220 | 79.2 | -27.2 |
 | Eagle Ford | 90d | SEPD | 239 | 220 | 565.5 | 565.5 |
 | Eagle Ford | 90d | flow regime | 239 | 227 | 69.2 | -64.1 |
 | Eagle Ford | 90d | flow blend | 239 | 227 | 43.9 | -5.7 |
-| Eagle Ford | 180d | current app | 239 | 227 | 37.4 | 0.5 |
+| Eagle Ford | 180d | current app | 239 | 227 | 37.5 | 0.4 |
 | Eagle Ford | 180d | modified Arps | 239 | 227 | 81.0 | -0.1 |
 | Eagle Ford | 180d | Duong | 239 | 227 | 71.3 | -41.5 |
 | Eagle Ford | 180d | SEPD | 239 | 227 | 92.3 | 48.1 |
 | Eagle Ford | 180d | flow regime | 239 | 227 | 54.0 | -44.5 |
-| Eagle Ford | 180d | flow blend | 239 | 227 | 37.4 | 0.5 |
-| Middle Bakken | 30d | current app | 120 | 120 | 50.4 | -39.7 |
+| Eagle Ford | 180d | flow blend | 239 | 227 | 37.5 | 0.4 |
+| Middle Bakken | 30d | current app | 120 | 120 | 50.5 | -38.1 |
 | Middle Bakken | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | Middle Bakken | 30d | Duong | 120 | 0 | n/a | n/a |
 | Middle Bakken | 30d | SEPD | 120 | 0 | n/a | n/a |
 | Middle Bakken | 30d | flow regime | 120 | 120 | 88.3 | -88.3 |
-| Middle Bakken | 30d | flow blend | 120 | 120 | 50.4 | -39.7 |
-| Middle Bakken | 60d | current app | 120 | 120 | 52.3 | -21.9 |
+| Middle Bakken | 30d | flow blend | 120 | 120 | 50.0 | -38.1 |
+| Middle Bakken | 60d | current app | 120 | 120 | 51.0 | -14.7 |
 | Middle Bakken | 60d | modified Arps | 120 | 110 | 87.7 | -55.1 |
 | Middle Bakken | 60d | Duong | 120 | 0 | n/a | n/a |
 | Middle Bakken | 60d | SEPD | 120 | 0 | n/a | n/a |
 | Middle Bakken | 60d | flow regime | 120 | 120 | 70.2 | -69.4 |
-| Middle Bakken | 60d | flow blend | 120 | 120 | 51.6 | -26.6 |
-| Middle Bakken | 90d | current app | 120 | 120 | 50.2 | -18.5 |
+| Middle Bakken | 60d | flow blend | 120 | 120 | 51.1 | -18.6 |
+| Middle Bakken | 90d | current app | 120 | 120 | 50.2 | -16.1 |
 | Middle Bakken | 90d | modified Arps | 120 | 114 | 83.6 | -43.5 |
 | Middle Bakken | 90d | Duong | 120 | 110 | 89.9 | -56.3 |
 | Middle Bakken | 90d | SEPD | 120 | 110 | 95.6 | -22.2 |
 | Middle Bakken | 90d | flow regime | 120 | 120 | 61.2 | -60.1 |
-| Middle Bakken | 90d | flow blend | 120 | 120 | 49.1 | -25.4 |
-| Middle Bakken | 180d | current app | 120 | 120 | 52.8 | -6.5 |
+| Middle Bakken | 90d | flow blend | 120 | 120 | 48.9 | -20.5 |
+| Middle Bakken | 180d | current app | 120 | 120 | 52.0 | -4.7 |
 | Middle Bakken | 180d | modified Arps | 120 | 120 | 82.8 | -44.9 |
 | Middle Bakken | 180d | Duong | 120 | 120 | 84.1 | -34.4 |
 | Middle Bakken | 180d | SEPD | 120 | 120 | 91.7 | 5.8 |
 | Middle Bakken | 180d | flow regime | 120 | 120 | 56.8 | -54.5 |
-| Middle Bakken | 180d | flow blend | 120 | 120 | 44.3 | -16.7 |
-| Three Forks | 30d | current app | 120 | 120 | 48.2 | -18.3 |
+| Middle Bakken | 180d | flow blend | 120 | 120 | 43.8 | -16.3 |
+| Three Forks | 30d | current app | 120 | 120 | 48.0 | -17.4 |
 | Three Forks | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | Three Forks | 30d | Duong | 120 | 0 | n/a | n/a |
 | Three Forks | 30d | SEPD | 120 | 0 | n/a | n/a |
 | Three Forks | 30d | flow regime | 120 | 120 | 87.2 | -87.2 |
-| Three Forks | 30d | flow blend | 120 | 120 | 47.9 | -24.8 |
-| Three Forks | 60d | current app | 120 | 120 | 52.3 | -40.5 |
+| Three Forks | 30d | flow blend | 120 | 120 | 47.4 | -23.5 |
+| Three Forks | 60d | current app | 120 | 120 | 47.5 | -36.5 |
 | Three Forks | 60d | modified Arps | 120 | 110 | 92.2 | -2.3 |
 | Three Forks | 60d | Duong | 120 | 0 | n/a | n/a |
 | Three Forks | 60d | SEPD | 120 | 0 | n/a | n/a |
 | Three Forks | 60d | flow regime | 120 | 120 | 73.2 | -69.1 |
-| Three Forks | 60d | flow blend | 120 | 120 | 52.3 | -40.5 |
-| Three Forks | 90d | current app | 120 | 120 | 45.5 | -38.4 |
+| Three Forks | 60d | flow blend | 120 | 120 | 47.5 | -36.5 |
+| Three Forks | 90d | current app | 120 | 120 | 43.9 | -36.0 |
 | Three Forks | 90d | modified Arps | 120 | 115 | 86.4 | -17.2 |
 | Three Forks | 90d | Duong | 120 | 108 | 88.5 | -47.2 |
 | Three Forks | 90d | SEPD | 120 | 108 | 125.8 | 125.8 |
 | Three Forks | 90d | flow regime | 120 | 120 | 65.0 | -61.3 |
-| Three Forks | 90d | flow blend | 120 | 120 | 47.2 | -38.5 |
-| Three Forks | 180d | current app | 120 | 120 | 41.4 | -21.4 |
+| Three Forks | 90d | flow blend | 120 | 120 | 44.1 | -36.0 |
+| Three Forks | 180d | current app | 120 | 120 | 42.3 | -20.3 |
 | Three Forks | 180d | modified Arps | 120 | 120 | 80.2 | -27.7 |
 | Three Forks | 180d | Duong | 120 | 119 | 84.5 | -23.6 |
 | Three Forks | 180d | SEPD | 120 | 119 | 94.9 | 48.8 |
 | Three Forks | 180d | flow regime | 120 | 120 | 53.9 | -50.8 |
-| Three Forks | 180d | flow blend | 120 | 120 | 41.0 | -25.7 |
+| Three Forks | 180d | flow blend | 120 | 120 | 40.4 | -25.1 |
 | Midland | 30d | current app | 240 | 237 | 57.8 | -23.7 |
 | Midland | 30d | modified Arps | 240 | 0 | n/a | n/a |
 | Midland | 30d | Duong | 240 | 0 | n/a | n/a |
@@ -1781,18 +1781,18 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | SCOOP/STACK | 30d | SEPD | 240 | 0 | n/a | n/a |
 | SCOOP/STACK | 30d | flow regime | 240 | 238 | 88.9 | -88.9 |
 | SCOOP/STACK | 30d | flow blend | 240 | 238 | 49.3 | -31.1 |
-| SCOOP/STACK | 60d | current app | 240 | 238 | 62.2 | -26.4 |
+| SCOOP/STACK | 60d | current app | 240 | 238 | 50.1 | -31.9 |
 | SCOOP/STACK | 60d | modified Arps | 240 | 208 | 92.0 | 76.9 |
 | SCOOP/STACK | 60d | Duong | 240 | 0 | n/a | n/a |
 | SCOOP/STACK | 60d | SEPD | 240 | 0 | n/a | n/a |
 | SCOOP/STACK | 60d | flow regime | 240 | 238 | 64.7 | -64.5 |
-| SCOOP/STACK | 60d | flow blend | 240 | 238 | 62.2 | -26.4 |
-| SCOOP/STACK | 90d | current app | 240 | 238 | 48.9 | -32.8 |
+| SCOOP/STACK | 60d | flow blend | 240 | 238 | 50.1 | -31.9 |
+| SCOOP/STACK | 90d | current app | 240 | 238 | 46.6 | -37.1 |
 | SCOOP/STACK | 90d | modified Arps | 240 | 231 | 89.5 | 70.7 |
 | SCOOP/STACK | 90d | Duong | 240 | 206 | 71.2 | -37.9 |
 | SCOOP/STACK | 90d | SEPD | 240 | 206 | 250.2 | 250.2 |
 | SCOOP/STACK | 90d | flow regime | 240 | 238 | 55.7 | -55.3 |
-| SCOOP/STACK | 90d | flow blend | 240 | 238 | 48.9 | -32.8 |
+| SCOOP/STACK | 90d | flow blend | 240 | 238 | 46.6 | -37.1 |
 | SCOOP/STACK | 180d | current app | 240 | 238 | 39.5 | -26.3 |
 | SCOOP/STACK | 180d | modified Arps | 240 | 238 | 76.6 | 50.7 |
 | SCOOP/STACK | 180d | Duong | 240 | 231 | 64.0 | -38.5 |
@@ -1866,18 +1866,18 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | DJ Basin | 60d | SEPD | 120 | 0 | n/a | n/a |
 | DJ Basin | 60d | flow regime | 120 | 120 | 97.7 | 90.2 |
 | DJ Basin | 60d | flow blend | 120 | 120 | 56.9 | -4.9 |
-| DJ Basin | 90d | current app | 120 | 120 | 38.1 | 21.2 |
+| DJ Basin | 90d | current app | 120 | 120 | 38.1 | 27.5 |
 | DJ Basin | 90d | modified Arps | 120 | 119 | 38.7 | 29.2 |
 | DJ Basin | 90d | Duong | 120 | 103 | 54.6 | 49.4 |
 | DJ Basin | 90d | SEPD | 120 | 103 | 31.7 | 5.7 |
 | DJ Basin | 90d | flow regime | 120 | 120 | 76.1 | 63.7 |
-| DJ Basin | 90d | flow blend | 120 | 120 | 41.6 | 21.9 |
-| DJ Basin | 180d | current app | 120 | 120 | 28.1 | 6.3 |
+| DJ Basin | 90d | flow blend | 120 | 120 | 42.9 | 28.6 |
+| DJ Basin | 180d | current app | 120 | 120 | 28.1 | 7.8 |
 | DJ Basin | 180d | modified Arps | 120 | 120 | 28.6 | 9.9 |
 | DJ Basin | 180d | Duong | 120 | 118 | 38.7 | 28.9 |
 | DJ Basin | 180d | SEPD | 120 | 118 | 24.8 | -6.0 |
 | DJ Basin | 180d | flow regime | 120 | 120 | 31.4 | 13.5 |
-| DJ Basin | 180d | flow blend | 120 | 120 | 29.4 | 7.2 |
+| DJ Basin | 180d | flow blend | 120 | 120 | 29.4 | 8.5 |
 
 **late-life EUR.** Median absolute percent error and signed-median bias.
 
@@ -1943,18 +1943,18 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | DJ Basin | 60d | SEPD | 120 | 0 | n/a | n/a |
 | DJ Basin | 60d | flow regime | 120 | 112 | 94.3 | -46.0 |
 | DJ Basin | 60d | flow blend | 120 | 112 | 68.6 | -20.2 |
-| DJ Basin | 90d | current app | 120 | 112 | 50.6 | 19.8 |
+| DJ Basin | 90d | current app | 120 | 112 | 50.7 | 27.4 |
 | DJ Basin | 90d | modified Arps | 120 | 111 | 61.2 | -38.1 |
 | DJ Basin | 90d | Duong | 120 | 96 | 66.0 | -33.5 |
 | DJ Basin | 90d | SEPD | 120 | 96 | 61.1 | -46.8 |
 | DJ Basin | 90d | flow regime | 120 | 112 | 77.3 | -55.9 |
-| DJ Basin | 90d | flow blend | 120 | 112 | 50.2 | 18.9 |
-| DJ Basin | 180d | current app | 120 | 112 | 42.2 | 10.3 |
+| DJ Basin | 90d | flow blend | 120 | 112 | 50.0 | 26.5 |
+| DJ Basin | 180d | current app | 120 | 112 | 41.5 | 10.3 |
 | DJ Basin | 180d | modified Arps | 120 | 112 | 57.5 | -44.4 |
 | DJ Basin | 180d | Duong | 120 | 110 | 71.3 | -41.7 |
 | DJ Basin | 180d | SEPD | 120 | 110 | 61.8 | -47.9 |
 | DJ Basin | 180d | flow regime | 120 | 112 | 83.7 | -82.6 |
-| DJ Basin | 180d | flow blend | 120 | 112 | 46.0 | 5.3 |
+| DJ Basin | 180d | flow blend | 120 | 112 | 44.0 | 5.3 |
 
 A GOR variant, the oil forecast times gas/oil over the fit window, was scored on the same wells. It beat the direct gas fit on 10 of 64 36-month and late-life cells, which is not a win, so it is not in the app or the scoreboard.
 ## SCOOP/STACK

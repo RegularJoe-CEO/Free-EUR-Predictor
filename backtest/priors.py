@@ -2096,6 +2096,161 @@ def _with_one_anchor(prior, cases):
     return out
 
 
+def _gas_one_curve(case, b, de, scale):
+    """Daily hyperbolic type curve for one gas rate, and its horizon errors."""
+    predictor = EURPredictor()
+    t0 = float(np.asarray(case["t"], dtype=float)[0])
+    q0 = float(np.asarray(case["q"], dtype=float)[0]) * float(scale)
+    di = dmin_per_day(float(de))
+    qi = q0 * (1.0 + b * di * t0) ** (1.0 / b)
+    grid = np.arange(1, 1201, dtype=float)
+    rate = np.asarray(predictor.rate(grid, qi, di, b), dtype=float)
+    return _horizon_errors(case, grid, rate, 1.0)
+
+
+def _long_one_median(errors, long_flags):
+    """Median absolute error on the one-rate wells with 108 months, or None."""
+    values = [
+        error for error, flag in zip(errors, long_flags)
+        if flag and np.isfinite(error)
+    ]
+    if len(values) < 3:
+        return None
+    return float(np.median(np.abs(values)))
+
+
+def choose_gas_one(cases, prior=None):
+    """Hyperbolic type curve for a gas well with one rate in a 60-day-or-longer window.
+
+    Chosen on the training wells that have a single rate. ``s`` and ``w`` pull
+    that rate toward the training median. A candidate that makes the
+    108-month one-rate wells worse than the one-point curve is dropped.
+    None leaves that one-point curve.
+    """
+    group = [
+        case for case in cases
+        if case.get("window") in ("60d", "90d", "180d")
+        and len(np.asarray(case.get("t", []))) == 1
+    ]
+    if len(group) < 5:
+        return None
+    first = []
+    for case in cases:
+        q = np.asarray(case.get("q", []), dtype=float)
+        if len(q) and q[0] > 0 and case.get("window") == "60d":
+            first.append(float(q[0]))
+    if len(first) < 5:
+        return None
+    q_med = float(np.median(first))
+    bare = dict(prior or {})
+    bare.pop("gas_one", None)
+    long_flags = [
+        case.get("n_months") is not None and float(case["n_months"]) >= 108.0
+        for case in group
+    ]
+    base_rows = [_forecast_percent(case, bare, None) for case in group]
+    base_long = {}
+    for name in ("12m", "24m", "36m"):
+        med = _long_one_median([row[name] for row in base_rows], long_flags)
+        if med is not None:
+            base_long[name] = med
+    best = None
+    best_rank = None
+    names = ("12m", "24m", "36m")
+    for b in (1.2,):
+        for de in (0.05, 0.15, 0.30, 0.55, 0.70):
+            for level in (1.0, 1.5):
+                for weight in (0.0, 0.5, 0.9):
+                    spec = {"q_med": q_med, "s": float(level), "w": float(weight)}
+                    buckets = {name: [] for name in names}
+                    for case in group:
+                        scale = anchor_scale(float(np.asarray(case["q"])[0]), spec)
+                        try:
+                            errors = _gas_one_curve(case, b, de, scale)
+                        except (ValueError, FloatingPointError, OverflowError):
+                            errors = {name: np.nan for name in names}
+                        for name in names:
+                            buckets[name].append(errors[name])
+                    if any(
+                        (med := _long_one_median(buckets[name], long_flags)) is None
+                        or med > base_long[name] + 1e-6
+                        for name in base_long
+                    ):
+                        continue
+                    meds = []
+                    for name in names:
+                        cell = _cell_stats(buckets[name])
+                        if cell is None:
+                            meds = None
+                            break
+                        meds.append(cell["med"])
+                    if not meds:
+                        continue
+                    rank = (sum(meds), meds[1], float(de), float(level), float(weight))
+                    if best_rank is None or rank < best_rank:
+                        best_rank = rank
+                        best = {
+                            "b": float(b),
+                            "de": float(de),
+                            "q_med": q_med,
+                            "s": float(level),
+                            "w": float(weight),
+                        }
+    return best
+
+
+def _with_gas_one(prior, cases):
+    if prior.get("stream") != "gas":
+        return prior
+    spec = choose_gas_one(cases, prior)
+    out = dict(prior)
+    if spec is None:
+        out.pop("gas_one", None)
+        return out
+    out["gas_one"] = spec
+    return out
+
+
+
+def _forecast_percent(case, prior, ratio):
+    """Percent errors of this prior. EUR is the 36-month integral times ``ratio``."""
+    predictor = EURPredictor()
+    early = WINDOW_DAYS.get(case.get("window"))
+    out = {name: np.nan for name in TARGETS}
+    try:
+        packed, _method = predictor.forecast_parameters(
+            case["t"],
+            case["q"],
+            prior,
+            early_uptime=case["early_uptime"],
+            early_until=case["early_until"],
+            early_days=early,
+            first_year=case.get("first_year"),
+            county=case.get("county"),
+        )
+
+        def fn(time, packed=tuple(packed)):
+            return predictor.curve(time, *packed)
+
+        forecast_36 = None
+        for name in ("12m", "24m", "36m"):
+            day = case["hday"].get(name)
+            actual = case["actual"].get(name)
+            if day is None or actual is None:
+                continue
+            forecast = integrate_daily(fn, day)
+            if name == "36m":
+                forecast_36 = forecast
+            out[name] = _percent(forecast, actual)
+        actual_eur = case["actual"].get("eur")
+        if ratio is not None and forecast_36 is not None:
+            out["eur"] = _percent(float(forecast_36) * float(ratio), actual_eur)
+    except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+        return out
+    return out
+
+
+
 def _with_hyperbolic_60(play, prior):
     """Keep Bone Spring at 60 days on the hyperbolic, whatever ``multi`` says.
 
@@ -2676,6 +2831,7 @@ def _training_frozen_prior(
     if with_year_scale:
         prior = _with_year_scales(play, prior, train)
     prior = _with_peak_60(play, prior, train, stream=stream)
+    prior = _with_gas_one(prior, train)
     prior["stream"] = stream
     return prior
 
@@ -2705,7 +2861,9 @@ def _training_searched_prior(
         prior = _with_county_scales(play, prior, train)
     if with_year_scale:
         prior = _with_year_scales(play, prior, train)
-    return _with_peak_60(play, prior, train, stream=stream)
+    prior = _with_peak_60(play, prior, train, stream=stream)
+    prior = _with_gas_one(prior, train)
+    return prior
 
 
 def held_out_priors(
@@ -2786,7 +2944,7 @@ def held_out_priors(
                     "one_duong", "tail_scales", "one_anchor",
                     "blend_60", "blend_180", "hyperbolic_60",
                     "vintage_scales", "peak_60", "county_scales", "year_scale",
-                    "stream",
+                    "stream", "gas_one",
                 )
             }
             blend_60 = prior.get("blend_60") if isinstance(prior.get("blend_60"), dict) else None
