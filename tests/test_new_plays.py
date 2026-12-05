@@ -145,6 +145,17 @@ def test_new_play_sample_target_caps_a_vintage_at_the_120_well_floor():
     assert by_year == {year: 20 for year in range(2012, 2018)}
 
 
+def test_legacy_guess_below_the_qi_bound_uses_the_one_point_prior():
+    from backtest.legacy import legacy_params, legacy_prior
+
+    days = [15.5, 45.5, 75.5]
+    rates = [0.000967741935483871, 0.0008, 0.0005]
+    assert legacy_params(days, rates) == pytest.approx(legacy_prior(days[0], rates[0]))
+    # A guess already inside the bounds still takes the curve fit.
+    ordinary = legacy_params([15.0, 45.0, 75.0], [800.0, 500.0, 320.0])
+    assert ordinary == pytest.approx([1.02180102e03, 1.65417602e-02, 1.13041662e-01])
+
+
 def test_rising_two_point_window_uses_the_legacy_prior():
     from backtest.legacy import legacy_params, legacy_prior
     from backtest.priors import _fit_params

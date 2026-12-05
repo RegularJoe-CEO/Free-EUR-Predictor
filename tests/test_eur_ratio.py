@@ -185,6 +185,30 @@ def test_extended_tail_is_continuous_and_matches_the_target():
     assert volume == pytest.approx(float(np.trapezoid(extended_rate, extended_days)))
 
 
+def test_year_factor_caption_keeps_the_decimal():
+    from types import SimpleNamespace
+
+    from ui.forecast import _life_text
+
+    reason = (
+        " EUR is the 36-month forecast times 1.404, the held-out play ratio. "
+        "First production in 2015 multiplies that ratio by 0.956. "
+        "The factor is this vintage's late-life EUR over actual 36-month oil."
+    )
+    case = SimpleNamespace(life_days=1000.0, reason=reason, rate_col="rate_bblpd")
+    text = _life_text(case)
+    assert "multiplies that ratio by 0.956." in text
+
+
+def test_eur_vintage_factor_scales_only_the_matching_year():
+    from src.eur_predictor import eur_vintage_factor
+
+    prior = {"eur_vintage": {"2015": 0.956}}
+    assert eur_vintage_factor(prior, 2015) == pytest.approx(0.956)
+    assert eur_vintage_factor(prior, 2014) == 1.0
+    assert eur_vintage_factor({}, None) == 1.0
+
+
 def test_predict_uses_the_ratio_and_keeps_the_month_36_rate():
     days = np.array([15.0, 45.0, 75.0])
     rate = np.array([800.0, 500.0, 320.0])
@@ -209,3 +233,14 @@ def test_predict_uses_the_ratio_and_keeps_the_month_36_rate():
     lifted_at_36 = lifted["rate"][lifted["days"] == float(last)]
     assert lifted_at_36[0] == pytest.approx(float(plain_rate[0]), rel=1e-6)
     assert lifted["eur_volume"] == pytest.approx(float(np.trapezoid(lifted["rate"], lifted["days"])))
+    dated = pd.DataFrame({
+        "days": days,
+        "rate_bblpd": rate,
+        "date": ["2015-03-01", "2015-04-01", "2015-05-01"],
+    })
+    vintage = dict(scaled)
+    vintage["eur_vintage"] = {"2015": 1.1}
+    year = EURPredictor().predict(dated, early_days=90, priors=vintage)
+    assert year["eur_ratio"] == pytest.approx(1.8 * 1.1)
+    assert year["eur_volume"] == pytest.approx(lifted["eur_volume"] * 1.1, rel=1e-4)
+    assert "First production in 2015 multiplies that ratio by 1.100" in year["reason"]

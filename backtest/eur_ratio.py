@@ -33,6 +33,14 @@ K_GRID = (0.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 1024.0)
 # board the runner-up is within a tenth of a point, so a smaller bar would
 # let a Bone Spring 60-day forecast change move every core play's ratio.
 K_MIN_GAIN = 0.5
+# First-production year on the EUR ratio. The factor is that year's median
+# well ratio divided by the play median, shrunk toward 1 by n/(n+k). A huge
+# k is a factor of 1. It is kept unless another k cuts the inner-fold EUR
+# median absolute error by more than K_MIN_GAIN, the 108-month training
+# subset gets worse at a window, or absolute bias grows by more than 10 points.
+VINTAGE_K_GRID = (1.0e12, 0.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 1024.0)
+VINTAGE_BIAS = 10.0
+VINTAGE_WINDOWS = ("30d", "60d", "90d", "180d")
 # Fixed groups. Membership does not depend on which other plays happen to be
 # loaded. The five plays already on main share one group: splitting them moves
 # Wolfcamp's 90-day late-life EUR by more than 2 points. A play that is not
@@ -169,7 +177,185 @@ def _without_untuned(rows, wells, ratio_plays=()):
     return rows, wells
 
 
-def apply_eur_ratios(errors, incumbents=None, ratio_plays=()):
+def _year_table(train, k):
+    """Per play and first-production year, shrunk toward 1."""
+    table = {}
+    if train is None or len(train) == 0:
+        return table
+    weight_cap = float(k) >= 1.0e11
+    for play, group in train.groupby("play"):
+        base = float(group["ratio"].median())
+        if not np.isfinite(base) or base <= 0.0:
+            continue
+        for year, year_group in group.groupby("year"):
+            raw = float(year_group["ratio"].median()) / base
+            if not np.isfinite(raw) or raw <= 0.0:
+                continue
+            count = int(len(year_group))
+            weight = 0.0 if weight_cap else count / (count + float(k))
+            table[(str(play), int(year))] = 1.0 + weight * (raw - 1.0)
+    return table
+
+
+def _year_factor(table, play, year):
+    if year is None or not np.isfinite(year):
+        return 1.0
+    return float(table.get((str(play), int(year)), 1.0))
+
+
+def _vintage_score(panel, one, k, play_k):
+    """Inner-fold EUR errors of one shrinkage k. ``panel`` is already the training rows.
+
+    The play ratio on an inner fold is refit on the other training wells only.
+    A ratio fit for a different split can include wells this score is not
+    allowed to see.
+    """
+    folds = sorted(int(fold) for fold in one["fold"].unique())
+    chunks = []
+    long_chunks = {window: [] for window in VINTAGE_WINDOWS}
+    for fold in folds:
+        inner = one[one["fold"] != fold]
+        if inner.empty:
+            continue
+        ratios, pool = _play_ratios(inner, play_k)
+        table = _year_table(inner, k)
+        held = panel[panel["fold"] == fold]
+        if held.empty:
+            continue
+        factor = np.array(
+            [_year_factor(table, play, year) for play, year in zip(held["play"], held["year"])],
+            dtype=float,
+        )
+        play_ratio = np.array(
+            [float(ratios.get(play, pool)) for play in held["play"]],
+            dtype=float,
+        )
+        pred = (
+            held["forecast_36"].to_numpy(dtype=float)
+            * play_ratio
+            * factor
+            * held["county_scale"].to_numpy(dtype=float)
+        )
+        actual = held["actual_eur"].to_numpy(dtype=float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            err = (pred - actual) / actual * 100.0
+        ok = np.isfinite(err) & np.isfinite(actual) & (actual > 0.0)
+        if not ok.any():
+            continue
+        chunks.append(err[ok])
+        windows = held["fit_window"].to_numpy()
+        months = held["n_months"].to_numpy(dtype=float)
+        for window in VINTAGE_WINDOWS:
+            mask = ok & (windows == window) & np.isfinite(months) & (months >= 108.0)
+            long_chunks[window].append(err[mask])
+    if not chunks:
+        return None
+    values = np.concatenate(chunks)
+    long_meds = []
+    for window in VINTAGE_WINDOWS:
+        parts = [part for part in long_chunks[window] if len(part)]
+        if not parts:
+            long_meds.append(np.nan)
+            continue
+        long_meds.append(float(np.median(np.abs(np.concatenate(parts)))))
+    return float(np.median(np.abs(values))), abs(float(np.median(values))), long_meds
+
+
+def _choose_vintage_k(panel, one, play_k):
+    """Shrinkage for the year factor. A factor of 1 wins unless the bar is cleared."""
+    if one is None or len(one) == 0 or panel is None or len(panel) == 0:
+        return 1.0e12
+    best = None
+    best_rank = None
+    base = None
+    for k in VINTAGE_K_GRID:
+        scored = _vintage_score(panel, one, k, play_k)
+        if scored is None:
+            continue
+        med, bias, long_meds = scored
+        if float(k) >= 1.0e11:
+            base = (med, bias, long_meds)
+        rank = (med, bias, abs(float(k)))
+        if best_rank is None or rank < best_rank:
+            best_rank = rank
+            best = (float(k), med, bias, long_meds)
+    if best is None or base is None:
+        return 1.0e12
+    k, med, bias, long_meds = best
+    base_med, base_bias, base_long = base
+    if med > base_med - K_MIN_GAIN:
+        return 1.0e12
+    if bias > base_bias + VINTAGE_BIAS:
+        return 1.0e12
+    if any(
+        np.isfinite(candidate) and np.isfinite(reference) and candidate > reference + 1e-6
+        for candidate, reference in zip(long_meds, base_long)
+    ):
+        return 1.0e12
+    return float(k)
+
+
+def _vintage_panel(rows, wells, years, months):
+    """Well-window rows plus the year and history length used to choose the factor."""
+    if not years:
+        return None, None
+    year_map = {str(key): value for key, value in years.items()}
+    month_map = {str(key): value for key, value in (months or {}).items()}
+    base = wells.copy()
+    base["well_id"] = base["well_id"].astype(str)
+    base["year"] = base["well_id"].map(year_map)
+    base["n_months"] = pd.to_numeric(base["well_id"].map(month_map), errors="coerce")
+    base = base[base["year"].notna()].copy()
+    if base.empty:
+        return None, None
+    base["year"] = base["year"].astype(int)
+    panel = rows.merge(
+        base[["well_id", "year", "n_months"]],
+        on="well_id",
+        how="inner",
+    )
+    panel["county_scale"] = pd.to_numeric(panel["county_scale"], errors="coerce").fillna(1.0)
+    panel = panel[np.isfinite(panel["forecast_36"]) & np.isfinite(panel["actual_eur"])]
+    if panel.empty:
+        return None, None
+    return panel, base
+
+
+def held_out_vintage(rows, wells, years, months, play_k):
+    """Year multiplier per well. Choices for a fold use the other folds only.
+
+    ``play_k`` maps ``(region, fold)`` to the play-ratio shrinkage already
+    chosen on that fold's training wells. Inner scores refit the play ratio
+    on the inner training wells with that k. Returns ``{well_id: factor}``
+    and one record per play and fold. A missing year is 1.
+    """
+    factors = {str(well_id): 1.0 for well_id in wells["well_id"]}
+    notes = []
+    panel, one = _vintage_panel(rows, wells, years, months)
+    if panel is None:
+        return factors, notes
+    for region, region_one in one.groupby("region"):
+        region_panel = panel[panel["region"] == region]
+        for fold in range(5):
+            train_one = region_one[region_one["fold"] != fold]
+            train_panel = region_panel[region_panel["fold"] != fold]
+            if train_one.empty or train_panel.empty:
+                continue
+            k = _choose_vintage_k(train_panel, train_one, play_k.get((str(region), int(fold)), 0.0))
+            table = _year_table(train_one, k)
+            test = region_one[region_one["fold"] == fold]
+            for record in test.itertuples(index=False):
+                factors[str(record.well_id)] = _year_factor(table, record.play, record.year)
+            for play in sorted(set(test["play"].astype(str))):
+                notes.append({
+                    "play": play,
+                    "fold": int(fold),
+                    "vintage_k": None if k >= 1.0e11 else float(k),
+                })
+    return factors, notes
+
+
+def apply_eur_ratios(errors, incumbents=None, ratio_plays=(), years=None, months=None):
     """Replace current-app EUR forecasts with forecast_36 times the held-out ratio.
 
     Returns the updated frame and one record per play and outer fold. Each
@@ -179,6 +365,10 @@ def apply_eur_ratios(errors, incumbents=None, ratio_plays=()):
     A play in ``UNTUNED_PLAYS`` is left on the curve EUR unless it is named in
     ``ratio_plays``. Oil passes ``OIL_RATIO_PLAYS``. Gas does not. Either way
     the play is its own region, so its wells do not move another play's ratio.
+    ``years`` maps a well id to its first-production year. When it is passed,
+    a shrunk per-year factor multiplies the play ratio. The factor is chosen
+    on the other folds only. Without ``years`` the factor is 1, which is the
+    gas path.
     """
     incumbents = incumbents or {}
     rows, wells = _well_frame(errors)
@@ -210,6 +400,13 @@ def apply_eur_ratios(errors, incumbents=None, ratio_plays=()):
                 })
                 for well_id in group["well_id"]:
                     assignments[str(well_id)] = ratio
+    play_k = {}
+    for row in report:
+        play_k[(play_region(row["play"]), int(row["fold"]))] = float(row["k"])
+    vintage, vintage_notes = held_out_vintage(rows, wells, years, months, play_k)
+    note_key = {(row["play"], int(row["fold"])): row["vintage_k"] for row in vintage_notes}
+    for row in report:
+        row["vintage_k"] = note_key.get((row["play"], int(row["fold"])))
     updated = errors.copy()
     updated["well_id"] = updated["well_id"].astype(str)
     indexed = rows.set_index(["well_id", "fit_window"])
@@ -236,6 +433,11 @@ def apply_eur_ratios(errors, incumbents=None, ratio_plays=()):
             if raw_level is not None and np.isfinite(raw_level) and float(raw_level) > 0.0:
                 level = float(raw_level)
         predicted = value * float(ratio) * level
+        # A factor of 1 has to leave the product bit for bit, so wells with no
+        # vintage term match a run that never multiplied.
+        factor = float(vintage.get(well_id, 1.0))
+        if factor != 1.0:
+            predicted *= factor
         updated.at[index, "forecast_bbl"] = predicted
         updated.at[index, "pct_error"] = (predicted - float(actual)) / float(actual) * 100.0
     drop = [name for name in ("forecast_basis_bbl", "county_scale") if name in updated.columns]
@@ -263,6 +465,46 @@ def write_eur_k(report, path=EUR_K_PATH):
         stored.setdefault(region, {})[str(int(row["fold"]))] = float(row["k"])
     path.write_text(json.dumps(stored, indent=2, sort_keys=True) + "\n")
     return path
+
+
+def shipped_vintage(errors, years, months=None, ratio_plays=()):
+    """Full-sample year factors. The same inner-fold rule, with no well held out.
+
+    Each inner score refits the play ratio on that inner split's training
+    wells. A play whose rule keeps a factor of 1 is omitted.
+    """
+    if not years:
+        return {}
+    rows, wells = _well_frame(errors)
+    rows, wells = _without_untuned(rows, wells, ratio_plays=ratio_plays)
+    wells["region"] = wells["play"].map(play_region)
+    rows["region"] = rows["play"].map(play_region)
+    play_k = {}
+    for region, region_wells in wells.groupby("region"):
+        region_rows = rows[rows["region"] == region]
+        play_k[str(region)] = _choose_k(region_rows, region_wells)
+    panel, one = _vintage_panel(rows, wells, years, months)
+    if panel is None:
+        return {}
+    shipped = {}
+    for region, region_one in one.groupby("region"):
+        region_panel = panel[panel["region"] == region]
+        k = _choose_vintage_k(region_panel, region_one, play_k.get(str(region), 0.0))
+        if k >= 1.0e11:
+            continue
+        table = _year_table(region_one, k)
+        for play in sorted(set(region_one["play"].astype(str))):
+            years_out = {
+                str(year): float(factor)
+                for (table_play, year), factor in sorted(table.items())
+                if table_play == play
+            }
+            if not years_out:
+                continue
+            if all(abs(factor - 1.0) <= 1e-12 for factor in years_out.values()):
+                continue
+            shipped[play] = {"k": float(k), "years": years_out}
+    return shipped
 
 
 def shipped_ratios(errors, ratio_plays=()):

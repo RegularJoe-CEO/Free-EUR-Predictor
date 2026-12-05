@@ -683,7 +683,7 @@ oil,scoop_stack,30d,1,36m,current_app,240,240,69.7,-97.04,102.57,-43.83
 oil,scoop_stack,30d,1,36m,modified_arps,240,0,,,,
 oil,scoop_stack,30d,1,36m,duong,240,0,,,,
 oil,scoop_stack,30d,1,36m,sepd,240,0,,,,
-oil,scoop_stack,30d,1,eur,current_app,240,240,70.57,-96.94,109.98,-44.28
+oil,scoop_stack,30d,1,eur,current_app,240,240,70.33,-96.76,111.95,-45.02
 oil,scoop_stack,30d,1,eur,modified_arps,240,0,,,,
 oil,scoop_stack,30d,1,eur,duong,240,0,,,,
 oil,scoop_stack,30d,1,eur,sepd,240,0,,,,
@@ -699,7 +699,7 @@ oil,scoop_stack,60d,2,36m,current_app,240,240,30.08,-72.39,23.91,-24.59
 oil,scoop_stack,60d,2,36m,modified_arps,240,237,103.08,-32.56,222.79,103.08
 oil,scoop_stack,60d,2,36m,duong,240,0,,,,
 oil,scoop_stack,60d,2,36m,sepd,240,0,,,,
-oil,scoop_stack,60d,2,eur,current_app,240,240,34.45,-76.14,31.39,-26.37
+oil,scoop_stack,60d,2,eur,current_app,240,240,34.26,-75.77,34.21,-26.2
 oil,scoop_stack,60d,2,eur,modified_arps,240,237,305.28,-84.93,1040.94,305.28
 oil,scoop_stack,60d,2,eur,duong,240,0,,,,
 oil,scoop_stack,60d,2,eur,sepd,240,0,,,,
@@ -715,7 +715,7 @@ oil,scoop_stack,90d,3,36m,current_app,240,240,21.23,-57.64,25.82,-9.7
 oil,scoop_stack,90d,3,36m,modified_arps,240,239,107.96,-32.68,217.37,107.96
 oil,scoop_stack,90d,3,36m,duong,240,236,45.89,-36.1,269.56,33.38
 oil,scoop_stack,90d,3,36m,sepd,240,236,114.57,-37.36,230.8,114.57
-oil,scoop_stack,90d,3,eur,current_app,240,240,27.14,-61.79,38.58,-13.47
+oil,scoop_stack,90d,3,eur,current_app,240,240,26.33,-62.66,38.23,-13.31
 oil,scoop_stack,90d,3,eur,modified_arps,240,239,257.42,-80.96,976.37,257.42
 oil,scoop_stack,90d,3,eur,duong,240,236,68.46,-83.51,935.92,-13.58
 oil,scoop_stack,90d,3,eur,sepd,240,236,1049.73,-80.53,2117.63,1049.73
@@ -731,7 +731,7 @@ oil,scoop_stack,180d,6,36m,current_app,240,240,16.11,-37.82,29.47,-4.65
 oil,scoop_stack,180d,6,36m,modified_arps,240,239,35.61,-26.58,130.01,29.11
 oil,scoop_stack,180d,6,36m,duong,240,240,20.12,-25.13,58.96,8.2
 oil,scoop_stack,180d,6,36m,sepd,240,240,40.79,-28.29,147.72,34.91
-oil,scoop_stack,180d,6,eur,current_app,240,240,24.5,-46.95,42.66,-3.42
+oil,scoop_stack,180d,6,eur,current_app,240,240,23.9,-44.61,40.76,-4.13
 oil,scoop_stack,180d,6,eur,modified_arps,240,239,79.95,-83.63,638.02,-21.11
 oil,scoop_stack,180d,6,eur,duong,240,240,54.21,-81.84,69.74,-40.72
 oil,scoop_stack,180d,6,eur,sepd,240,240,86.06,-83.35,1475.19,-12.32
