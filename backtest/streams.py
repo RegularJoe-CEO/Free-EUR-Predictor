@@ -9,9 +9,10 @@ Colorado ECMC production reports have ``GasProduced`` (Mcf) and
 ``WaterProduced`` (bbl).
 
 ``python -m backtest.streams fetch`` rebuilds the stream cache.
-``python -m backtest.streams score`` fits the oil model on those streams
-with priors held out on the same 5-fold by-well split (seed 4860). Oil
-scoreboard cells are not recomputed.
+``python -m backtest.run_scoreboard`` is the board of record. It scores
+oil, gas, and water from scratch on the same 5-fold by-well split
+(seed 4860). ``python -m backtest.streams score`` scores gas and water
+only and leaves the oil rows already in the scoreboard file.
 """
 
 import hashlib
@@ -59,7 +60,7 @@ def _history_lengths():
 def _first_years():
     """Well id to first-production year text. The gas year scale reads this."""
     frames = []
-    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv"):
+    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv", "occ_wells.csv"):
         path = DATA_DIR / name
         if path.exists():
             frames.append(pd.read_csv(path, dtype={"well_id": str}, usecols=["well_id", "first_ym"]))
@@ -539,12 +540,21 @@ def _score_held_out(stream, production, streams):
     return errors
 
 
-def score():
-    """Score gas and water held out on the shipped structural priors. Does not overwrite those files."""
+def score_streams(which=None):
+    """Held-out gas and water, including flow rows.
+
+    Returns ``(stream, errors)`` pairs. ``errors`` is the frame the scoreboard
+    aggregates: current-app cells the flow gate adopts are already replaced,
+    and flow-regime and flow-blend rows are included. Does not read or write
+    ``scoreboard.csv``. Does not overwrite the shipped structural prior files.
+    """
     streams = load_streams()
     _wells, production = load_oil_tables()
     tables = []
-    for stream in STREAM_ORDER:
+    order = STREAM_ORDER if which is None else tuple(which)
+    for stream in order:
+        if stream not in VOLUME:
+            raise ValueError(f"unknown stream {stream}")
         if streams[VOLUME[stream]].notna().sum() == 0:
             print(f"{stream}: column is empty", flush=True)
             continue
@@ -566,6 +576,12 @@ def score():
         _write_gor(stream, errors, production, streams)
     if not tables:
         raise SystemExit("no stream rows to score")
+    return tables
+
+
+def score():
+    """Score gas and water. Leaves oil rows already in the scoreboard file."""
+    tables = score_streams()
     _append_scoreboard(tables)
     _splice_report()
 
@@ -788,7 +804,7 @@ def stream_markdown():
     lines = [
         "## Gas and water",
         "",
-        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines. Oil and water shrink the post-window scale toward 1 by n/(n+8). When the gas search pins a window to the top of that grid, the extra scale does not start at the end of the fit. It stays at the shrunk scale through day 365 and ramps to a late scale, chosen on the training wells, by day 730. Casinghead gas/oil rises after the fit window, and applying the capped scale from the fit day was lifting month 12 on Bone Spring wells that were already high. An interior gas scale still shrinks from the fit day. Bone Spring gas also holds a constant scale through day 365 and gives that volume back by day 730, so month 24 and month 36 stay on the unscaled curve. The scale and the first-production year are chosen on the training wells. It has to cut training 12-month error by more than 2 points without growing 12-month absolute bias, and the 108-month training subset cannot get worse on any horizon. The 90-day folds choose 1.35, 1.40, 1.45, 1.35, and 1.35 for wells with first production in 2016 or later. The same rule on every well chooses 1.45, and that is the shipped scale. Month 12 moves from 30.5 to 24.6, ahead of modified Arps at 25.1. The late scale still moves 24-month error from 37.2 to 33.3, 36-month from 40.9 to 37.1, and late-life EUR from 50.7 to 47.3. On the wells with at least 108 months those later horizons move from 36.4 to 33.7, 40.0 to 38.8, and 50.4 to 47.5, and month 12 moves from 28.2 to 26.9. The 60-day full-sample choice is 1.40 from 2018. Four of the five folds keep no 60-day scale, so the held-out 60-day cell stays 33.6. A fresh rescore of every other gas cell with today's frozen priors does not reproduce the preserved rows, so those rows stay.",
+        "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines. A rising oil or water pair keeps the one-point prior, because that pair is not a decline. Casinghead gas month 2 is often above month 1, because the first month is short or gas is still climbing, so gas fits the legacy hyperbolic on both rates instead of the oil one-point Duong. A gas well with one rate in a window of 60 days or longer uses a hyperbolic type curve pulled toward the training median rate, chosen on the other wells, instead of the play's late Duong profile. At 90 and 180 days a two-point water rise is fit as a hyperbolic. The 60-day water pair stays on the one-point prior. SCOOP/STACK gas and water search a prior on the training wells. The oil default, a Duong with a shrunk toward 4 and m = 1.35, stays low on casinghead gas because gas declines more slowly as the gas/oil ratio rises. Oil for that play stays on the default curve plus its first-year scale. Oil and water shrink the post-window scale toward 1 by n/(n+8). When the gas search pins a window to the top of that grid, the extra scale stays at the shrunk value through day 365 and ramps to a late scale by day 730. Bone Spring gas can also hold a scale through day 365 and give that volume back by day 730. Every gas and water cell below is this held-out score. Water publishes the same flow-regime and flow-blend rows as oil and gas. No water cell is adopted. Gas adopts a flow blend only when the held-out gate clears.",
         "",
         "Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.",
         "",

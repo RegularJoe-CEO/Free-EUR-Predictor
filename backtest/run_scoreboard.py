@@ -1,20 +1,32 @@
-"""Rebuild BACKTEST.md and backtest/results/scoreboard.csv from the cached wells.
+"""Rebuild the oil, gas, and water scoreboard from the cached wells.
 
     python -m backtest.run_scoreboard
 
-This does not download anything and does not change the forecast model.
+This does not download anything. Oil forecasts stay on the shipped curve.
+Gas and water score from scratch on their own held-out priors. A row already
+in ``backtest/results/scoreboard.csv`` is not copied forward.
 """
 
 import os
+import sys
 
-# Set before NumPy loads its BLAS. One thread keeps curve fits repeatable.
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+# OpenBLAS picks its kernel when NumPy first loads it. Setting the variables
+# after that load does not change the kernel. Restart the process so the pin
+# is in the environment before any library is loaded.
+if os.environ.get("OPENBLAS_CORETYPE") != "Haswell" or os.environ.get("OPENBLAS_NUM_THREADS") != "1":
+    os.environ["OPENBLAS_CORETYPE"] = "Haswell"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
+    os.environ["NUMEXPR_NUM_THREADS"] = "1"
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    prior = os.environ.get("PYTHONPATH", "")
+    os.environ["PYTHONPATH"] = root if not prior else root + os.pathsep + prior
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
-# One OpenBLAS kernel on every machine. SkylakeX and Haswell kernels round
-# differently, and that moved board cells between CI and a local rebuild.
-os.environ.setdefault("OPENBLAS_CORETYPE", "Haswell")
 
 import json
 from pathlib import Path
@@ -783,11 +795,13 @@ def render_report(
     blend90_clause = _blend90_clause(fold_rows)
     return f"""# Backtest scoreboard
 
-Regenerate this file and `backtest/results/scoreboard.csv` from the cached wells with:
+Regenerate this file and `backtest/results/scoreboard.csv` for oil, gas, and water from the cached wells with:
 
 ```bash
 python -m backtest.run_scoreboard
 ```
+
+That command pins OpenBLAS to the Haswell kernel and one thread before NumPy loads (`OPENBLAS_CORETYPE=Haswell`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, and `NUMEXPR_NUM_THREADS=1`). CI sets the same variables. Two runs on that kernel write the same bytes.
 
 Rebuild the cache from the public RRC and NDIC files with:
 
@@ -990,6 +1004,76 @@ def _eur_subset_note(errors, wells):
     if not wrote:
         return ""
     return "\n".join(lines) + "\n"
+
+
+def _same_published_numbers(left, right):
+    """True when two scoreboard lines are the same record, ignoring trailing zeros."""
+    a, b = left.split(","), right.split(",")
+    if a[:8] != b[:8] or len(a) != len(b):
+        return False
+    for left_field, right_field in zip(a[8:], b[8:]):
+        if left_field == right_field:
+            continue
+        if left_field == "" or right_field == "":
+            return False
+        if abs(float(left_field) - float(right_field)) > 1e-9:
+            return False
+    return True
+
+
+def _keep_matching_oil_current_app(text, previous):
+    """Keep main's oil current-app text when the rebuild is the same number.
+
+    Pandas drops a trailing zero, so 24.50 and 24.5 are one value and two
+    strings. Gas and water are never copied from the previous file.
+    """
+    if not previous:
+        return text
+    saved = {}
+    for line in previous.splitlines():
+        if line.startswith("oil,") and ",current_app," in line:
+            saved[tuple(line.split(",")[:6])] = line
+    out = []
+    for line in text.splitlines():
+        if line.startswith("oil,") and ",current_app," in line:
+            old = saved.get(tuple(line.split(",")[:6]))
+            if old and _same_published_numbers(old, line):
+                line = old
+        out.append(line)
+    body = "\n".join(out)
+    if text.endswith("\n"):
+        body += "\n"
+    return body
+
+
+def combine_scoreboard(oil_table, stream_tables, previous_text=""):
+    """Oil rows plus a fresh gas and water score. Nothing is read from the previous file.
+
+    Oil is serialized on its own so an integer month count stays ``1`` and not
+    ``1.0`` when a later stream has a missing month count.
+    """
+    from backtest.hindcast import scoreboard_table
+
+    oil_rows = oil_table.copy()
+    if "stream" not in oil_rows.columns:
+        oil_rows.insert(0, "stream", "oil")
+    header_and_oil = oil_rows.to_csv(index=False, lineterminator="\n")
+    header, *oil_lines = header_and_oil.splitlines()
+    bodies = []
+    percent = [
+        "median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct",
+    ]
+    for _stream, errors in stream_tables:
+        frame = errors.drop(columns=["stream"], errors="ignore")
+        table = scoreboard_table(frame)
+        for column in percent:
+            table[column] = table[column].round(2)
+        table.insert(0, "stream", _stream)
+        bodies.append(table.to_csv(index=False, header=False, lineterminator="\n"))
+    text = header + "\n" + "\n".join(oil_lines) + "\n" + "".join(bodies)
+    if not text.endswith("\n"):
+        text += "\n"
+    return text
 
 
 FLOW_HOLD_PATH = RESULTS_DIR / "flow_hold.csv"
@@ -1202,16 +1286,15 @@ def main():
     for col in percent_cols:
         written[col] = written[col].round(2)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    scoreboard_path = RESULTS_DIR / "scoreboard.csv"
-    preserved_streams = None
-    if scoreboard_path.exists():
-        previous = pd.read_csv(scoreboard_path)
-        if "stream" in previous.columns:
-            preserved_streams = previous[previous["stream"].isin(["gas", "water"])]
+    from backtest.streams import score_streams
+
+    # Gas/oil comparison reads this file. Write the oil rows from this run
+    # before scoring streams, so GOR does not use the previous file.
     errors_path = RESULTS_DIR / "well_errors.csv"
-    diag_path = RESULTS_DIR / "fit_diagnostics.csv"
-    written.to_csv(scoreboard_path, index=False)
     _with_flow_candidate_rows(errors).to_csv(errors_path, index=False)
+    stream_tables = score_streams()
+    scoreboard_path = RESULTS_DIR / "scoreboard.csv"
+    diag_path = RESULTS_DIR / "fit_diagnostics.csv"
     diag_out = diagnostics.copy()
     diag_out.insert(0, "sample", "texas")
     report_diag = diag_out
@@ -1231,10 +1314,8 @@ def main():
         diag_out = pd.concat([diag_out, extra], ignore_index=True)
     diag_out.to_csv(diag_path, index=False)
     oil_written = written
-    if preserved_streams is not None and len(preserved_streams):
-        oil_rows = written.copy()
-        oil_rows.insert(0, "stream", "oil")
-        pd.concat([oil_rows, preserved_streams], ignore_index=True).to_csv(scoreboard_path, index=False)
+    previous_text = scoreboard_path.read_text() if scoreboard_path.exists() else ""
+    scoreboard_path.write_text(combine_scoreboard(oil_written, stream_tables, previous_text))
     report = render_report(
         source, wells, oil_written, report_diag, references, bakken_diagnostics,
         fold_rows, eur_ratio_rows, _eur_subset_note(errors, wells),

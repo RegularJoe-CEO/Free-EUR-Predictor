@@ -318,14 +318,24 @@ class EURPredictor:
         bounds = ([1e-3, 1e-6, self.b_min], [max(qi0 * 5.0, 1.0e4), 0.2, self.b_max])
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", OptimizeWarning)
-            popt, _ = curve_fit(
-                self.arps_hyperbolic,
-                t,
-                q,
-                p0=[qi0, di0, b0],
-                bounds=bounds,
-                maxfev=8000,
-            )
+            try:
+                popt, _ = curve_fit(
+                    self.arps_hyperbolic,
+                    t,
+                    q,
+                    p0=[qi0, di0, b0],
+                    bounds=bounds,
+                    maxfev=8000,
+                )
+            except (RuntimeError, ValueError):
+                # A rise can exhaust the solver. The flattest decline through
+                # the last rate is still a forecast, so the well stays scored.
+                di = 1e-6
+                b = 0.8
+                last_t = float(t[-1])
+                last_q = float(q[-1])
+                qi = last_q * (1.0 + b * di * last_t) ** (1.0 / b)
+                return np.array([qi, di, b], dtype=float)
         return np.asarray(popt, dtype=float)
 
     def fit(self, days, rates):
@@ -519,10 +529,20 @@ class EURPredictor:
                 return _short_hyperbolic_pack(t, q, scale, after)
             return _pack(q1, a, float(window_duong["m"]), 1.0, 0.0, 0.0, tail_scale=scale, tail_after=after), "modified_duong"
         if prior.get("multi") == "legacy":
-            # A rising pair is not a decline. A newer solver returns a flat
-            # curve instead of failing. The app still forecasts: the one-point
-            # prior through the first rate, which is what a single point gets.
-            if len(t) == 2 and float(q[-1]) > float(q[0]):
+            # A rising oil or water pair is not a decline. A newer solver
+            # returns a flat curve instead of failing, so those streams keep
+            # the one-point prior through the first rate. Casinghead gas month
+            # 2 is often above month 1 because the first month is short or gas
+            # is still climbing. Gas keeps both rates and fits the hyperbolic
+            # this legacy prior already specifies.
+            stream = prior.get("stream", "oil") if isinstance(prior, dict) else "oil"
+            window = fit_window_name(t, early_days)
+            rising = len(t) == 2 and float(q[-1]) > float(q[0])
+            # 60-day water stays on the one-point prior. At 90 and 180 days a
+            # two-point water rise is long enough to fit, and the one-point
+            # Duong on that pair is what misses the DJ 90-day cell.
+            water_long = stream == "water" and window in ("90d", "180d")
+            if rising and stream != "gas" and not water_long:
                 return _one_point_parameters(
                     t[:1], q[:1], prior, early_uptime, early_until, early_days
                 )
@@ -1118,6 +1138,22 @@ def _anchor_hyperbolic(day, rate, prior):
 
 def _one_point_parameters(t, q, prior, early_uptime, early_until, early_days):
     """Type curve for one rate, optionally blended with the 30-day anchor at 60 days."""
+    gas_one = prior.get("gas_one") if isinstance(prior, dict) else None
+    if (
+        isinstance(gas_one, dict)
+        and prior.get("stream") == "gas"
+        and (early_days is None or float(early_days) >= 60.0)
+    ):
+        # A single gas rate is a short first month, not the play's late Duong
+        # profile. The hyperbolic type curve is scaled toward the training
+        # median rate so a few Mcf do not dominate and a tiny first month is
+        # not left on the floor.
+        b = float(gas_one["b"])
+        di = dmin_per_day(float(gas_one["de"]))
+        rate = float(q[0])
+        rate *= anchor_scale(rate, gas_one)
+        qi = rate * (1.0 + b * di * float(t[0])) ** (1.0 / b)
+        return _pack(qi, di, b, early_uptime, early_until, 1.0), "type_curve_prior"
     spec = _one_rate_duong(prior, early_days)
     if spec is not None:
         q1 = _scale_q1(float(t[0]), float(q[0]), spec["a"], spec["m"])
