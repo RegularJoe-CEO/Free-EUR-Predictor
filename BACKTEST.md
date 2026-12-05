@@ -6,6 +6,8 @@ Regenerate this file and `backtest/results/scoreboard.csv` for oil, gas, and wat
 python -m backtest.run_scoreboard
 ```
 
+That command pins OpenBLAS to the Haswell kernel and one thread before NumPy loads (`OPENBLAS_CORETYPE=Haswell`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, and `NUMEXPR_NUM_THREADS=1`). CI sets the same variables. Two runs on that kernel write the same bytes.
+
 Rebuild the cache from the public RRC and NDIC files with:
 
 ```bash

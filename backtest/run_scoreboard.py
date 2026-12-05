@@ -791,6 +791,8 @@ Regenerate this file and `backtest/results/scoreboard.csv` for oil, gas, and wat
 python -m backtest.run_scoreboard
 ```
 
+That command pins OpenBLAS to the Haswell kernel and one thread before NumPy loads (`OPENBLAS_CORETYPE=Haswell`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, and `NUMEXPR_NUM_THREADS=1`). CI sets the same variables. Two runs on that kernel write the same bytes.
+
 Rebuild the cache from the public RRC and NDIC files with:
 
 ```bash
@@ -1276,11 +1278,13 @@ def main():
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     from backtest.streams import score_streams
 
+    # Gas/oil comparison reads this file. Write the oil rows from this run
+    # before scoring streams, so GOR does not use the previous file.
+    errors_path = RESULTS_DIR / "well_errors.csv"
+    _with_flow_candidate_rows(errors).to_csv(errors_path, index=False)
     stream_tables = score_streams()
     scoreboard_path = RESULTS_DIR / "scoreboard.csv"
-    errors_path = RESULTS_DIR / "well_errors.csv"
     diag_path = RESULTS_DIR / "fit_diagnostics.csv"
-    _with_flow_candidate_rows(errors).to_csv(errors_path, index=False)
     diag_out = diagnostics.copy()
     diag_out.insert(0, "sample", "texas")
     report_diag = diag_out
