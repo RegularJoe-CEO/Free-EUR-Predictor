@@ -50,6 +50,10 @@ PLAYS = (
     ("dj_basin", "DJ Basin"),
     ("scoop_stack", "SCOOP/STACK"),
 )
+# Gas-primary plays. They are not in the oil table.
+GAS_PLAYS = PLAYS + (
+    ("haynesville", "Haynesville"),
+)
 # fit_diagnostics.csv is split by basin, not by play.
 PLAY_SAMPLE = {
     "wolfcamp": "texas",
@@ -437,7 +441,7 @@ def fit_coverage(window_days: int, play: str | None = None, path: Path | None = 
 
 
 def play_label(play: str) -> str:
-    for key, label in PLAYS:
+    for key, label in GAS_PLAYS:
         if key == play:
             return label
     return play

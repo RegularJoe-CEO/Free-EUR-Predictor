@@ -35,7 +35,7 @@ def test_gas_and_water_tables_match_the_scoreboard():
     water = comparison_36m(stream="water")
     assert set(scored_plays("gas")) == {
         "wolfcamp", "bone_spring", "eagle_ford", "middle_bakken", "three_forks", "midland", "dj_basin",
-        "scoop_stack",
+        "scoop_stack", "haynesville",
     }
     assert set(scored_plays("water")) == {"middle_bakken", "three_forks", "dj_basin"}
     assert "wolfcamp" not in scored_plays("water")
