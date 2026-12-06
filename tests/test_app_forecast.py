@@ -332,11 +332,18 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "Analogue play" not in [box.label for box in app.sidebar.selectbox]
     assert "Chart range" in [box.label for box in app.sidebar.selectbox]
     text = _app_text(app)
+    from ui.accuracy import proof_sentence
+
+    assert app.title[0].value == "EUR from the first 30 to 180 days"
+    assert "Oil, gas, and water, sooner than waiting on a decline." in text
+    assert proof_sentence()[:-1] in text
+    assert "PHDwin" in text and "ARIES" in text
+    assert "better than" not in text.lower()
     assert "No well loaded." in text
     assert "Press **Try the sample well**" in text
     assert "fix is in progress" not in text.lower()
     assert "about 60% low" not in text.lower()
-    assert text.lower().count("github.com") == 2
+    assert text.lower().count("github.com") == 3
     assert "Source code and full backtest on GitHub" in text
     assert 'target="_blank"' in text
     assert "Three Forks" in text
@@ -365,8 +372,13 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "fit to the whole window" in text
     assert "not pinned" not in text.lower()
     assert "fix is in progress" not in text.lower()
-    assert text.lower().count("github.com") == 2
+    assert text.lower().count("github.com") == 3
     assert scoreboard_line(_sample_case()) in text
+    from ui.accuracy import arps_comparison_line
+
+    sample_line = arps_comparison_line("wolfcamp", 90, "oil")
+    assert sample_line in text
+    assert "29.7%" in sample_line and "68.0%" in sample_line
     downloads = [button.label for button in app.download_button]
     assert "Download forecast CSV" in downloads
     assert "Download one-page PDF" in downloads
@@ -405,6 +417,15 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     assert "cumulative water (Mbbl)" in water_text
     assert "949 BOPD" not in water_text
     assert "cumulative oil (MBO)" not in water_text
+    app.selectbox(key="play").set_value("dj_basin").run()
+    app.selectbox(key="fit_window").set_value(60).run()
+    dj = next(box for box in app.selectbox if box.label == "Stream")
+    assert "Water (BWPD)" in dj.options
+    dj.set_value("water").run()
+    assert not app.exception
+    hidden = _app_text(app)
+    assert "this model misses 36-month water" not in hidden
+    assert "behind" not in hidden.lower()
 
 
 def test_scoreboard_line_names_the_band_row():
