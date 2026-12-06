@@ -1405,8 +1405,24 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | SCOOP/STACK | 180d | 24-month | 28.4 | -27.2 | 23.6 | 8.0 | yes |
 | SCOOP/STACK | 180d | 36-month | 31.8 | -31.8 | 33.3 | 12.9 |  |
 | SCOOP/STACK | 180d | EUR | 58.8 | -57.9 | 78.8 | 51.6 |  |
+| Haynesville | 30d | 12-month | 50.7 | -44.3 | n/a | n/a |  |
+| Haynesville | 30d | 24-month | 52.2 | -41.4 | n/a | n/a |  |
+| Haynesville | 30d | 36-month | 53.9 | -37.6 | n/a | n/a |  |
+| Haynesville | 30d | EUR | 57.9 | -0.9 | n/a | n/a |  |
+| Haynesville | 60d | 12-month | 30.3 | -30.2 | 25.8 | 13.1 | yes |
+| Haynesville | 60d | 24-month | 33.5 | -33.0 | 50.7 | 47.2 |  |
+| Haynesville | 60d | 36-month | 34.1 | -33.1 | 80.9 | 80.7 |  |
+| Haynesville | 60d | EUR | 34.2 | -30.8 | 396.3 | 396.3 |  |
+| Haynesville | 90d | 12-month | 20.2 | -20.0 | 20.6 | 15.7 |  |
+| Haynesville | 90d | 24-month | 22.6 | -21.1 | 54.7 | 52.4 |  |
+| Haynesville | 90d | 36-month | 22.3 | -19.2 | 85.8 | 85.0 |  |
+| Haynesville | 90d | EUR | 25.3 | -15.8 | 421.4 | 421.4 |  |
+| Haynesville | 180d | 12-month | 9.5 | -9.4 | 9.6 | 7.1 |  |
+| Haynesville | 180d | 24-month | 9.5 | -8.5 | 27.3 | 19.7 |  |
+| Haynesville | 180d | 36-month | 10.1 | -7.3 | 38.8 | 31.2 |  |
+| Haynesville | 180d | EUR | 20.4 | 1.3 | 101.8 | 101.8 |  |
 
-Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.6 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (43.4 vs 27.5); SCOOP/STACK 60d 24-month (54.7 vs 35.4); SCOOP/STACK 60d 36-month (59.0 vs 40.4); SCOOP/STACK 90d 12-month (31.4 vs 24.0); SCOOP/STACK 90d 24-month (41.5 vs 33.6); SCOOP/STACK 90d 36-month (46.2 vs 41.3); SCOOP/STACK 180d 12-month (19.1 vs 11.7); SCOOP/STACK 180d 24-month (28.4 vs 23.6).
+Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.6 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (43.4 vs 27.5); SCOOP/STACK 60d 24-month (54.7 vs 35.4); SCOOP/STACK 60d 36-month (59.0 vs 40.4); SCOOP/STACK 90d 12-month (31.4 vs 24.0); SCOOP/STACK 90d 24-month (41.5 vs 33.6); SCOOP/STACK 90d 36-month (46.2 vs 41.3); SCOOP/STACK 180d 12-month (19.1 vs 11.7); SCOOP/STACK 180d 24-month (28.4 vs 23.6); Haynesville 60d 12-month (30.3 vs 25.8).
 
 ### Gas
 
@@ -1598,6 +1614,30 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | SCOOP/STACK | 180d | modified Arps | 191 | 191 | 33.3 | 12.9 |
 | SCOOP/STACK | 180d | Duong | 191 | 191 | 27.4 | -13.9 |
 | SCOOP/STACK | 180d | SEPD | 191 | 191 | 34.0 | 17.9 |
+| Haynesville | 30d | current app | 240 | 240 | 53.9 | -37.6 |
+| Haynesville | 30d | modified Arps | 240 | 0 | n/a | n/a |
+| Haynesville | 30d | Duong | 240 | 0 | n/a | n/a |
+| Haynesville | 30d | SEPD | 240 | 0 | n/a | n/a |
+| Haynesville | 30d | flow regime | 240 | 0 | n/a | n/a |
+| Haynesville | 30d | flow blend | 240 | 0 | n/a | n/a |
+| Haynesville | 60d | current app | 240 | 240 | 34.1 | -33.1 |
+| Haynesville | 60d | modified Arps | 240 | 236 | 80.9 | 80.7 |
+| Haynesville | 60d | Duong | 240 | 0 | n/a | n/a |
+| Haynesville | 60d | SEPD | 240 | 0 | n/a | n/a |
+| Haynesville | 60d | flow regime | 240 | 0 | n/a | n/a |
+| Haynesville | 60d | flow blend | 240 | 0 | n/a | n/a |
+| Haynesville | 90d | current app | 240 | 240 | 22.3 | -19.2 |
+| Haynesville | 90d | modified Arps | 240 | 240 | 85.8 | 85.0 |
+| Haynesville | 90d | Duong | 240 | 238 | 26.4 | 10.2 |
+| Haynesville | 90d | SEPD | 240 | 238 | 92.0 | 91.3 |
+| Haynesville | 90d | flow regime | 240 | 0 | n/a | n/a |
+| Haynesville | 90d | flow blend | 240 | 0 | n/a | n/a |
+| Haynesville | 180d | current app | 240 | 240 | 10.1 | -7.3 |
+| Haynesville | 180d | modified Arps | 240 | 240 | 38.8 | 31.2 |
+| Haynesville | 180d | Duong | 240 | 240 | 13.1 | -0.1 |
+| Haynesville | 180d | SEPD | 240 | 240 | 41.1 | 37.5 |
+| Haynesville | 180d | flow regime | 240 | 0 | n/a | n/a |
+| Haynesville | 180d | flow blend | 240 | 0 | n/a | n/a |
 
 **late-life EUR.** Median absolute percent error and signed-median bias.
 
@@ -1787,6 +1827,30 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | SCOOP/STACK | 180d | modified Arps | 191 | 190 | 78.8 | 51.6 |
 | SCOOP/STACK | 180d | Duong | 191 | 190 | 62.9 | -38.5 |
 | SCOOP/STACK | 180d | SEPD | 191 | 190 | 187.7 | 187.7 |
+| Haynesville | 30d | current app | 240 | 240 | 57.9 | -0.9 |
+| Haynesville | 30d | modified Arps | 240 | 0 | n/a | n/a |
+| Haynesville | 30d | Duong | 240 | 0 | n/a | n/a |
+| Haynesville | 30d | SEPD | 240 | 0 | n/a | n/a |
+| Haynesville | 30d | flow regime | 240 | 0 | n/a | n/a |
+| Haynesville | 30d | flow blend | 240 | 0 | n/a | n/a |
+| Haynesville | 60d | current app | 240 | 240 | 34.2 | -30.8 |
+| Haynesville | 60d | modified Arps | 240 | 236 | 396.3 | 396.3 |
+| Haynesville | 60d | Duong | 240 | 0 | n/a | n/a |
+| Haynesville | 60d | SEPD | 240 | 0 | n/a | n/a |
+| Haynesville | 60d | flow regime | 240 | 0 | n/a | n/a |
+| Haynesville | 60d | flow blend | 240 | 0 | n/a | n/a |
+| Haynesville | 90d | current app | 240 | 240 | 25.3 | -15.8 |
+| Haynesville | 90d | modified Arps | 240 | 240 | 421.4 | 421.4 |
+| Haynesville | 90d | Duong | 240 | 238 | 53.9 | 14.2 |
+| Haynesville | 90d | SEPD | 240 | 238 | 838.1 | 838.1 |
+| Haynesville | 90d | flow regime | 240 | 0 | n/a | n/a |
+| Haynesville | 90d | flow blend | 240 | 0 | n/a | n/a |
+| Haynesville | 180d | current app | 240 | 240 | 20.4 | 1.3 |
+| Haynesville | 180d | modified Arps | 240 | 240 | 101.8 | 101.8 |
+| Haynesville | 180d | Duong | 240 | 240 | 32.4 | 5.0 |
+| Haynesville | 180d | SEPD | 240 | 240 | 127.5 | 127.5 |
+| Haynesville | 180d | flow regime | 240 | 0 | n/a | n/a |
+| Haynesville | 180d | flow blend | 240 | 0 | n/a | n/a |
 
 ### Water
 
