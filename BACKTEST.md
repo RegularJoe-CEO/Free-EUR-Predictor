@@ -44,6 +44,12 @@ SCOOP/STACK is 240 horizontal Woodford and Meramec wells. The section at the end
 | --- | --- |
 | SCOOP/STACK | 240 |
 
+Haynesville is 240 single-well horizontal gas leases in East Texas, from the same free RRC PDQ dump. The Haynesville section records the county and field rules and the score against modified Arps.
+
+| Play | Wells |
+| --- | --- |
+| Haynesville | 240 |
+
 ## Where the data comes from
 
 Oil volumes are lease-month `LEASE_OIL_PROD_VOL` from the RRC Production Data Query dump (`PDQ_DSV.zip`, table `OG_LEASE_CYCLE_DATA_TABLE`).
@@ -1961,3 +1967,46 @@ Gas is the same prior on the 191 wells whose netted gas stays non-negative. Fort
 | 180d | 24-month | 28.4 | -27.2 | 23.6 | 8.0 | yes |
 | 180d | 36-month | 31.8 | -31.8 | 33.3 | 12.9 |  |
 | 180d | EUR | 58.8 | -57.9 | 78.8 | 51.6 |  |
+
+## Haynesville
+
+East Texas Haynesville gas is in the same free RRC Production Data Query dump the oil caches use. Louisiana SONRIS is not in this sample. A gas lease is kept only when `OG_WELL_COMPLETION` lists one API and the horizontal-permit file (`daf318`) validates that API, on that same lease, as a gas well in a Haynesville or Bossier shale field. There is no allocation. Bossier sand is out. A field name that also cites Cotton Valley, Travis Peak, or Pettit is out.
+
+The fairway counties are Harrison, Panola, Shelby, San Augustine, and Nacogdoches, plus Angelina, Cass, Cherokee, Gregg, Marion, Rusk, Sabine, Smith, and Upshur. The permit file put every matching gas horizontal in RRC district 06. Of 2,589 permits, 2,269 are single-well leases. The gas column is `LEASE_GAS_PROD_VOL` (Mcf). Condensate is `LEASE_COND_PROD_VOL`. The lease-cycle table has no water column, and it has no days-on count, so the rate is monthly gas divided by the calendar length.
+
+The gates match the other plays, with one gas-specific month cap. No negative month, no gap, at least 8,000 Mcf in the first six months, a late-life EUR reference, and at least 36 months. The oil month cap of 450,000 would be about 15 MMcf/d and would drop ordinary Haynesville peaks, so the gas cap is 3,000,000 Mcf, about 100 MMcf/d. No qualified well hit it. First gas is 2008 through 2017, which is the vintage that still has 108 months on this dump. Up to 20 wells per year by API, then the longest histories, until 240. 2008 had only 10 qualified wells, so the longest-history fill added 50 more 2009 wells. 893 leases passed. 227 of the 240 have at least 108 months. The shortest has 45. All 240 sampled leases are `CARTHAGE (HAYNESVILLE SHALE)`. Carthage North Bossier Shale is in the permit file and did not enter this 240. Sample counties: Harrison 111, Panola 80, Nacogdoches 28, San Augustine 8, Angelina 8, Shelby 3, Rusk 2.
+
+Condensate is reported and is not a second board. The first-six-month median is 0 bbl. One well clears the 8,000 bbl gate the oil plays use.
+
+Files and hashes are `haynesville` in `backtest/data/source.json`. The dump SHA-256 matches the oil cache: `08c4e2e2b5a3db94890b58714c7cf77ee21d61d3af6365a146d769996e7a2395`.
+
+* Dump: https://mft.rrc.texas.gov/link/1f5ddb8d-329a-4459-b7f8-177b4f5ee60d
+* Layout: https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf
+* Permits: https://mft.rrc.texas.gov/link/c725637f-6748-47b9-ad74-e0396879d88b
+
+The curve is the default modified Duong prior: m = 1.35, a shrunk toward 4 with strength 8, one-rate b = 1.2 and first-year effective decline 0.70. There is no Haynesville search, no tail scale, and no EUR ratio. Late-life EUR is the curve integral to 50 Mcf/d. Folds are the usual 5-fold by well, SHA-256, seed 4860, 48 wells each. Every fold uses that same default, so the forecast does not depend on which fold the well is in. Gas scores all 240 wells at 12, 24, and 36 months and on late-life EUR. Modified Arps is not scored at 30 days and skips 4 wells at 60 days. Duong and SEPD need three rates, so they start at 90 days and skip 2 wells there.
+
+Modified Arps beats the app at 60 days and 12 months: 25.8% against 30.3%, bias +13.1 against −30.2. That is the only scored cell where Arps has the lower median absolute error. The app is ahead on 60-day 24-month, 36-month, and late-life EUR, and on every 90-day and 180-day horizon. 36-month gas is 53.9% at 30 days, 34.2% at 60 days against Arps 80.9%, 22.3% at 90 days against Arps 85.8%, and 10.1% at 180 days against Arps 38.8%. The app's bias on those 36-month cells is −37.6, −33.1, −19.2, and −7.3. Arps runs high. Duong beats the app at 12 months once it is scored: 14.8% against 20.2% at 90 days, and 5.7% against 9.5% at 180 days. The app is ahead of Duong at 24 months, 36 months, and late-life EUR on both of those windows.
+
+On the 227 wells with at least 108 months, Arps still wins 60-day 12-month gas, 25.8% against 30.1%. 180-day 36-month gas on that subset is 9.4% against Arps 39.5%, and late-life EUR is 20.1% against Arps 96.0%.
+
+### Gas against modified Arps
+
+| Fit window | Horizon | App abs % | App bias % | Arps abs % | Arps bias % | Arps wins |
+| --- | --- | --- | --- | --- | --- | --- |
+| 30d | 12-month | 50.7 | -44.3 | n/a | n/a |  |
+| 30d | 24-month | 52.2 | -41.4 | n/a | n/a |  |
+| 30d | 36-month | 53.9 | -37.6 | n/a | n/a |  |
+| 30d | EUR | 57.9 | -0.9 | n/a | n/a |  |
+| 60d | 12-month | 30.3 | -30.2 | 25.8 | 13.1 | yes |
+| 60d | 24-month | 33.5 | -33.0 | 50.7 | 47.2 |  |
+| 60d | 36-month | 34.2 | -33.1 | 80.9 | 80.7 |  |
+| 60d | EUR | 34.2 | -30.8 | 396.3 | 396.3 |  |
+| 90d | 12-month | 20.2 | -20.0 | 20.6 | 15.7 |  |
+| 90d | 24-month | 22.6 | -21.2 | 54.7 | 52.4 |  |
+| 90d | 36-month | 22.3 | -19.2 | 85.8 | 85.0 |  |
+| 90d | EUR | 25.3 | -15.8 | 421.4 | 421.4 |  |
+| 180d | 12-month | 9.5 | -9.4 | 9.6 | 7.1 |  |
+| 180d | 24-month | 9.5 | -8.5 | 27.3 | 19.7 |  |
+| 180d | 36-month | 10.1 | -7.3 | 38.8 | 31.2 |  |
+| 180d | EUR | 20.4 | 1.3 | 101.8 | 101.8 |  |

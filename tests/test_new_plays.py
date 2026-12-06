@@ -44,8 +44,8 @@ def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
     main = _stream_frame(pd.read_csv(MAIN_SCOREBOARD))
     current = _stream_frame(pd.read_csv(SCOREBOARD))
     current = current[current["model"].isin(set(main["model"]))]
-    # SCOOP/STACK is new. The plays already on main stay on their own rows.
-    current = current[current["play"] != "scoop_stack"]
+    # SCOOP/STACK and Haynesville are new. The plays already on main stay on their own rows.
+    current = current[~current["play"].isin(["scoop_stack", "haynesville"])]
     keys = ["stream", "play", "fit_window", "target", "model"]
     merged = main.merge(current, on=keys, suffixes=("_main", "_now"))
     assert len(merged) == len(main) == len(current)

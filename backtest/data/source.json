@@ -1762,5 +1762,118 @@
       "3501926188",
       "3505123641"
     ]
+  },
+  "haynesville": {
+    "built_at": "2026-12-06T00:27:33Z",
+    "pdq_url": "https://mft.rrc.texas.gov/link/1f5ddb8d-329a-4459-b7f8-177b4f5ee60d",
+    "pdq_manual_url": "https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf",
+    "pdq_filename": "PDQ_DSV.zip",
+    "pdq_bytes": 3734056883,
+    "pdq_sha256": "08c4e2e2b5a3db94890b58714c7cf77ee21d61d3af6365a146d769996e7a2395",
+    "horizontal_permits_url": "https://mft.rrc.texas.gov/link/c725637f-6748-47b9-ad74-e0396879d88b",
+    "horizontal_permits_manual_url": "https://www.rrc.texas.gov/media/yi0p3f3j/horizontaldrillingpermits.pdf",
+    "horizontal_permits_filename": "daf318",
+    "horizontal_permits_bytes": 62712604,
+    "horizontal_permits_sha256": "e787fcbe25970428815943bbd9565d1c11c482184e9a273f9bfc059dd66a3102",
+    "counties": [
+      "HARRISON",
+      "PANOLA",
+      "SHELBY",
+      "SAN AUGUSTINE",
+      "NACOGDOCHES",
+      "RUSK",
+      "GREGG",
+      "MARION",
+      "CASS",
+      "SABINE",
+      "ANGELINA",
+      "CHEROKEE",
+      "SMITH",
+      "UPSHUR"
+    ],
+    "county_codes": [
+      "203",
+      "365",
+      "419",
+      "405",
+      "347",
+      "401",
+      "183",
+      "315",
+      "067",
+      "403",
+      "005",
+      "073",
+      "423",
+      "459"
+    ],
+    "core_counties": [
+      "HARRISON",
+      "PANOLA",
+      "SHELBY",
+      "SAN AUGUSTINE",
+      "NACOGDOCHES"
+    ],
+    "allocation": "No allocation. A gas lease is kept only when OG_WELL_COMPLETION lists one API and the horizontal-permit file validates that API to the same lease in a Haynesville or Bossier shale field in the East Texas fairway. Bossier sand is excluded. A field name that also cites Cotton Valley, Travis Peak, or Pettit is excluded.",
+    "gas_column": "LEASE_GAS_PROD_VOL",
+    "condensate_column": "LEASE_COND_PROD_VOL",
+    "water": "The lease-cycle table has no water column.",
+    "rates": "Monthly gas divided by the calendar length. The PDQ lease cycle does not report days on production.",
+    "prior": "The curve is the default modified Duong prior: m=1.35, a_prior=4, k=8, b_one=1.2, de_one=0.70, multi=duong. No Haynesville search, no tail scale, and no EUR ratio. Late-life EUR is the curve integral to 50 Mcf/d.",
+    "sample_rule": {
+      "min_months": 36,
+      "per_year": 20,
+      "first_year_min": 2008,
+      "first_year_max": 2017,
+      "target": 240,
+      "pool": 893,
+      "sampled": 240,
+      "at_least_108_months": 227,
+      "by_year": {
+        "2008": 10,
+        "2009": 70,
+        "2010": 20,
+        "2011": 20,
+        "2012": 20,
+        "2013": 20,
+        "2014": 20,
+        "2015": 20,
+        "2016": 20,
+        "2017": 20
+      },
+      "by_county": {
+        "ANGELINA": 8,
+        "HARRISON": 111,
+        "NACOGDOCHES": 28,
+        "PANOLA": 80,
+        "RUSK": 2,
+        "SAN AUGUSTINE": 8,
+        "SHELBY": 3
+      },
+      "condensate_wells": 156,
+      "excluded_existing_apis": 0
+    },
+    "drop_reasons": {
+      "no_eur_reference": 28,
+      "no_gas": 129,
+      "shorter_than_min": 468,
+      "weak_start": 4
+    },
+    "filters": {
+      "min_months": 36,
+      "min_first_6_months_gas_mcf": 8000.0,
+      "max_single_month_gas_mcf": 3000000.0,
+      "oil_month_cap_not_used": 450000.0
+    },
+    "counts_by_play": {
+      "haynesville": 240
+    },
+    "wells_csv": "backtest/data/haynesville_wells.csv",
+    "production_csv": "backtest/data/haynesville_production.csv",
+    "n_wells": 240,
+    "wells_csv_sha256": "64e96dbbbf8013d50980e8ee5ab019da4c96fc2c1d2f2aa7bd59d0398dccb6b8",
+    "production_csv_sha256": "5b85a4b232df729f6feae8abbda92958ccb54b2b4460a8af36bb607702fcef98",
+    "wells_csv_bytes": 60942,
+    "production_csv_bytes": 1815533
   }
 }

@@ -199,7 +199,7 @@ def _main_picks(parsed: ParseResult | None, well_key: str | None) -> dict:
     with play_col:
         play = st.selectbox(
             "Analogue play",
-            options=[key for key, _label in PLAYS],
+            options=[key for key, _label in PLAYS] + ["haynesville"],
             format_func=play_label,
             key="play",
             help="Sets the play prior on the fit and which held-out row the band uses.",
@@ -392,6 +392,7 @@ def _accuracy() -> None:
     if scored_plays("gas"):
         st.markdown(
             "**Gas.** The same model on casinghead or wellhead gas, for plays whose public file reports it. "
+            "Haynesville is wellhead gas from single-well East Texas gas leases. "
             "Median absolute percent error on 36-month cumulative gas."
         )
         st.dataframe(comparison_36m(stream="gas"), hide_index=True, width="stretch")

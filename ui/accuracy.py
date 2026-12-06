@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ui.hindcast_band import FIT_WINDOWS, PLAYS, format_pct, load_scoreboard
+from ui.hindcast_band import FIT_WINDOWS, GAS_PLAYS, PLAYS, format_pct, load_scoreboard
 
 WINDOW_LABEL = {30: "30 days", 60: "60 days", 90: "90 days", 180: "180 days"}
 TARGET_LABEL = {
@@ -66,7 +66,8 @@ def comparison_36m(path: Path | None = None, stream: str = "oil") -> pd.DataFram
     """Median absolute percent error on 36-month volume, app against Arps and Duong."""
     frame = load_scoreboard(path, stream=stream)
     rows = []
-    plays = [(play, label) for play, label in PLAYS if play in set(frame["play"])] if len(frame) else []
+    catalog = PLAYS if stream == "oil" else GAS_PLAYS
+    plays = [(play, label) for play, label in catalog if play in set(frame["play"])] if len(frame) else []
     for play, label in plays:
         for window in FIT_WINDOWS:
             app = _scored_error(_match(frame, play, window, "36m", "current_app"))
