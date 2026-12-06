@@ -321,7 +321,7 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90)
     app.run()
     assert not app.exception
-    assert [tab.label for tab in app.tabs] == ["Forecast", "Accuracy", "How it works"]
+    assert [tab.label for tab in app.tabs] == ["Forecast", "Accuracy", "How it works", "Mature well (preview)"]
     assert any(button.label == "Try the sample well" and button.key == "try_sample" for button in app.button)
     assert not any(getattr(button, "key", None) == "try_sample" for button in app.sidebar.button)
     assert len(app.file_uploader) == 1
@@ -330,7 +330,8 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert "Analogue play" in [box.label for box in app.selectbox]
     assert "Fit window" in [box.label for box in app.selectbox]
     assert "Analogue play" not in [box.label for box in app.sidebar.selectbox]
-    assert "Chart range" in [box.label for box in app.sidebar.selectbox]
+    assert "Chart range" in [box.label for box in app.selectbox]
+    assert "Chart range" not in [box.label for box in app.sidebar.selectbox]
     text = _app_text(app)
     from ui.accuracy import proof_sentence
 
@@ -339,8 +340,8 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     assert proof_sentence()[:-1] in text
     assert "PHDwin" in text and "ARIES" in text
     assert "better than" not in text.lower()
-    assert "No well loaded." in text
-    assert "Press **Try the sample well**" in text
+    assert "Historical demonstration well" in text
+    assert any(metric.label == "P50" for metric in app.metric)
     assert "fix is in progress" not in text.lower()
     assert "about 60% low" not in text.lower()
     assert text.lower().count("github.com") == 3
@@ -624,3 +625,12 @@ def test_displayed_p50_is_not_the_raw_model_eur():
     case = _sample_case()
     assert format_volume(case.eur_thousands) != format_volume(case.band.p50)
     assert case.band.raw_forecast == pytest.approx(case.eur_thousands)
+
+def test_spreadsheet_paste_replaces_demo():
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
+    app.text_area(key="paste_production").set_value("Date\tOil (BBL)\nJan 2025\t31000\nFeb 2025\t24000\nMar 2025\t18000")
+    app.button(key="analyze_paste").click().run()
+    assert not app.exception
+    assert "pasted_production.csv" in _app_text(app)
