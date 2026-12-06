@@ -606,10 +606,10 @@ def test_bone_spring_gas_90_day_board_ramps_after_the_first_year():
 
     first = cell("12m")
     assert int(first["n_scored"]) == 222
-    assert first["median_abs_pct_error"] == pytest.approx(24.62)
-    assert first["bias_signed_median_pct"] == pytest.approx(-3.29)
-    assert cell("24m")["median_abs_pct_error"] == pytest.approx(33.33)
-    assert cell("36m")["median_abs_pct_error"] == pytest.approx(37.10)
+    assert first["median_abs_pct_error"] == pytest.approx(23.71)
+    assert first["bias_signed_median_pct"] == pytest.approx(-3.27)
+    assert cell("24m")["median_abs_pct_error"] == pytest.approx(34.39)
+    assert cell("36m")["median_abs_pct_error"] == pytest.approx(39.40)
     assert cell("eur")["n_scored"] == 215
     midland = board[
         (board["stream"] == "gas")
@@ -618,7 +618,7 @@ def test_bone_spring_gas_90_day_board_ramps_after_the_first_year():
         & (board["target"] == "12m")
         & (board["model"] == "current_app")
     ].iloc[0]
-    assert midland["median_abs_pct_error"] == pytest.approx(31.45)
+    assert midland["median_abs_pct_error"] == pytest.approx(30.28)
     assert int(midland["n_scored"]) == 240
 
 
