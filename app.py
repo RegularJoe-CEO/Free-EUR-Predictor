@@ -1,4 +1,4 @@
-"""Early-life oil EUR. The fit is EURPredictor.predict; this file only presents it."""
+"""EUR from the first 30 to 180 days. The fit is EURPredictor.predict; this file only presents it."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from src.eur_predictor import EURPredictor
-from ui.accuracy import comparison_36m
+from ui.accuracy import arps_comparison_line, comparison_36m, proof_line
 from ui.forecast import (
     SPAN_DAYS,
     ForecastCase,
@@ -22,6 +22,7 @@ from ui.forecast import (
     make_pdf,
     parameter_text,
     scoreboard_line,
+    stream_name,
 )
 from ui.hindcast_band import (
     FIT_WINDOWS,
@@ -45,7 +46,7 @@ WINDOW_LABELS = {
 }
 
 st.set_page_config(
-    page_title="Early-life oil EUR",
+    page_title="EUR from the first 30 to 180 days",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -347,6 +348,9 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
         _metric_row(specs)
         if case.band is not None:
             st.markdown("P50 is the model EUR bias-corrected from the scoreboard.")
+        comparison = arps_comparison_line(case.play, case.fit_window, stream_name(case.rate_col))
+        if comparison:
+            st.markdown(comparison)
         line = scoreboard_line(case)
         if line:
             st.markdown(line)
@@ -445,13 +449,11 @@ def _footer() -> None:
 
 
 st.markdown('<p class="eyebrow">Free EUR Predictor</p>', unsafe_allow_html=True)
-st.title("Early-life oil EUR")
-st.markdown(
-    "Forecasts oil EUR from the first 30 to 180 days of production. "
-    "Upload a Texas RRC lease CSV, or a CSV with a date or days column and oil, "
-    "monthly barrels or daily rates. Gas and water are optional. "
-    "If the file has more than one lease or well, pick the one to forecast."
-)
+st.title("EUR from the first 30 to 180 days")
+st.markdown("Oil, gas, and water, sooner than waiting on a decline.")
+_proof = proof_line(f"{GITHUB_URL}/blob/main/BACKTEST.md")
+if _proof:
+    st.markdown(_proof)
 
 _load_source()
 
