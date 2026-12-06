@@ -801,7 +801,7 @@ def render_report(
     haynesville_sample = ""
     if haynesville_n:
         haynesville_sample = (
-            f"\nHaynesville is {haynesville_n} single-well horizontal gas leases in East Texas, "
+            f"Haynesville is {haynesville_n} single-well horizontal gas leases in East Texas, "
             "from the same free RRC PDQ dump. The Haynesville section records the county and field rules "
             "and the score against modified Arps.\n\n"
             "| Play | Wells |\n| --- | --- |\n"
