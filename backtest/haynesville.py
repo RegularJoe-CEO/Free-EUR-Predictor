@@ -142,12 +142,17 @@ def load_gas_permits(path: Path):
 
 
 def single_well_gas_leases(zf, permits):
-    """Gas leases whose only completion API is a selected Haynesville permit."""
+    """Gas leases whose only completion API is a selected Haynesville permit.
+
+    Every completion API on the lease is counted, including a well outside
+    the fairway. The county filter applies only after the lease has one API.
+    """
     text, header = _open_table(zf, "OG_WELL_COMPLETION_DATA_TABLE.dsv")
     needed = ["OIL_GAS_CODE", "DISTRICT_NO", "LEASE_NO", "API_COUNTY_CODE", "API_UNIQUE_NO", "COUNTY_NAME", "DISTRICT_NAME"]
     missing = [name for name in needed if name not in header]
     if missing:
         raise RuntimeError("completion table missing columns " + ", ".join(missing))
+    wanted = {(permit["district"], permit["lease_no"]) for permit in permits.values()}
     leases = {}
     rows = 0
     for line in text:
@@ -161,34 +166,40 @@ def single_well_gas_leases(zf, permits):
             continue
         district = _norm_district(parts[header["DISTRICT_NO"]])
         lease = _norm_lease(parts[header["LEASE_NO"]])
-        if lease is None:
+        key = (district, lease)
+        if lease is None or key not in wanted:
             continue
         county_code = re_digits(parts[header["API_COUNTY_CODE"]])
         unique = re_digits(parts[header["API_UNIQUE_NO"]])
         api = _norm_api8(county_code.zfill(3)[-3:] + unique.zfill(5)[-5:]) if county_code or unique else None
-        if api is None or api[:3] not in COUNTIES:
-            continue
-        key = (district, lease)
         slot = leases.get(key)
         if slot is None:
             slot = {
                 "apis": set(),
-                "county_code": api[:3],
+                "county_code": "",
                 "county_name": parts[header["COUNTY_NAME"]].strip().upper(),
                 "district_name": parts[header["DISTRICT_NAME"]].strip() or district,
             }
             leases[key] = slot
+        if api is None:
+            slot["apis"].add(f"unparsed-{rows}")
+            continue
         slot["apis"].add(api)
-        slot["county_code"] = api[:3]
-        if not slot["county_name"]:
-            slot["county_name"] = COUNTIES[api[:3]]
-    print(f"  completion rows {rows}, fairway gas leases {len(leases)}", flush=True)
+        if api[:3] in COUNTIES:
+            slot["county_code"] = api[:3]
+            if not slot["county_name"]:
+                slot["county_name"] = COUNTIES[api[:3]]
+    multi = sum(1 for slot in leases.values() if len(slot["apis"]) > 1)
+    print(
+        f"  completion rows {rows}, permit leases {len(leases)}, multi-api {multi}",
+        flush=True,
+    )
     selected = {}
     for key, slot in leases.items():
         apis = {api for api in slot["apis"] if api}
-        if len(apis) != 1:
+        api = sole_completion_api(apis, COUNTIES)
+        if api is None:
             continue
-        api = next(iter(apis))
         permit = permits.get(api)
         if permit is None:
             continue
@@ -205,6 +216,26 @@ def single_well_gas_leases(zf, permits):
         }
     print(f"  single-well Haynesville gas leases {len(selected)}", flush=True)
     return selected
+
+
+def sole_completion_api(apis, counties):
+    """The one API on a lease, after every completion row has been counted.
+
+    A second API, including one outside ``counties`` or a row that did not
+    parse, keeps the lease out. There is no allocation.
+    """
+    cleaned = set()
+    for api in apis:
+        text = str(api or "")
+        if not text or text.startswith("unparsed-"):
+            return None
+        cleaned.add(text)
+    if len(cleaned) != 1:
+        return None
+    api = next(iter(cleaned))
+    if api[:3] not in counties:
+        return None
+    return api
 
 
 def re_digits(value):

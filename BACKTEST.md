@@ -1970,7 +1970,7 @@ Gas is the same prior on the 191 wells whose netted gas stays non-negative. Fort
 
 ## Haynesville
 
-East Texas Haynesville gas is in the same free RRC Production Data Query dump the oil caches use. Louisiana SONRIS is not in this sample. A gas lease is kept only when `OG_WELL_COMPLETION` lists one API and the horizontal-permit file (`daf318`) validates that API, on that same lease, as a gas well in a Haynesville or Bossier shale field. There is no allocation. Bossier sand is out. A field name that also cites Cotton Valley, Travis Peak, or Pettit is out.
+East Texas Haynesville gas is in the same free RRC Production Data Query dump the oil caches use. Louisiana SONRIS is not in this sample. A gas lease is kept only when `OG_WELL_COMPLETION` lists one API and the horizontal-permit file (`daf318`) validates that API, on that same lease, as a gas well in a Haynesville or Bossier shale field. Every completion API on the lease is counted, including a well outside the fairway, so a lease with one fairway well and one other well is not kept. There is no allocation. Bossier sand is out. A field name that also cites Cotton Valley, Travis Peak, or Pettit is out.
 
 The fairway counties are Harrison, Panola, Shelby, San Augustine, and Nacogdoches, plus Angelina, Cass, Cherokee, Gregg, Marion, Rusk, Sabine, Smith, and Upshur. The permit file put every matching gas horizontal in RRC district 06. Of 2,589 permits, 2,269 are single-well leases. The gas column is `LEASE_GAS_PROD_VOL` (Mcf). Condensate is `LEASE_COND_PROD_VOL`. The lease-cycle table has no water column, and it has no days-on count, so the rate is monthly gas divided by the calendar length.
 

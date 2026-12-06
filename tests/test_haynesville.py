@@ -10,7 +10,9 @@ from backtest.haynesville import (
     PLAY,
     classify_haynesville_field,
     county_name,
+    sole_completion_api,
 )
+from backtest.streams import preserved_scoreboard_lines
 from src.eur_predictor import DEFAULT_PRIOR
 
 
@@ -24,6 +26,23 @@ def test_field_name_keeps_haynesville_shale_and_drops_cotton_valley():
     assert classify_haynesville_field("HAYNESVILLE (COTTON VALLEY)") is None
     assert classify_haynesville_field("TRAWICK (PETTIT-TP CONS.)") is None
     assert classify_haynesville_field("WILDCAT") is None
+
+
+def test_a_second_api_keeps_the_lease_out_even_outside_the_fairway():
+    assert sole_completion_api(["36500001"], COUNTIES) == "36500001"
+    assert sole_completion_api(["36500001", "00100002"], COUNTIES) is None
+    assert sole_completion_api(["00100002"], COUNTIES) is None
+    assert sole_completion_api(["36500001", "unparsed-4"], COUNTIES) is None
+
+
+def test_a_gas_rebuild_keeps_haynesville_rows():
+    lines = [
+        "oil,wolfcamp,30d,1,36m,current_app,240,240,1,2,3,4",
+        "gas,wolfcamp,30d,1,36m,current_app,240,240,1,2,3,4",
+        "gas,haynesville,60d,2,12m,current_app,240,240,30.31,-30.22,7.72,-30.22",
+    ]
+    kept = preserved_scoreboard_lines(lines, {"wolfcamp", "bone_spring"})
+    assert kept == [lines[2]]
 
 
 def test_named_counties_are_in_the_fairway():
