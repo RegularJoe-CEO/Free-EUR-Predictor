@@ -31,7 +31,8 @@ if (
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     prior = os.environ.get("PYTHONPATH", "")
     os.environ["PYTHONPATH"] = root if not prior else root + os.pathsep + prior
-    os.execv(sys.executable, [sys.executable] + sys.argv)
+    # sys.argv drops the source of a `python -c` import. orig_argv keeps it.
+    os.execv(sys.executable, sys.orig_argv)
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
