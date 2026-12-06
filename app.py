@@ -13,7 +13,7 @@ import pandas as pd
 import streamlit as st
 
 from src.eur_predictor import EURPredictor
-from ui.accuracy import arps_comparison_line, comparison_36m, proof_line
+from ui.accuracy import arps_comparison_line, comparison_36m, proof_line, median_36m_miss
 from ui.forecast import (
     SPAN_DAYS,
     ForecastCase,
@@ -68,6 +68,28 @@ st.markdown(
       [data-testid="stToolbar"], footer, [data-testid="stDecoration"] { display: none; }
       header[data-testid="stHeader"] { background: transparent; }
       h1 { margin-bottom: 0.2rem; }
+      .eur-hero {
+        background: linear-gradient(115deg, #11283c 0%, #17475a 100%);
+        color: #f8fafc; border-radius: 16px; padding: 26px 30px 28px;
+        margin: 0 0 16px; box-shadow: 0 8px 24px rgba(16,41,58,.12);
+      }
+      .eur-hero .hero-brand { font-size: 13px; letter-spacing: .13em; font-weight: 700; color: #9ce5db; margin-bottom: 12px; }
+      .eur-hero h1 { color: #fff !important; font-size: clamp(28px, 4vw, 46px); line-height: 1.08; margin: 0 0 12px; padding: 0; }
+      .eur-hero .hero-sub { font-size: 18px; line-height: 1.5; color: #e1edf3; max-width: 850px; }
+      .eur-proof { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 22px; }
+      .eur-proof > div { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.17); border-radius: 10px; padding: 12px 15px; }
+      .eur-proof strong { display: block; font-size: clamp(23px, 3vw, 34px); color: #fff; line-height: 1.2; }
+      .eur-proof span { display: block; font-size: 13px; color: #cde2eb; margin-top: 4px; line-height: 1.3; }
+      .eur-proof .lead strong { color: #99ebd9; }
+      .eur-hero .proof-caption { font-size: 13px; color: #cde2eb; margin-top: 10px; }
+      .eur-steps { display: flex; flex-wrap: wrap; gap: 10px; font-size: 14px; color: #526579; margin-bottom: 8px; }
+      .eur-steps strong { color: #17475a; }
+      @media (max-width: 600px) {
+        .eur-hero { padding: 19px 16px; }
+        .eur-proof { gap: 6px; }
+        .eur-proof > div { padding: 9px 8px; }
+        .eur-proof span { font-size: 11px; }
+      }
       .eyebrow {
         font-size: 0.8rem;
         letter-spacing: 0.14em;
@@ -104,9 +126,10 @@ st.markdown(
         line-height: 1.45 !important;
       }
       div[data-testid="stMetric"] {
-        background: transparent;
-        border: none;
-        padding: 0.15rem 0.15rem 0.05rem 0;
+        background: #f1f6f8;
+        border: 1px solid #d8e4ea;
+        border-radius: 10px;
+        padding: 0.8rem 0.8rem 0.65rem;
       }
       [data-testid="stMetricLabel"] p,
       [data-testid="stMetricLabel"] {
@@ -481,13 +504,34 @@ def _footer() -> None:
     )
 
 
-st.markdown('<p class="eyebrow">Free EUR Predictor</p>', unsafe_allow_html=True)
-st.title("EUR from the first 30 to 180 days")
-st.markdown("Oil, gas, and water, sooner than waiting on a decline.")
-st.caption("Explore a historical sample immediately, or use your own production.")
+def _hero() -> None:
+    app_error, arps_error = median_36m_miss()
+    proof = ""
+    if app_error is not None and arps_error is not None:
+        proof = f"""
+        <div class="eur-proof">
+          <div><strong>30 days</strong><span>Earliest forecast from production data</span></div>
+          <div class="lead"><strong>{app_error:.1f}%</strong><span>Predictor error at 90 days</span></div>
+          <div><strong>{arps_error:.1f}%</strong><span>Modified Arps error at 90 days</span></div>
+        </div>
+        <div class="proof-caption">36-month cumulative oil: median absolute error across scored play medians. Lower is closer to actual production.</div>
+        """
+    st.markdown(
+        '<section class="eur-hero"><div class="hero-brand">FREE EUR PREDICTOR | EARLY-LIFE DECLINE ANALYSIS</div>'
+        '<h1>Forecast the decline before the decline is established.</h1>'
+        '<div class="hero-sub">Estimate ultimate recovery (EUR) and long-term oil, gas and water production '
+        'using as little as 30 days of production history. Select 30, 60, 90 or 180 days and compare '
+        'your forecast with conventional modified Arps decline analysis.</div>'
+        + proof + '</section>', unsafe_allow_html=True,
+    )
+
+
+_hero()
 _proof = proof_line(f"{GITHUB_URL}/blob/main/BACKTEST.md")
 if _proof:
     st.markdown(_proof)
+st.subheader("1. Choose your production data")
+st.markdown("A historical sample is loaded automatically. Upload your own well or paste data from Excel to compare.")
 
 _load_source()
 
@@ -511,6 +555,8 @@ if st.session_state.get("source_bytes"):
         LOGGER.exception("Could not read production file")
         _error = "This file could not be read."
 
+st.subheader("2. Choose the early production window")
+st.caption("The forecast uses only production inside this window, even when later history is available.")
 _picks = _main_picks(_parsed, _well)
 _unit = {"oil": "BOPD", "gas": "Mscf/d", "water": "BWPD"}[_picks["stream"]]
 _side = _sidebar(_unit)
@@ -552,6 +598,7 @@ with forecast_tab:
             LOGGER.warning("Forecast did not run: %s", _case.reason)
             st.error("This forecast did not run.")
         else:
+            st.subheader("3. Forecast ultimate recovery and production")
             _show_forecast(_case, log_scale=_side["log_scale"], span=_side["span"])
             with st.expander("Parsed production"):
                 _preview = _parsed.frame.rename(

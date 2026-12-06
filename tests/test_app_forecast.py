@@ -335,8 +335,10 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     text = _app_text(app)
     from ui.accuracy import proof_sentence
 
-    assert app.title[0].value == "EUR from the first 30 to 180 days"
-    assert "Oil, gas, and water, sooner than waiting on a decline." in text
+    assert "Forecast the decline before the decline is established." in text
+    assert "using as little as 30 days of production history" in text
+    assert "Predictor error at 90 days" in text
+    assert "Modified Arps error at 90 days" in text
     assert proof_sentence()[:-1] in text
     assert "PHDwin" in text and "ARIES" in text
     assert "better than" not in text.lower()
