@@ -346,7 +346,9 @@ def _parse_rrc(text: str) -> ParseResult:
         )
     if not records:
         raise ProductionError("No monthly production rows were found under the Date header.")
-    if not any(np.isfinite(oil) for _, _, oil, _ in records):
+    oil_known = any(np.isfinite(oil) for _, _, oil, _ in records)
+    gas_known = any(np.isfinite(gas) and gas > 0 for _, gas, _, _ in records)
+    if not oil_known and not gas_known:
         raise ProductionError("The oil column has no numbers.")
 
     records.sort(key=lambda item: item[0])
@@ -473,7 +475,7 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
     day_numbers = None if days_col is None else frame[days_col].map(parse_number)
 
     oil_values = frame[oil[0]].map(parse_number)
-    if not np.isfinite(oil_values.to_numpy(dtype=float)).any():
+    if not np.isfinite(oil_values.to_numpy(dtype=float)).any() and not _stream_is_positive(frame, gas):
         raise ProductionError(f"The oil column ({oil[0]}) has no numbers.")
 
     has_days = day_numbers is not None and np.isfinite(day_numbers.to_numpy(dtype=float)).any()
@@ -982,17 +984,18 @@ def _filter_well(frame: pd.DataFrame, well: str | None) -> pd.DataFrame:
 
 
 def _anchor_at_first_oil(
-    frame: pd.DataFrame, cadence: str, *, clock_from_dates: bool
+    frame: pd.DataFrame, cadence: str, *, clock_from_dates: bool, column: str = "rate_bblpd",
 ) -> tuple[pd.DataFrame, str | None]:
-    """Drop blank or zero months outside the first and last oil month.
+    """Drop blank or zero months outside the first and last producing month.
 
     The hindcast starts the day clock at the first month with oil greater
-    than zero. A leading zero is not first production, and it is not the
-    vintage year. Shut-in months between the first and last oil stay.
+    than zero. A dry-gas file uses gas the same way. A leading zero is not
+    first production, and it is not the vintage year. Shut-in months between
+    the first and last producing month stay.
     """
-    if cadence != "monthly" or frame.empty or "rate_bblpd" not in frame.columns:
+    if cadence != "monthly" or frame.empty or column not in frame.columns:
         return frame, None
-    oil = pd.to_numeric(frame["rate_bblpd"], errors="coerce").to_numpy(dtype=float)
+    oil = pd.to_numeric(frame[column], errors="coerce").to_numpy(dtype=float)
     positive = np.flatnonzero(np.isfinite(oil) & (oil > 0))
     if len(positive) == 0:
         return frame, None
@@ -1013,9 +1016,10 @@ def _anchor_at_first_oil(
     collapsed = collapsed.sort_values("days", kind="mergesort").reset_index(drop=True)
     note = None
     if dropped:
+        noun = "oil" if column == "rate_bblpd" else "gas"
         note = (
-            "Production starts at the first month with oil. "
-            "Blank or zero months before that month, and after the last oil month, were left out."
+            f"Production starts at the first month with {noun}. "
+            f"Blank or zero months before that month, and after the last {noun} month, were left out."
         )
     return collapsed, note
 
@@ -1065,6 +1069,17 @@ def _reanchor_days(frame: pd.DataFrame, origin_day: float, *, from_dates: bool) 
     frame["days"] = days - (float(finite[0]) - float(origin_day))
 
 
+def _array_positive(values) -> bool:
+    array = np.asarray(values, dtype=float)
+    return bool(array.size and np.any(np.isfinite(array) & (array > 0)))
+
+
+def _stream_is_positive(frame: pd.DataFrame, picked) -> bool:
+    if picked is None:
+        return False
+    return _array_positive(frame[picked[0]].map(parse_number).to_numpy(dtype=float))
+
+
 def _finish(
     frame: pd.DataFrame,
     cadence: str,
@@ -1075,7 +1090,17 @@ def _finish(
 ) -> ParseResult:
     keep = frame[np.isfinite(frame["days"].to_numpy(dtype=float))].copy()
     keep = keep.sort_values("days", kind="mergesort").reset_index(drop=True)
-    keep, anchor_note = _anchor_at_first_oil(keep, cadence, clock_from_dates=clock_from_dates)
+    oil_ok = "rate_bblpd" in keep.columns and _array_positive(keep["rate_bblpd"].to_numpy(dtype=float))
+    gas_ok = "rate_mscfd" in keep.columns and _array_positive(keep["rate_mscfd"].to_numpy(dtype=float))
+    if oil_ok:
+        keep, anchor_note = _anchor_at_first_oil(keep, cadence, clock_from_dates=clock_from_dates)
+    elif gas_ok:
+        keep = keep.drop(columns=[name for name in ("rate_bblpd", "oil_bbl_month") if name in keep.columns])
+        keep, anchor_note = _anchor_at_first_oil(
+            keep, cadence, clock_from_dates=clock_from_dates, column="rate_mscfd",
+        )
+    else:
+        anchor_note = None
     if anchor_note:
         notes = [*notes, anchor_note]
     for column in ("rate_mscfd", "rate_bwpd", "oil_bbl_month", "gas_mcf_month", "water_bbl_month"):
@@ -1086,10 +1111,9 @@ def _finish(
             keep = keep.drop(columns=[column])
     if keep.empty:
         raise ProductionError("No rows with a day number and an oil value were found.")
-    oil_values = keep["rate_bblpd"].to_numpy(dtype=float)
-    if not np.isfinite(oil_values).any():
-        raise ProductionError("The oil column has no numbers.")
-    if not np.any(np.isfinite(oil_values) & (oil_values > 0)):
+    if not oil_ok and not gas_ok:
+        if "rate_bblpd" not in keep.columns or not np.isfinite(keep["rate_bblpd"].to_numpy(dtype=float)).any():
+            raise ProductionError("The oil column has no numbers.")
         raise ProductionError("The oil column has no value greater than zero.")
     days = keep["days"].to_numpy(dtype=float)
     if "date" in keep.columns and keep["date"].notna().any():

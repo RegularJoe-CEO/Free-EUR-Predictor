@@ -144,6 +144,17 @@ def test_lowercase_cycle_columns_and_brace_delimiter():
     assert braced_parsed.frame.iloc[1]["days"] == pytest.approx(31 + 14)
 
 
+def test_dry_gas_lease_parses_when_condensate_is_zero():
+    text = """OIL_GAS_CODE,LEASE_NO,CYCLE_YEAR,CYCLE_MONTH,LEASE_COND_PROD_VOL,LEASE_GAS_PROD_VOL
+G,100123,2019,1,0,"60,000"
+G,100123,2019,2,0,50000
+"""
+    parsed = load_production(text)
+    assert "rate_bblpd" not in parsed.frame.columns
+    assert parsed.frame.iloc[0]["rate_mscfd"] == pytest.approx(60000 / 31)
+    assert parsed.frame.iloc[1]["rate_mscfd"] == pytest.approx(50000 / 28)
+
+
 def test_gas_lease_uses_condensate_and_gas_well_gas():
     text = """OIL_GAS_CODE,LEASE_NO,CYCLE_YEAR,CYCLE_MONTH,LEASE_OIL_PROD_VOL,LEASE_COND_PROD_VOL,LEASE_GAS_PROD_VOL,LEASE_CSGD_PROD_VOL
 G,100123,2019,1,0,"8,400","60,000",0

@@ -46,11 +46,11 @@ def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
     main = _stream_frame(pd.read_csv(MAIN_SCOREBOARD))
     current = _stream_frame(pd.read_csv(SCOREBOARD))
     # Gas and water were rebuilt from scratch. Oil on the plays already in
-    # the fixture stays put. SCOOP/STACK oil is newer than that fixture.
+    # the fixture stays put. SCOOP/STACK and Haynesville are newer than that fixture.
     main = main[main["stream"] == "oil"]
     current = current[
         (current["stream"] == "oil")
-        & (current["play"] != "scoop_stack")
+        & (~current["play"].isin(["scoop_stack", "haynesville"]))
         & current["model"].isin(set(main["model"]))
     ]
     keys = ["stream", "play", "fit_window", "target", "model"]

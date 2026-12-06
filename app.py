@@ -199,7 +199,7 @@ def _main_picks(parsed: ParseResult | None, well_key: str | None) -> dict:
     with play_col:
         play = st.selectbox(
             "Analogue play",
-            options=[key for key, _label in PLAYS],
+            options=[key for key, _label in PLAYS] + ["haynesville"],
             format_func=play_label,
             key="play",
             help="Sets the play prior on the fit and which held-out row the band uses.",
@@ -217,23 +217,25 @@ def _main_picks(parsed: ParseResult | None, well_key: str | None) -> dict:
 
 
 def _stream_choices(parsed: ParseResult | None, play: str) -> list[str]:
-    """Oil, plus gas or water when the file has that column and the play was backtested."""
-    choices = ["oil"]
+    """Oil when the file has oil. Gas or water when that column is positive and the play was backtested."""
     if parsed is None:
-        return choices
+        return ["oil"]
     frame = parsed.frame
+    choices = []
+    if _column_present(frame, "rate_bblpd"):
+        choices.append("oil")
     if _column_present(frame, "rate_mscfd") and play in scored_plays("gas"):
         choices.append("gas")
     if _column_present(frame, "rate_bwpd") and play in scored_plays("water"):
         choices.append("water")
-    return choices
+    return choices or ["oil"]
 
 
 def _column_present(frame, column: str) -> bool:
     if column not in frame.columns:
         return False
     values = pd.to_numeric(frame[column], errors="coerce")
-    return bool(values.notna().any())
+    return bool((values.fillna(0) > 0).any())
 
 
 def _stream_picker(parsed: ParseResult | None, play: str) -> str:
@@ -242,7 +244,7 @@ def _stream_picker(parsed: ParseResult | None, play: str) -> str:
     if choices == ["oil"]:
         return "oil"
     if st.session_state.get("stream") not in choices:
-        st.session_state.stream = "oil"
+        st.session_state.stream = choices[0]
     return st.selectbox(
         "Stream",
         options=choices,
@@ -392,6 +394,7 @@ def _accuracy() -> None:
     if scored_plays("gas"):
         st.markdown(
             "**Gas.** The same model on casinghead or wellhead gas, for plays whose public file reports it. "
+            "Haynesville is wellhead gas from single-well East Texas gas leases. "
             "Median absolute percent error on 36-month cumulative gas."
         )
         st.dataframe(comparison_36m(stream="gas"), hide_index=True, width="stretch")

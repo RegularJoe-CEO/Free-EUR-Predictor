@@ -468,17 +468,41 @@ def _write_priors(stream, shipped):
     print(f"wrote {path}", flush=True)
 
 
+def preserved_scoreboard_lines(lines, rescored_plays):
+    """Gas and water rows for plays this rebuild does not score.
+
+    Haynesville is scored on its own. A later gas rebuild must leave those
+    rows in place. A play in ``rescored_plays`` is replaced by the new table.
+    """
+    kept = []
+    for line in lines:
+        parts = line.split(",")
+        if len(parts) < 2 or parts[0] == "oil":
+            continue
+        if parts[1] not in rescored_plays:
+            kept.append(line)
+    return kept
+
+
 def _append_scoreboard(stream_tables):
     from backtest.hindcast import scoreboard_table
 
     scoreboard_path = RESULTS_DIR / "scoreboard.csv"
     original = scoreboard_path.read_text()
     header, *lines = original.splitlines()
+    rescored = set()
+    for _stream, errors in stream_tables:
+        if "play" in errors.columns:
+            rescored.update(str(play) for play in errors["play"].drop_duplicates())
     if header.startswith("stream,"):
         header = header.split(",", 1)[1]
         oil_lines = [line for line in lines if line.startswith("oil,")]
+        # A play scored on its own, such as Haynesville gas, is not in this
+        # rebuild. Keep those rows. Plays this call rescores are replaced.
+        kept_extra = preserved_scoreboard_lines(lines, rescored)
     else:
         oil_lines = ["oil," + line for line in lines if line]
+        kept_extra = []
     pieces = []
     percent = ["median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"]
     for stream, errors in stream_tables:
@@ -489,7 +513,8 @@ def _append_scoreboard(stream_tables):
         pieces.append(table)
     extra = pd.concat(pieces, ignore_index=True) if pieces else pd.DataFrame()
     body = extra.to_csv(index=False, header=False, lineterminator="\n") if len(extra) else ""
-    scoreboard_path.write_text("stream," + header + "\n" + "\n".join(oil_lines) + "\n" + body)
+    preserved = ("\n".join(kept_extra) + "\n") if kept_extra else ""
+    scoreboard_path.write_text("stream," + header + "\n" + "\n".join(oil_lines) + "\n" + body + preserved)
     print(f"wrote {scoreboard_path}", flush=True)
 
 

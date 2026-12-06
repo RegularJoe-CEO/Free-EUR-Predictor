@@ -109,6 +109,7 @@ PLAY_LABEL = {
     "midland": "Midland",
     "dj_basin": "DJ Basin",
     "scoop_stack": "SCOOP/STACK",
+    "haynesville": "Haynesville",
 }
 
 
@@ -796,6 +797,16 @@ def render_report(
             "| Play | Wells |\n| --- | --- |\n"
             f"| SCOOP/STACK | {scoop_n} |\n"
         )
+    haynesville_n = int((source.get("haynesville") or {}).get("n_wells") or 0)
+    haynesville_sample = ""
+    if haynesville_n:
+        haynesville_sample = (
+            f"Haynesville is {haynesville_n} single-well horizontal gas leases in East Texas, "
+            "from the same free RRC PDQ dump. The Haynesville section records the county and field rules "
+            "and the score against modified Arps.\n\n"
+            "| Play | Wells |\n| --- | --- |\n"
+            f"| Haynesville | {haynesville_n} |\n"
+        )
 
     pdq_url = source.get("pdq_url", "")
     permit_url = source.get("horizontal_permits_url", "")
@@ -829,6 +840,7 @@ The fetch downloads the PDQ dump and the horizontal-permit file into `$BACKTEST_
 {bakken_sample}
 {new_sample}
 {scoop_sample}
+{haynesville_sample}
 ## Where the data comes from
 
 Oil volumes are lease-month `LEASE_OIL_PROD_VOL` from the RRC Production Data Query dump (`PDQ_DSV.zip`, table `OG_LEASE_CYCLE_DATA_TABLE`).
@@ -1081,6 +1093,16 @@ def combine_scoreboard(oil_table, stream_tables, previous_text=""):
     text = header + "\n" + "\n".join(oil_lines) + "\n" + "".join(bodies)
     if not text.endswith("\n"):
         text += "\n"
+    # Haynesville is scored on its own. A gas rebuild leaves those rows as written.
+    from backtest.streams import preserved_scoreboard_lines
+
+    rescored = set()
+    for _stream, errors in stream_tables:
+        if "play" in errors.columns:
+            rescored.update(str(play) for play in errors["play"].drop_duplicates())
+    kept = preserved_scoreboard_lines(previous_text.splitlines(), rescored) if previous_text else []
+    if kept:
+        text += "\n".join(kept) + "\n"
     return _keep_matching_oil_current_app(text, previous_text)
 
 
