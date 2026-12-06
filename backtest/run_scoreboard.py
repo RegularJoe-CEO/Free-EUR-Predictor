@@ -6,15 +6,37 @@ This does not download anything and does not change the forecast model.
 """
 
 import os
+import sys
 
-# Set before NumPy loads its BLAS. One thread keeps curve fits repeatable.
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+# OpenBLAS picks its kernel when NumPy first loads it. Setting the variables
+# after that load does not change the kernel. Restart the process so the pin
+# is in the environment before any library is loaded.
+# NumPy's own exp/power kernels dispatch on AVX512 when the CPU has it.
+# OpenBLAS is already pinned to Haswell, but a runner without AVX512 still
+# takes NumPy's X86_V3 path and a curve fit lands on a different b. Drop the
+# AVX512 targets so every runner uses the X86_V3 kernels. The names are the
+# ones numpy 2.5 lists in __cpu_dispatch__.
+NUMPY_DISABLE_CPU = "AVX512_SPR,AVX512_ICL,X86_V4"
+if (
+    os.environ.get("OPENBLAS_CORETYPE") != "Haswell"
+    or os.environ.get("OPENBLAS_NUM_THREADS") != "1"
+    or os.environ.get("NPY_DISABLE_CPU_FEATURES") != NUMPY_DISABLE_CPU
+):
+    os.environ["OPENBLAS_CORETYPE"] = "Haswell"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
+    os.environ["NUMEXPR_NUM_THREADS"] = "1"
+    os.environ["NPY_DISABLE_CPU_FEATURES"] = NUMPY_DISABLE_CPU
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    prior = os.environ.get("PYTHONPATH", "")
+    os.environ["PYTHONPATH"] = root if not prior else root + os.pathsep + prior
+    # sys.argv drops the source of a `python -c` import. orig_argv keeps it.
+    os.execv(sys.executable, sys.orig_argv)
+
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
-# One OpenBLAS kernel on every machine. SkylakeX and Haswell kernels round
-# differently, and that moved board cells between CI and a local rebuild.
-os.environ.setdefault("OPENBLAS_CORETYPE", "Haswell")
 
 import json
 from pathlib import Path
