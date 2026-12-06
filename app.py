@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import logging
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -38,6 +40,8 @@ from ui.hindcast_band import (
 from ui.workstation import interactive_forecast, mature_forecast, mature_figure
 from ui.parse_production import ProductionError, ParseResult, WellChoice, list_wells, load_production
 
+LOGGER = logging.getLogger(__name__)
+ENABLE_MATURE_PREVIEW = os.environ.get("EUR_ENABLE_MATURE_PREVIEW") == "1"
 ROOT = Path(__file__).resolve().parent
 SAMPLE_PATH = ROOT / "sample_well.csv"
 GITHUB_URL = "https://github.com/RegularJoe-CEO/Free-EUR-Predictor"
@@ -369,7 +373,9 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
         _metric_row(specs)
         if case.band is not None:
             st.markdown("P50 is the model EUR bias-corrected from the scoreboard.")
-        comparison = arps_comparison_line(case.play, case.fit_window, stream_name(case.rate_col))
+        if not case.arps.ok:
+            LOGGER.info("Modified Arps omitted: %s", case.arps.reason)
+        comparison = arps_comparison_line(case.play, case.fit_window, stream_name(case.rate_col)) if case.arps.ok else ""
         if comparison:
             st.markdown(comparison)
         line = scoreboard_line(case)
@@ -381,7 +387,10 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
         width="stretch", key="early_forecast_chart",
         config={"displaylogo": False, "scrollZoom": True},
     )
-    st.markdown(chart_note(case, span, log_scale))
+    if case.arps.ok or case.band is not None:
+        st.markdown(chart_note(case, span, log_scale))
+    else:
+        st.caption("Points are measured rates. Lines show the model fit and forecast.")
     fit = parameter_text(case)
     if fit:
         st.markdown(fit)
@@ -475,7 +484,7 @@ def _footer() -> None:
 st.markdown('<p class="eyebrow">Free EUR Predictor</p>', unsafe_allow_html=True)
 st.title("EUR from the first 30 to 180 days")
 st.markdown("Oil, gas, and water, sooner than waiting on a decline.")
-st.caption("Explore a historical sample immediately, or use your own production. Switch between early-life forecasting and mature-well screening below.")
+st.caption("Explore a historical sample immediately, or use your own production.")
 _proof = proof_line(f"{GITHUB_URL}/blob/main/BACKTEST.md")
 if _proof:
     st.markdown(_proof)
@@ -489,7 +498,8 @@ if st.session_state.get("source_bytes"):
     _wells: list[WellChoice] = []
     try:
         _wells = list_wells(st.session_state.source_bytes)
-    except ProductionError:
+    except Exception:
+        LOGGER.exception("Could not identify wells in production file")
         _wells = []
     if len(_wells) > 1:
         _well = _pick_well(_wells)
@@ -497,10 +507,9 @@ if st.session_state.get("source_bytes"):
         st.session_state.production_well_label = None
     try:
         _parsed = load_production(st.session_state.source_bytes, well=_well)
-    except ProductionError as exc:
-        _error = f"Production data could not be read: {exc}"
-    except FileNotFoundError:
-        _error = f"{SAMPLE_PATH.name} is not in this install."
+    except Exception:
+        LOGGER.exception("Could not read production file")
+        _error = "This file could not be read."
 
 _picks = _main_picks(_parsed, _well)
 _unit = {"oil": "BOPD", "gas": "Mscf/d", "water": "BWPD"}[_picks["stream"]]
@@ -509,10 +518,15 @@ _side = _sidebar(_unit)
 if _error:
     st.error(_error)
 
-forecast_tab, accuracy_tab, how_tab, mature_tab = st.tabs(["Forecast", "Accuracy", "How it works", "Mature well (preview)"])
+_tabs = ["Forecast", "Accuracy", "How it works"]
+if ENABLE_MATURE_PREVIEW:
+    _tabs.append("Mature well (preview)")
+forecast_tab, accuracy_tab, how_tab, *preview_tabs = st.tabs(_tabs)
 
 with forecast_tab:
-    if _parsed is None or _error:
+    if _error:
+        pass
+    elif _parsed is None:
         _empty()
     else:
         with st.spinner("Fitting the decline..."):
@@ -535,7 +549,8 @@ with forecast_tab:
             st.caption("Historical demonstration well. Later actual production is shown for comparison but excluded from the fit.")
         st.markdown(" | ".join(_bits))
         if not _case.ok:
-            st.error(f"Forecast could not run: {_case.reason}")
+            LOGGER.warning("Forecast did not run: %s", _case.reason)
+            st.error("This forecast did not run.")
         else:
             _show_forecast(_case, log_scale=_side["log_scale"], span=_side["span"])
             with st.expander("Parsed production"):
@@ -557,28 +572,30 @@ with accuracy_tab:
 with how_tab:
     _how()
 
-with mature_tab:
-    st.subheader("Remaining recovery from existing production")
-    st.caption("Experimental screening mode. Separate exponential fit to recent history; not covered by the early-life scoreboard or its P10/P50/P90 bands.")
-    if _parsed is None or _error:
-        st.info("Load a well with at least one year of production history.")
-    else:
-        _recent = st.selectbox("Recent fit period", [12, 24, 36, 60], index=1, key="mature_months")
-        _mature_limit = st.number_input(f"Mature-well cutoff ({_unit})", min_value=0.01, value=5.0 if _picks["stream"] == "oil" else 50.0, key=f"mature_cutoff_{_picks['stream']}")
-        _mature_rate = {"oil": "rate_bblpd", "gas": "rate_mscfd", "water": "rate_bwpd"}[_picks["stream"]]
-        try:
-            _mature = mature_forecast(_parsed, _mature_rate, _recent, _mature_limit)
-        except ValueError as exc:
-            st.info(str(exc))
+if preview_tabs:
+    with preview_tabs[0]:
+        st.subheader("Remaining recovery from existing production")
+        st.caption("Experimental screening mode. Separate exponential fit to recent history; not covered by the early-life scoreboard or its P10/P50/P90 bands.")
+        if _parsed is None or _error:
+            st.info("Load a well with at least one year of production history.")
         else:
-            _vol = {"oil": "MBO", "gas": "MMcf", "water": "Mbbl"}[_picks["stream"]]
-            _metric_row([
-                ("Produced to date", f"{_mature.produced/1000:,.1f} {_vol}", "Reported volume where available; otherwise estimated from rate and reporting period."),
-                ("Remaining recovery", f"{_mature.remaining/1000:,.1f} {_vol}", "Forecast volume after the latest reporting period."),
-                ("Total EUR", f"{(_mature.produced+_mature.remaining)/1000:,.1f} {_vol}", "Produced plus forecast remaining."),
-                ("Annual decline", f"{_mature.annual_decline:.1%}", "Robust exponential fit on the selected recent period."),
-            ])
-            st.caption(f"Fit uses {_mature.n_points} positive observations; forecast starts after the latest reporting period. Maximum forecast horizon: 30 additional years. No economic or reserves certification.")
-            st.plotly_chart(mature_figure(_mature, _unit, _side["log_scale"]), width="stretch", key="mature_chart", config={"displaylogo": False, "scrollZoom": True})
+            _recent = st.selectbox("Recent fit period", [12, 24, 36, 60], index=1, key="mature_months")
+            _mature_limit = st.number_input(f"Mature-well cutoff ({_unit})", min_value=0.01, value=5.0 if _picks["stream"] == "oil" else 50.0, key=f"mature_cutoff_{_picks['stream']}")
+            _mature_rate = {"oil": "rate_bblpd", "gas": "rate_mscfd", "water": "rate_bwpd"}[_picks["stream"]]
+            try:
+                _mature = mature_forecast(_parsed, _mature_rate, _recent, _mature_limit)
+            except Exception:
+                LOGGER.exception("Mature-well screening did not run")
+                st.error("This forecast did not run.")
+            else:
+                _vol = {"oil": "MBO", "gas": "MMcf", "water": "Mbbl"}[_picks["stream"]]
+                _metric_row([
+                    ("Produced to date", f"{_mature.produced/1000:,.1f} {_vol}", "Reported volume where available; otherwise estimated from rate and reporting period."),
+                    ("Remaining recovery", f"{_mature.remaining/1000:,.1f} {_vol}", "Forecast volume after the latest reporting period."),
+                    ("Total EUR", f"{(_mature.produced+_mature.remaining)/1000:,.1f} {_vol}", "Produced plus forecast remaining."),
+                    ("Annual decline", f"{_mature.annual_decline:.1%}", "Robust exponential fit on the selected recent period."),
+                ])
+                st.caption(f"Fit uses {_mature.n_points} positive observations; forecast starts after the latest reporting period. Maximum forecast horizon: 30 additional years. No economic or reserves certification.")
+                st.plotly_chart(mature_figure(_mature, _unit, _side["log_scale"]), width="stretch", key="mature_chart", config={"displaylogo": False, "scrollZoom": True})
 
 _footer()

@@ -321,7 +321,7 @@ def test_streamlit_sample_well_runs_from_the_main_page():
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90)
     app.run()
     assert not app.exception
-    assert [tab.label for tab in app.tabs] == ["Forecast", "Accuracy", "How it works", "Mature well (preview)"]
+    assert [tab.label for tab in app.tabs] == ["Forecast", "Accuracy", "How it works"]
     assert any(button.label == "Try the sample well" and button.key == "try_sample" for button in app.button)
     assert not any(getattr(button, "key", None) == "try_sample" for button in app.sidebar.button)
     assert len(app.file_uploader) == 1
@@ -634,3 +634,24 @@ def test_spreadsheet_paste_replaces_demo():
     app.button(key="analyze_paste").click().run()
     assert not app.exception
     assert "pasted_production.csv" in _app_text(app)
+
+def test_bad_file_has_only_clean_error(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.delenv("EUR_ENABLE_MATURE_PREVIEW", raising=False)
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
+    app.file_uploader[0].upload("bad.csv", b"SECRET_DIAGNOSTIC,other\nabc,def\n", "text/csv").run()
+    assert not app.exception
+    assert not app.warning
+    assert [e.value for e in app.error] == ["This file could not be read."]
+    assert "SECRET_DIAGNOSTIC" not in _app_text(app)
+    assert "Mature well (preview)" not in [tab.label for tab in app.tabs]
+
+
+def test_mature_preview_requires_explicit_flag(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("EUR_ENABLE_MATURE_PREVIEW", "1")
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
+    assert not app.exception
+    assert "Mature well (preview)" in [tab.label for tab in app.tabs]
