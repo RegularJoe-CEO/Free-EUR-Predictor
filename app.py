@@ -532,7 +532,7 @@ with forecast_tab:
         else:
             _bits.append("oil from monthly volume")
         if st.session_state.source_identity == "sample":
-            st.info("Historical demonstration well. Later actual production is shown for comparison but excluded from the fit.")
+            st.caption("Historical demonstration well. Later actual production is shown for comparison but excluded from the fit.")
         st.markdown(" | ".join(_bits))
         if not _case.ok:
             st.error(f"Forecast could not run: {_case.reason}")
