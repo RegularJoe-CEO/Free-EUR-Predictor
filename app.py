@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 from pathlib import Path
 
 import pandas as pd
@@ -33,6 +35,7 @@ from ui.hindcast_band import (
     play_label,
     scored_plays,
 )
+from ui.workstation import interactive_forecast, mature_forecast, mature_figure
 from ui.parse_production import ProductionError, ParseResult, WellChoice, list_wells, load_production
 
 ROOT = Path(__file__).resolve().parent
@@ -56,7 +59,7 @@ st.markdown(
       [data-testid="stMainBlockContainer"], .block-container {
         padding-top: 1rem;
         padding-bottom: 5rem;
-        max-width: 1120px;
+        max-width: 1480px;
       }
       [data-testid="stToolbar"], footer, [data-testid="stDecoration"] { display: none; }
       header[data-testid="stHeader"] { background: transparent; }
@@ -150,9 +153,9 @@ def _load_source() -> None:
         ),
     )
     if "source_bytes" not in st.session_state:
-        st.session_state.source_bytes = None
-        st.session_state.source_name = None
-        st.session_state.source_identity = None
+        st.session_state.source_bytes = SAMPLE_PATH.read_bytes()
+        st.session_state.source_name = SAMPLE_PATH.name
+        st.session_state.source_identity = "sample"
         st.session_state.upload_identity = None
     if uploaded is not None:
         raw = uploaded.getvalue()
@@ -162,6 +165,25 @@ def _load_source() -> None:
             st.session_state.source_identity = identity
             st.session_state.source_name = uploaded.name
             st.session_state.source_bytes = raw
+    with st.expander("Paste production from Excel or a spreadsheet"):
+        pasted = st.text_area(
+            "Paste a table with headers, such as Date and Oil (BBL)",
+            key="paste_production",
+            placeholder="Date\tOil (BBL)\nJan 2025\t31000\nFeb 2025\t24000",
+        )
+        if st.button("Analyze pasted data", key="analyze_paste"):
+            if not pasted.strip():
+                st.error("Paste production data including the header row.")
+            else:
+                raw = pasted.strip()
+                if "\t" in raw.splitlines()[0]:
+                    output = io.StringIO()
+                    csv.writer(output).writerows(csv.reader(io.StringIO(raw), delimiter="\t"))
+                    raw = output.getvalue()
+                data = raw.encode("utf-8")
+                st.session_state.source_identity = "paste:" + hashlib.sha256(data).hexdigest()
+                st.session_state.source_name = "pasted_production.csv"
+                st.session_state.source_bytes = data
     if run_sample:
         raw = SAMPLE_PATH.read_bytes()
         st.session_state.source_identity = "sample"
@@ -255,9 +277,8 @@ def _stream_picker(parsed: ParseResult | None, play: str) -> str:
 
 
 def _sidebar(unit: str) -> dict:
-    with st.sidebar:
-        st.markdown("**Chart and limit**")
-        st.caption("The forecast runs with these defaults.")
+    with st.expander("Forecast settings | economic cutoff, rate scale and chart range"):
+        st.caption("Adjust assumptions and chart display. Published accuracy uses the benchmark defaults.")
         limit = st.number_input(
             f"Economic limit ({unit})",
             min_value=1.0,
@@ -355,8 +376,11 @@ def _show_forecast(case: ForecastCase, *, log_scale: bool, span: str) -> None:
         if line:
             st.markdown(line)
 
-    figure = make_figure(case, log_scale=log_scale, span=span)
-    st.pyplot(figure, clear_figure=True, width="stretch")
+    st.plotly_chart(
+        interactive_forecast(case, log_scale=log_scale, span=span),
+        width="stretch", key="early_forecast_chart",
+        config={"displaylogo": False, "scrollZoom": True},
+    )
     st.markdown(chart_note(case, span, log_scale))
     fit = parameter_text(case)
     if fit:
@@ -451,6 +475,7 @@ def _footer() -> None:
 st.markdown('<p class="eyebrow">Free EUR Predictor</p>', unsafe_allow_html=True)
 st.title("EUR from the first 30 to 180 days")
 st.markdown("Oil, gas, and water, sooner than waiting on a decline.")
+st.caption("Explore a historical sample immediately, or use your own production. Switch between early-life forecasting and mature-well screening below.")
 _proof = proof_line(f"{GITHUB_URL}/blob/main/BACKTEST.md")
 if _proof:
     st.markdown(_proof)
@@ -472,8 +497,8 @@ if st.session_state.get("source_bytes"):
         st.session_state.production_well_label = None
     try:
         _parsed = load_production(st.session_state.source_bytes, well=_well)
-    except ProductionError:
-        _error = "This file could not be read."
+    except ProductionError as exc:
+        _error = f"Production data could not be read: {exc}"
     except FileNotFoundError:
         _error = f"{SAMPLE_PATH.name} is not in this install."
 
@@ -484,7 +509,7 @@ _side = _sidebar(_unit)
 if _error:
     st.error(_error)
 
-forecast_tab, accuracy_tab, how_tab = st.tabs(["Forecast", "Accuracy", "How it works"])
+forecast_tab, accuracy_tab, how_tab, mature_tab = st.tabs(["Forecast", "Accuracy", "How it works", "Mature well (preview)"])
 
 with forecast_tab:
     if _parsed is None or _error:
@@ -506,9 +531,11 @@ with forecast_tab:
             _bits.append("oil as a rate")
         else:
             _bits.append("oil from monthly volume")
+        if st.session_state.source_identity == "sample":
+            st.caption("Historical demonstration well. Later actual production is shown for comparison but excluded from the fit.")
         st.markdown(" | ".join(_bits))
         if not _case.ok:
-            st.error("This forecast did not run.")
+            st.error(f"Forecast could not run: {_case.reason}")
         else:
             _show_forecast(_case, log_scale=_side["log_scale"], span=_side["span"])
             with st.expander("Parsed production"):
@@ -522,12 +549,36 @@ with forecast_tab:
                 st.dataframe(_preview.head(24), width="stretch", hide_index=True)
                 if len(_preview) > 24:
                     st.caption(f"First 24 of {len(_preview)} rows.")
-            st.caption("A decline-curve estimate from the rates in the file.")
+            st.caption("Early-life hindcast: the selected fit window defines the forecast origin. Later actuals are not used to update EUR.")
 
 with accuracy_tab:
     _accuracy()
 
 with how_tab:
     _how()
+
+with mature_tab:
+    st.subheader("Remaining recovery from existing production")
+    st.caption("Experimental screening mode. Separate exponential fit to recent history; not covered by the early-life scoreboard or its P10/P50/P90 bands.")
+    if _parsed is None or _error:
+        st.info("Load a well with at least one year of production history.")
+    else:
+        _recent = st.selectbox("Recent fit period", [12, 24, 36, 60], index=1, key="mature_months")
+        _mature_limit = st.number_input(f"Mature-well cutoff ({_unit})", min_value=0.01, value=5.0 if _picks["stream"] == "oil" else 50.0, key=f"mature_cutoff_{_picks['stream']}")
+        _mature_rate = {"oil": "rate_bblpd", "gas": "rate_mscfd", "water": "rate_bwpd"}[_picks["stream"]]
+        try:
+            _mature = mature_forecast(_parsed, _mature_rate, _recent, _mature_limit)
+        except ValueError as exc:
+            st.info(str(exc))
+        else:
+            _vol = {"oil": "MBO", "gas": "MMcf", "water": "Mbbl"}[_picks["stream"]]
+            _metric_row([
+                ("Produced to date", f"{_mature.produced/1000:,.1f} {_vol}", "Reported volume where available; otherwise estimated from rate and reporting period."),
+                ("Remaining recovery", f"{_mature.remaining/1000:,.1f} {_vol}", "Forecast volume after the latest reporting period."),
+                ("Total EUR", f"{(_mature.produced+_mature.remaining)/1000:,.1f} {_vol}", "Produced plus forecast remaining."),
+                ("Annual decline", f"{_mature.annual_decline:.1%}", "Robust exponential fit on the selected recent period."),
+            ])
+            st.caption(f"Fit uses {_mature.n_points} positive observations; forecast starts after the latest reporting period. Maximum forecast horizon: 30 additional years. No economic or reserves certification.")
+            st.plotly_chart(mature_figure(_mature, _unit, _side["log_scale"]), width="stretch", key="mature_chart", config={"displaylogo": False, "scrollZoom": True})
 
 _footer()
