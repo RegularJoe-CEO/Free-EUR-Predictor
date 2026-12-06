@@ -477,7 +477,7 @@ def preserved_scoreboard_lines(lines, rescored_plays):
     kept = []
     for line in lines:
         parts = line.split(",")
-        if len(parts) < 2 or parts[0] == "oil":
+        if len(parts) < 2 or parts[0] in ("oil", "stream"):
             continue
         if parts[1] not in rescored_plays:
             kept.append(line)
