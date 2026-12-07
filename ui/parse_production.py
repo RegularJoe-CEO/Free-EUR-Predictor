@@ -138,6 +138,8 @@ class ParseResult:
     last_day: float
     oil_basis: str
     notes: list[str] = field(default_factory=list)
+    # Preserve latest reporting status without changing the early-life fit frame.
+    latest_reported_rates: dict[str, float] = field(default_factory=dict)
 
     @property
     def n_rows(self) -> int:
@@ -1090,6 +1092,13 @@ def _finish(
 ) -> ParseResult:
     keep = frame[np.isfinite(frame["days"].to_numpy(dtype=float))].copy()
     keep = keep.sort_values("days", kind="mergesort").reset_index(drop=True)
+    latest_reported_rates = {}
+    if not keep.empty:
+        latest = keep.loc[keep["days"] == keep["days"].max()]
+        for column in ("rate_bblpd", "rate_mscfd", "rate_bwpd"):
+            if column in latest:
+                values = pd.to_numeric(latest[column], errors="coerce")
+                latest_reported_rates[column] = float(values.max()) if values.notna().any() else float("nan")
     oil_ok = "rate_bblpd" in keep.columns and _array_positive(keep["rate_bblpd"].to_numpy(dtype=float))
     gas_ok = "rate_mscfd" in keep.columns and _array_positive(keep["rate_mscfd"].to_numpy(dtype=float))
     if oil_ok:
@@ -1130,6 +1139,7 @@ def _finish(
         last_day=float(np.nanmax(days)),
         oil_basis=oil_basis,
         notes=notes,
+        latest_reported_rates=latest_reported_rates,
     )
 
 

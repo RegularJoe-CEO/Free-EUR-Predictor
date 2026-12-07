@@ -65,8 +65,44 @@ def interactive_forecast(case, *, log_scale, span):
             _trace(fig, ad[after], y[after], "Modified Arps", "#b45309", row,
                    dash="dash", legend=row == 1, log=log_scale and row == 1)
     fig.add_vline(x=case.fit_window / MONTH_DAYS, line_dash="dot", line_color="#475569")
-    fig.update_xaxes(range=[0, _x_max_days(case, span) / MONTH_DAYS])
-    return _layout(fig, case.rate_label, f"Cumulative ({case.unit})", log_scale)
+    xmax = _x_max_days(case, span) / MONTH_DAYS
+    fig.update_xaxes(range=[0, xmax])
+    _layout(fig, case.rate_label, f"Cumulative ({case.unit})", log_scale)
+    _visible_y_range(fig, xmax, log_scale)
+    return fig
+
+
+def _visible_y_range(fig, xmax, log_scale):
+    """Scale both axes to the selected range, not the full forecast tail."""
+    for row in (1, 2):
+        log = log_scale and row == 1
+        values = []
+        for trace in fig.data:
+            if trace.yaxis != ("y" if row == 1 else "y2"):
+                continue
+            x = np.asarray(trace.x, dtype=float)
+            y = np.asarray(trace.y, dtype=float)
+            inside = (x >= 0) & (x <= xmax) & np.isfinite(y)
+            if log:
+                inside &= y > 0
+            values.extend(y[inside])
+            # Include the line's value at the visible right boundary.
+            if trace.mode == "lines" and len(x) > 1:
+                j = int(np.searchsorted(x, xmax, side="right"))
+                if 0 < j < len(x) and x[j-1] < xmax < x[j] and np.isfinite(y[j-1:j+1]).all():
+                    edge = np.interp(xmax, x[j-1:j+1], y[j-1:j+1])
+                    if not log or edge > 0:
+                        values.append(edge)
+        if not values:
+            continue
+        if log:
+            lo, hi = np.log10([min(values), max(values)])
+            pad = max((hi-lo)*.06, .08)
+            limits = [lo-pad, hi+pad]
+        else:
+            lo, hi = min(0., min(values)), max(values)
+            limits = [lo, hi + max((hi-lo)*.06, 1e-6)]
+        fig.update_yaxes(range=limits, autorange=False, row=row, col=1)
 
 
 @dataclass(frozen=True)
@@ -92,7 +128,14 @@ def mature_forecast(parsed, rate_col, months, cutoff):
     """
     if not np.isfinite(cutoff) or cutoff <= 0 or months < 12:
         raise ValueError("Select a positive economic cutoff and at least 12 months.")
+    latest = parsed.latest_reported_rates.get(rate_col)
+    if latest is not None and (not np.isfinite(latest) or latest <= 0):
+        raise ValueError("Latest reporting period is shut in or zero.")
     days, rates, volumes = _history(parsed.frame, rate_col)
+    # Sparse daily observations still represent one producing day each.
+    # Never infer a full month of volume from the gaps between daily rows.
+    if parsed.cadence == "daily":
+        volumes = np.maximum(rates, 0.)
     if len(days) < 6 or np.ptp(days) < 330:
         raise ValueError("Mature-well screening requires at least 12 months of history.")
     order = np.argsort(days)
