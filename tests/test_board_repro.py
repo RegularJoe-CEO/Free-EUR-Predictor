@@ -115,3 +115,40 @@ def test_bone_spring_60_day_fold_matches_the_published_forecasts():
     ].iloc[0]
     assert int(cell["n_scored"]) == compared
     assert np.isfinite(cell["median_abs_pct_error"])
+
+
+def test_combine_scoreboard_does_not_keep_a_row_it_did_not_score():
+    """A gas or water row already on disk is not part of the next board."""
+    from io import StringIO
+
+    from backtest.run_scoreboard import combine_scoreboard
+
+    oil = pd.DataFrame([{
+        "play": "wolfcamp",
+        "fit_window": "30d",
+        "fit_months": 1,
+        "target": "12m",
+        "model": "current_app",
+        "n_wells": 1,
+        "n_scored": 1,
+        "median_abs_pct_error": 1.0,
+        "p10_pct_error": -1.0,
+        "p90_pct_error": 2.0,
+        "bias_signed_median_pct": 0.5,
+    }])
+    gas = pd.DataFrame([{
+        "well_id": "1",
+        "play": "midland",
+        "fit_window": "60d",
+        "fit_months": 2,
+        "model": "current_app",
+        "target": "12m",
+        "pct_error": 65.77,
+    }])
+    text = combine_scoreboard(oil, [("gas", gas)])
+    frame = pd.read_csv(StringIO(text))
+    assert set(frame["stream"]) == {"oil", "gas"}
+    assert frame.loc[frame["stream"] == "gas", "play"].tolist() == ["midland"]
+    assert frame.loc[frame["stream"] == "gas", "median_abs_pct_error"].iloc[0] == 65.77
+    oil_line = next(line for line in text.splitlines() if line.startswith("oil,"))
+    assert oil_line.split(",")[3] == "1"

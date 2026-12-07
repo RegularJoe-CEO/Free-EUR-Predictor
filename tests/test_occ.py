@@ -149,7 +149,7 @@ def test_cached_wells_are_single_well_woodford_or_meramec_puns():
 
 
 def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
-    """Oil EUR is forecast_36 times the other folds' median. Gas cells are untouched."""
+    """Oil EUR is forecast_36 times the other folds' median. The ratio is not applied to gas."""
     from backtest.eur_ratio import OIL_RATIO_PLAYS, apply_eur_ratios, shipped_ratios
     from backtest.score import summarize_percent_errors
 
@@ -250,9 +250,11 @@ def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
         & (board["target"] == "eur")
         & (board["model"] == "current_app")
     ].iloc[0]
-    assert gas["median_abs_pct_error"] == pytest.approx(58.78)
-    assert gas["bias_signed_median_pct"] == pytest.approx(-57.90)
-    assert int(gas["n_scored"]) == 190
+    # Gas does not use the oil ratio. It uses the prior searched on the other wells.
+    assert gas["median_abs_pct_error"] == pytest.approx(39.22)
+    assert gas["bias_signed_median_pct"] == pytest.approx(-18.06)
+    assert int(gas["n_wells"]) == 240
+    assert int(gas["n_scored"]) == 238
     horizons = updated[updated["target"] != "eur"].merge(
         scoop[scoop["target"] != "eur"],
         on=["well_id", "fit_window", "target"],

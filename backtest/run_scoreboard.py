@@ -1026,6 +1026,86 @@ def _eur_subset_note(errors, wells):
     return "\n".join(lines) + "\n"
 
 
+def _same_published_numbers(left, right):
+    """True when two scoreboard lines are the same record, ignoring trailing zeros."""
+    a, b = left.split(","), right.split(",")
+    if a[:8] != b[:8] or len(a) != len(b):
+        return False
+    for left_field, right_field in zip(a[8:], b[8:]):
+        if left_field == right_field:
+            continue
+        if left_field == "" or right_field == "":
+            return False
+        if abs(float(left_field) - float(right_field)) > 1e-9:
+            return False
+    return True
+
+
+def _keep_matching_oil_current_app(text, previous):
+    """Keep main's oil current-app text when the rebuild is the same number.
+
+    Pandas drops a trailing zero, so 24.50 and 24.5 are one value and two
+    strings. Gas and water are never copied from the previous file.
+    """
+    if not previous:
+        return text
+    saved = {}
+    for line in previous.splitlines():
+        if line.startswith("oil,") and ",current_app," in line:
+            saved[tuple(line.split(",")[:6])] = line
+    out = []
+    for line in text.splitlines():
+        if line.startswith("oil,") and ",current_app," in line:
+            old = saved.get(tuple(line.split(",")[:6]))
+            if old and _same_published_numbers(old, line):
+                line = old
+        out.append(line)
+    body = "\n".join(out)
+    if text.endswith("\n"):
+        body += "\n"
+    return body
+
+
+def combine_scoreboard(oil_table, stream_tables, previous_text=""):
+    """Oil rows plus a fresh gas and water score.
+
+    Oil is serialized on its own so an integer month count stays ``1`` and not
+    ``1.0`` when a later stream has a missing month count.
+    """
+    from backtest.hindcast import scoreboard_table
+
+    oil_rows = oil_table.copy()
+    if "stream" not in oil_rows.columns:
+        oil_rows.insert(0, "stream", "oil")
+    header_and_oil = oil_rows.to_csv(index=False, lineterminator="\n")
+    header, *oil_lines = header_and_oil.splitlines()
+    bodies = []
+    percent = [
+        "median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct",
+    ]
+    for _stream, errors in stream_tables:
+        frame = errors.drop(columns=["stream"], errors="ignore")
+        table = scoreboard_table(frame)
+        for column in percent:
+            table[column] = table[column].round(2)
+        table.insert(0, "stream", _stream)
+        bodies.append(table.to_csv(index=False, header=False, lineterminator="\n"))
+    text = header + "\n" + "\n".join(oil_lines) + "\n" + "".join(bodies)
+    if not text.endswith("\n"):
+        text += "\n"
+    # Haynesville is scored on its own. A gas rebuild leaves those rows as written.
+    from backtest.streams import preserved_scoreboard_lines
+
+    rescored = set()
+    for _stream, errors in stream_tables:
+        if "play" in errors.columns:
+            rescored.update(str(play) for play in errors["play"].drop_duplicates())
+    kept = preserved_scoreboard_lines(previous_text.splitlines(), rescored) if previous_text else []
+    if kept:
+        text += "\n".join(kept) + "\n"
+    return _keep_matching_oil_current_app(text, previous_text)
+
+
 FLOW_HOLD_PATH = RESULTS_DIR / "flow_hold.csv"
 
 
@@ -1236,16 +1316,14 @@ def main():
     for col in percent_cols:
         written[col] = written[col].round(2)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    scoreboard_path = RESULTS_DIR / "scoreboard.csv"
-    preserved_streams = None
-    if scoreboard_path.exists():
-        previous = pd.read_csv(scoreboard_path)
-        if "stream" in previous.columns:
-            preserved_streams = previous[previous["stream"].isin(["gas", "water"])]
+    from backtest.streams import score_streams
+
+    # Gas comparison reads this file. Write this run's oil before scoring gas.
     errors_path = RESULTS_DIR / "well_errors.csv"
-    diag_path = RESULTS_DIR / "fit_diagnostics.csv"
-    written.to_csv(scoreboard_path, index=False)
     _with_flow_candidate_rows(errors).to_csv(errors_path, index=False)
+    stream_tables = score_streams()
+    scoreboard_path = RESULTS_DIR / "scoreboard.csv"
+    diag_path = RESULTS_DIR / "fit_diagnostics.csv"
     diag_out = diagnostics.copy()
     diag_out.insert(0, "sample", "texas")
     report_diag = diag_out
@@ -1265,10 +1343,8 @@ def main():
         diag_out = pd.concat([diag_out, extra], ignore_index=True)
     diag_out.to_csv(diag_path, index=False)
     oil_written = written
-    if preserved_streams is not None and len(preserved_streams):
-        oil_rows = written.copy()
-        oil_rows.insert(0, "stream", "oil")
-        pd.concat([oil_rows, preserved_streams], ignore_index=True).to_csv(scoreboard_path, index=False)
+    previous_text = scoreboard_path.read_text() if scoreboard_path.exists() else ""
+    scoreboard_path.write_text(combine_scoreboard(oil_written, stream_tables, previous_text))
     report = render_report(
         source, wells, oil_written, report_diag, references, bakken_diagnostics,
         fold_rows, eur_ratio_rows, _eur_subset_note(errors, wells),

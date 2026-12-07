@@ -37,15 +37,22 @@ def _stream_frame(frame):
 
 
 def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
-    """Flow adoption may move a current-app cell, and not by more than 2 points.
+    """Oil stays on the previous board. Gas and water were rebuilt and may be worse.
 
-    Modified Arps, Duong, and SEPD stay on the pinned-kernel numbers in every stream.
+    The gas and water rows in the old fixture were preserved from an earlier
+    scorer. The from-scratch board is checked by regenerating it in CI.
+    Modified Arps, Duong, and SEPD stay on the pinned-kernel oil numbers.
     """
     main = _stream_frame(pd.read_csv(MAIN_SCOREBOARD))
     current = _stream_frame(pd.read_csv(SCOREBOARD))
-    current = current[current["model"].isin(set(main["model"]))]
-    # SCOOP/STACK and Haynesville are new. The plays already on main stay on their own rows.
-    current = current[~current["play"].isin(["scoop_stack", "haynesville"])]
+    # Gas and water were rebuilt from scratch. Oil on the plays already in
+    # the fixture stays put. SCOOP/STACK and Haynesville are newer than that fixture.
+    main = main[main["stream"] == "oil"]
+    current = current[
+        (current["stream"] == "oil")
+        & (~current["play"].isin(["scoop_stack", "haynesville"]))
+        & current["model"].isin(set(main["model"]))
+    ]
     keys = ["stream", "play", "fit_window", "target", "model"]
     merged = main.merge(current, on=keys, suffixes=("_main", "_now"))
     assert len(merged) == len(main) == len(current)
@@ -57,6 +64,7 @@ def test_no_current_app_cell_is_more_than_two_points_worse_than_main():
         ["stream", "play", "fit_window", "target", "median_abs_pct_error_main", "median_abs_pct_error_now"]
     ].to_string(index=False)
     pinned = _stream_frame(pd.read_csv(BASELINE_SCOREBOARD))
+    pinned = pinned[pinned["stream"] == "oil"]
     baselines = pinned.merge(current, on=keys, suffixes=("_main", "_now"))
     assert len(baselines) == len(pinned) == int((current["model"] != "current_app").sum())
     for column in (
@@ -179,6 +187,15 @@ def test_rising_two_point_window_uses_the_legacy_prior():
         [days[0]], [rates[0]], prior, early_days=60.0,
     )[0]
     assert packed == pytest.approx(one)
+    # Gas keeps both rates. The one-point oil Duong is not the gas forecast.
+    gas_prior = dict(prior)
+    gas_prior["stream"] = "gas"
+    gas_packed = _fit_params(
+        {"t": days, "q": rates, "early_uptime": 1.0, "early_until": 0.0},
+        gas_prior,
+    )
+    assert gas_packed is not None
+    assert float(gas_packed[5]) == pytest.approx(1.0)
 
 
 def test_qualify_history_drops_a_gap_and_keeps_a_shut_in():

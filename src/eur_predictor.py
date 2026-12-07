@@ -318,14 +318,24 @@ class EURPredictor:
         bounds = ([1e-3, 1e-6, self.b_min], [max(qi0 * 5.0, 1.0e4), 0.2, self.b_max])
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", OptimizeWarning)
-            popt, _ = curve_fit(
-                self.arps_hyperbolic,
-                t,
-                q,
-                p0=[qi0, di0, b0],
-                bounds=bounds,
-                maxfev=8000,
-            )
+            try:
+                popt, _ = curve_fit(
+                    self.arps_hyperbolic,
+                    t,
+                    q,
+                    p0=[qi0, di0, b0],
+                    bounds=bounds,
+                    maxfev=8000,
+                )
+            except (RuntimeError, ValueError):
+                # A rise can exhaust the solver. The flattest decline through
+                # the last rate is still a forecast, so the well stays scored.
+                di = 1e-6
+                b = 0.8
+                last_t = float(t[-1])
+                last_q = float(q[-1])
+                qi = last_q * (1.0 + b * di * last_t) ** (1.0 / b)
+                return np.array([qi, di, b], dtype=float)
         return np.asarray(popt, dtype=float)
 
     def fit(self, days, rates):
@@ -358,6 +368,7 @@ class EURPredictor:
         packed = self._with_year_level(packed, days, rates, prior, early_days)
         packed = _with_year_scale(packed, prior, days, early_days, first_year)
         packed = _with_late_tail(packed, prior, days, early_days)
+        packed = _with_gas_boundary(packed, prior, days, early_days)
         return packed, method
 
     def _with_relevel(self, packed, days, rates, prior, early_days):
@@ -519,10 +530,20 @@ class EURPredictor:
                 return _short_hyperbolic_pack(t, q, scale, after)
             return _pack(q1, a, float(window_duong["m"]), 1.0, 0.0, 0.0, tail_scale=scale, tail_after=after), "modified_duong"
         if prior.get("multi") == "legacy":
-            # A rising pair is not a decline. A newer solver returns a flat
-            # curve instead of failing. The app still forecasts: the one-point
-            # prior through the first rate, which is what a single point gets.
-            if len(t) == 2 and float(q[-1]) > float(q[0]):
+            # A rising oil or water pair is not a decline. A newer solver
+            # returns a flat curve instead of failing, so those streams keep
+            # the one-point prior through the first rate. Casinghead gas month
+            # 2 is often above month 1 because the first month is short or gas
+            # is still climbing. Gas keeps both rates and fits the hyperbolic
+            # this legacy prior already specifies.
+            stream = prior.get("stream", "oil") if isinstance(prior, dict) else "oil"
+            window = fit_window_name(t, early_days)
+            rising = len(t) == 2 and float(q[-1]) > float(q[0])
+            # 60-day water stays on the one-point prior. At 90 and 180 days a
+            # two-point water rise is long enough to fit, and the one-point
+            # Duong on that pair is what misses the DJ 90-day cell.
+            water_long = stream == "water" and window in ("90d", "180d")
+            if rising and stream != "gas" and not water_long:
                 return _one_point_parameters(
                     t[:1], q[:1], prior, early_uptime, early_until, early_days
                 )
@@ -552,13 +573,14 @@ class EURPredictor:
     ):
         """Forecast rate for one packed parameter row."""
         time = np.asarray(t, dtype=float)
+        boundary, relevel = _split_gas_boundary(relevel)
         late, relevel = _split_late(relevel)
         level, rele = _split_tail(relevel)
 
         def finish(rate):
             leveled = _apply_relevel(time, rate, rele)
             if level is None:
-                return leveled
+                return _apply_gas_boundary(time, leveled, boundary)
             scale, start, hold, pay, floor = level
             last = int(np.floor(pay))
             prefix = _daily_prefix(time, leveled, last)
@@ -580,8 +602,9 @@ class EURPredictor:
                     dtype=float,
                 )
             if prefix is None:
-                return leveled
-            return _apply_year_level(time, leveled, prefix, scale, start, hold, pay, floor)
+                return _apply_gas_boundary(time, leveled, boundary)
+            done = _apply_year_level(time, leveled, prefix, scale, start, hold, pay, floor)
+            return _apply_gas_boundary(time, done, boundary)
 
         code = float(kind)
         if code >= 3.5:
@@ -1118,6 +1141,22 @@ def _anchor_hyperbolic(day, rate, prior):
 
 def _one_point_parameters(t, q, prior, early_uptime, early_until, early_days):
     """Type curve for one rate, optionally blended with the 30-day anchor at 60 days."""
+    gas_one = prior.get("gas_one") if isinstance(prior, dict) else None
+    if (
+        isinstance(gas_one, dict)
+        and prior.get("stream") == "gas"
+        and (early_days is None or float(early_days) >= 60.0)
+    ):
+        # A single gas rate is a short first month, not the play's late Duong
+        # profile. The hyperbolic type curve is scaled toward the training
+        # median rate so a few Mcf do not dominate and a tiny first month is
+        # not left on the floor.
+        b = float(gas_one["b"])
+        di = dmin_per_day(float(gas_one["de"]))
+        rate = float(q[0])
+        rate *= anchor_scale(rate, gas_one)
+        qi = rate * (1.0 + b * di * float(t[0])) ** (1.0 / b)
+        return _pack(qi, di, b, early_uptime, early_until, 1.0), "type_curve_prior"
     spec = _one_rate_duong(prior, early_days)
     if spec is not None:
         q1 = _scale_q1(float(t[0]), float(q[0]), spec["a"], spec["m"])
@@ -1201,6 +1240,85 @@ def _apply_relevel(time, q, relevel):
     fade = np.clip((end - time) / (end - start), 0.0, 1.0)
     fade = np.where(time >= start, fade, 0.0)
     return q * (1.0 + (scale - 1.0) * fade)
+
+
+def gas_boundary_rate(grid, rate, mode, threshold, dmin):
+    """Hand this well's tail to an exponential when its own curve says so.
+
+    Mode 1 switches on the first day the nominal decline falls through
+    ``threshold`` (per day). Mode 2 switches on the first day the
+    instantaneous b-factor falls through ``threshold``. Nothing before day
+    180 or after day 900 counts, so month 12 stays on the transient.
+    """
+    grid = np.asarray(grid, dtype=float)
+    out = np.asarray(rate, dtype=float).copy()
+    if len(grid) < 8 or int(mode) not in (1, 2):
+        return out
+    q = np.maximum(out, 1e-8)
+    dt = np.diff(grid)
+    if np.any(dt <= 0):
+        return out
+    decline = -np.diff(np.log(q)) / dt
+    tmid = 0.5 * (grid[:-1] + grid[1:])
+    if int(mode) == 1:
+        hit = np.flatnonzero((tmid >= 180.0) & (tmid <= 900.0) & (decline > 0.0) & (decline <= float(threshold)))
+    else:
+        positive = decline > 1e-6
+        inv = np.zeros_like(decline)
+        inv[positive] = 1.0 / decline[positive]
+        step = np.diff(tmid)
+        if len(step) == 0 or np.any(step <= 0):
+            return out
+        db = np.diff(inv) / step
+        tmid = 0.5 * (tmid[:-1] + tmid[1:])
+        hit = np.flatnonzero((tmid >= 180.0) & (tmid <= 900.0) & (db > -1.0) & (db < float(threshold)))
+    if len(hit) == 0:
+        return out
+    switch = float(tmid[int(hit[0])])
+    before = np.flatnonzero(grid <= switch + 1e-6)
+    late = grid > switch + 1e-6
+    if len(before) == 0 or not np.any(late):
+        return out
+    q_switch = float(out[int(before[-1])])
+    t_switch = float(grid[int(before[-1])])
+    out[late] = q_switch * np.exp(-float(dmin) * (grid[late] - t_switch))
+    return out
+
+
+def _split_gas_boundary(extras):
+    extras = tuple(extras)
+    if len(extras) < 4 or float(extras[-1]) != -2.0:
+        return None, extras
+    mode, threshold, dmin = (float(x) for x in extras[-4:-1])
+    if int(mode) not in (1, 2) or not np.isfinite(threshold) or not (np.isfinite(dmin) and dmin > 0.0):
+        return None, extras
+    return (int(mode), threshold, dmin), extras[:-4]
+
+
+def _apply_gas_boundary(time, rate, boundary):
+    if boundary is None:
+        return rate
+    return gas_boundary_rate(time, rate, *boundary)
+
+
+def _with_gas_boundary(packed, prior, days, early_days):
+    if not isinstance(prior, dict) or prior.get("stream") != "gas":
+        return packed
+    spec = prior.get("gas_boundary")
+    if not isinstance(spec, dict) or not spec.get("on"):
+        return packed
+    if fit_window_name(days, early_days) not in ("60d", "90d", "180d"):
+        return packed
+    try:
+        mode = int(spec["mode"])
+        threshold = float(spec["threshold"])
+        de = float(spec["de"])
+    except (KeyError, TypeError, ValueError):
+        return packed
+    dmin = dmin_per_day(de)
+    if mode not in (1, 2) or not (np.isfinite(threshold) and dmin > 0.0):
+        return packed
+    return tuple(packed) + (float(mode), threshold, dmin, -2.0)
 
 
 def _split_late(extras):

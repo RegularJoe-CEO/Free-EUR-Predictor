@@ -402,7 +402,7 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     assert "P90" in shown and "P50" in shown and "P10" in shown
     text = _app_text(app)
     assert "238 wells" in text
-    assert "3,966 Mscf/d" in text
+    assert "4,072 Mscf/d" in text
     assert "5,613 Mscf/d" in text
     assert "cumulative gas (MMscf)" in text
     assert "949 BOPD" not in text

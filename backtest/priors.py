@@ -103,9 +103,8 @@ GAS_KEEP_GRID_CAP = True
 # First-year gas scale. It holds through day 365, so month 12 moves, and the
 # payback by day 730 leaves month 24 and month 36 on the unscaled curve.
 # The year gate keeps the scale off the older wells, which are the long
-# histories that were already high. Bone Spring is the play this search is
-# allowed to change. A fresh rescore of the other gas plays does not
-# reproduce the preserved rows, so those plays stay on the curve they have.
+# histories that were already high. Bone Spring is the only play this
+# search is allowed to change.
 YEAR_SCALE_PLAYS = frozenset({"bone_spring"})
 YEAR_SCALE_YEARS = (None, 2016, 2018)
 YEAR_SCALE_GRID = tuple(round(0.80 + 0.05 * i, 2) for i in range(15))
@@ -443,13 +442,17 @@ def _acceptable(scored, slack):
     return worst <= slack
 
 
-def choose_prior(cases, grids=None):
+def choose_prior(cases, grids=None, stream="oil"):
     """Grid-search one prior for ``cases``. Every case is a training well.
 
     ``grids`` overrides the module grids in tests. Returns the prior dict.
+    ``stream`` is recorded on the prior so a rising gas or water pair keeps
+    both rates. Oil keeps the one-point prior.
     """
     if not cases:
-        return dict(DEFAULT_PRIOR)
+        prior = dict(DEFAULT_PRIOR)
+        prior["stream"] = stream
+        return prior
     attach_legacy(cases)
     legacy_by_key = _legacy_map(cases)
     grids = grids or {}
@@ -460,19 +463,21 @@ def choose_prior(cases, grids=None):
     k_grid = grids.get("k", K_GRID)
 
     one_cases = [case for case in cases if case["window"] in ONE_WINDOWS]
-    one = _best_one_point(one_cases, legacy_by_key, b_one_grid, de_one_grid)
+    one = _best_one_point(one_cases, legacy_by_key, b_one_grid, de_one_grid, stream)
     multi_cases = [case for case in cases if case["window"] in MULTI_WINDOWS]
-    multi = _best_multi(multi_cases, legacy_by_key, one, m_grid, a_grid, k_grid)
+    multi = _best_multi(multi_cases, legacy_by_key, one, m_grid, a_grid, k_grid, stream)
     prior = dict(DEFAULT_PRIOR)
     prior.update(one)
     prior.update(multi)
+    prior["stream"] = stream
     return prior
 
 
-def _best_one_point(cases, legacy_by_key, b_grid, de_grid):
+def _best_one_point(cases, legacy_by_key, b_grid, de_grid, stream="oil"):
     if not cases:
         return {"b_one": DEFAULT_PRIOR["b_one"], "de_one": DEFAULT_PRIOR["de_one"]}
     base = dict(DEFAULT_PRIOR)
+    base["stream"] = stream
     candidates = []
     for b_one in b_grid:
         for de_one in de_grid:
@@ -489,7 +494,7 @@ def _best_one_point(cases, legacy_by_key, b_grid, de_grid):
     return {"b_one": picked["b_one"], "de_one": picked["de_one"]}
 
 
-def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid):
+def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid, stream="oil"):
     if not cases:
         return {
             "m": DEFAULT_PRIOR["m"],
@@ -497,10 +502,30 @@ def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid):
             "k": DEFAULT_PRIOR["k"],
             "multi": DEFAULT_PRIOR["multi"],
         }
+    if stream == "gas":
+        # The oil picker keeps the legacy curve unless 36-month error falls by
+        # MIN_GAIN. That yardstick chose Duong for the DJ Basin, which then
+        # trailed modified Arps at every 60- and 90-day horizon. Gas uses the
+        # same cells the gate scores, for every play: the mean of the median
+        # absolute errors at 12, 24, and 36 months and the published EUR,
+        # plus the mean absolute bias. A tie keeps the hyperbolic.
+        picked = _pick_gas_family(cases, one, m_grid, a_grid, k_grid)
+        print(
+            f"  gas family {picked.get('multi')} m={float(picked['m']):.2f} "
+            f"a={float(picked['a_prior']):.1f} k={float(picked['k']):.1f}",
+            flush=True,
+        )
+        return {
+            "m": picked["m"],
+            "a_prior": picked["a_prior"],
+            "k": picked["k"],
+            "multi": picked.get("multi", "duong"),
+        }
     candidates = []
     legacy = dict(DEFAULT_PRIOR)
     legacy.update(one)
     legacy["multi"] = "legacy"
+    legacy["stream"] = stream
     scored = _score_prior(cases, legacy, legacy_by_key)
     if scored is not None:
         candidates.append((legacy, scored))
@@ -510,6 +535,7 @@ def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid):
                 prior = dict(DEFAULT_PRIOR)
                 prior.update(one)
                 prior["multi"] = "duong"
+                prior["stream"] = stream
                 prior["m"] = float(m)
                 prior["a_prior"] = float(a_prior)
                 prior["k"] = float(k)
@@ -523,6 +549,97 @@ def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid):
         "k": picked["k"],
         "multi": picked.get("multi", "duong"),
     }
+
+
+def _published_eur_ratio(cases):
+    """Play median of actual EUR over actual 36-month volume.
+
+    The scoreboard's gas EUR is the 36-month forecast times this ratio, not
+    the integral down to the economic limit. The ratio is actuals only, so
+    it does not depend on which family is being scored.
+    """
+    ratios = {}
+    for case in cases:
+        well_id = case.get("well_id")
+        if well_id in ratios:
+            continue
+        actual_36 = case["actual"].get("36m")
+        actual_eur = case["actual"].get("eur")
+        if (
+            actual_36 is None or actual_eur is None
+            or not np.isfinite(actual_36) or not np.isfinite(actual_eur)
+            or actual_36 <= 0.0 or actual_eur <= 0.0
+        ):
+            continue
+        ratios[well_id] = float(actual_eur) / float(actual_36)
+    if not ratios:
+        return None
+    return float(np.median(list(ratios.values())))
+
+
+def _gate_volumes(packed, case, ratio):
+    """12, 24, and 36 month errors, plus EUR as the published 36-month ratio."""
+    predictor = EURPredictor()
+
+    def fn(time, packed=tuple(packed)):
+        return predictor.curve(time, *packed)
+
+    out = {}
+    forecast_36 = None
+    for target in ("12m", "24m", "36m"):
+        day = case["hday"][target]
+        actual = case["actual"][target]
+        if day is None or actual is None:
+            out[target] = np.nan
+            continue
+        try:
+            forecast = integrate_daily(fn, day)
+        except (ValueError, FloatingPointError, OverflowError):
+            forecast = None
+        if target == "36m":
+            forecast_36 = forecast
+        out[target] = _percent(forecast, actual)
+    actual_eur = case["actual"].get("eur")
+    if ratio is None or forecast_36 is None or actual_eur is None:
+        out["eur"] = np.nan
+    else:
+        out["eur"] = _percent(float(forecast_36) * float(ratio), actual_eur)
+    return out
+
+
+def _pick_gas_family(cases, one, m_grid, a_grid, k_grid):
+    """Lowest gate score. A tie keeps the hyperbolic."""
+    specs = [("legacy", None, None, None)]
+    for m in m_grid:
+        for a_prior in a_grid:
+            for k in k_grid:
+                specs.append(("duong", float(m), float(a_prior), float(k)))
+    best = None
+    best_key = None
+    anchor_cells = {}
+    for multi, m, a_prior, k in specs:
+        prior = dict(DEFAULT_PRIOR)
+        prior.update(one)
+        prior["stream"] = "gas"
+        prior["multi"] = multi
+        if multi == "duong":
+            prior["m"] = m
+            prior["a_prior"] = a_prior
+            prior["k"] = k
+        short, _long_score, cells, _long_cells = _gas_gate_detail(cases, prior)
+        if short is None:
+            continue
+        if multi == "legacy":
+            anchor_cells = cells
+        elif _breaks_a_cell(cells, anchor_cells):
+            continue
+        key = (short, 0 if multi == "legacy" else 1, m or 0.0, a_prior or 0.0, k or 0.0)
+        if best_key is None or key < best_key:
+            best_key = key
+            best = prior
+    if best is None:
+        return dict(DEFAULT_PRIOR)
+    return best
 
 
 def _pick(candidates, is_anchor=None):
@@ -2089,6 +2206,277 @@ def _with_one_anchor(prior, cases):
     return out
 
 
+def _gas_one_curve(case, b, de, scale):
+    """Daily hyperbolic type curve for one gas rate, and its horizon errors."""
+    predictor = EURPredictor()
+    t0 = float(np.asarray(case["t"], dtype=float)[0])
+    q0 = float(np.asarray(case["q"], dtype=float)[0]) * float(scale)
+    di = dmin_per_day(float(de))
+    qi = q0 * (1.0 + b * di * t0) ** (1.0 / b)
+    grid = np.arange(1, 1201, dtype=float)
+    rate = np.asarray(predictor.rate(grid, qi, di, b), dtype=float)
+    return _horizon_errors(case, grid, rate, 1.0)
+
+
+def _long_one_median(errors, long_flags):
+    """Median absolute error on the one-rate wells with 108 months, or None."""
+    values = [
+        error for error, flag in zip(errors, long_flags)
+        if flag and np.isfinite(error)
+    ]
+    if len(values) < 3:
+        return None
+    return float(np.median(np.abs(values)))
+
+
+def choose_gas_one(cases, prior=None):
+    """Hyperbolic type curve for a gas well with one rate in a 60-day-or-longer window.
+
+    Chosen on the training wells that have a single rate. ``s`` and ``w`` pull
+    that rate toward the training median. A candidate that makes the
+    108-month one-rate wells worse than the one-point curve is dropped.
+    None leaves that one-point curve.
+    """
+    group = [
+        case for case in cases
+        if case.get("window") in ("60d", "90d", "180d")
+        and len(np.asarray(case.get("t", []))) == 1
+    ]
+    if len(group) < 5:
+        return None
+    first = []
+    for case in cases:
+        q = np.asarray(case.get("q", []), dtype=float)
+        if len(q) and q[0] > 0 and case.get("window") == "60d":
+            first.append(float(q[0]))
+    if len(first) < 5:
+        return None
+    q_med = float(np.median(first))
+    bare = dict(prior or {})
+    bare.pop("gas_one", None)
+    long_flags = [
+        case.get("n_months") is not None and float(case["n_months"]) >= 108.0
+        for case in group
+    ]
+    base_rows = [_forecast_percent(case, bare, None) for case in group]
+    base_long = {}
+    for name in ("12m", "24m", "36m"):
+        med = _long_one_median([row[name] for row in base_rows], long_flags)
+        if med is not None:
+            base_long[name] = med
+    best = None
+    best_rank = None
+    names = ("12m", "24m", "36m")
+    for b in (1.2,):
+        for de in (0.05, 0.15, 0.30, 0.55, 0.70):
+            for level in (1.0, 1.5):
+                for weight in (0.0, 0.5, 0.9):
+                    spec = {"q_med": q_med, "s": float(level), "w": float(weight)}
+                    buckets = {name: [] for name in names}
+                    for case in group:
+                        scale = anchor_scale(float(np.asarray(case["q"])[0]), spec)
+                        try:
+                            errors = _gas_one_curve(case, b, de, scale)
+                        except (ValueError, FloatingPointError, OverflowError):
+                            errors = {name: np.nan for name in names}
+                        for name in names:
+                            buckets[name].append(errors[name])
+                    if any(
+                        (med := _long_one_median(buckets[name], long_flags)) is None
+                        or med > base_long[name] + 1e-6
+                        for name in base_long
+                    ):
+                        continue
+                    meds = []
+                    for name in names:
+                        cell = _cell_stats(buckets[name])
+                        if cell is None:
+                            meds = None
+                            break
+                        meds.append(cell["med"])
+                    if not meds:
+                        continue
+                    rank = (sum(meds), meds[1], float(de), float(level), float(weight))
+                    if best_rank is None or rank < best_rank:
+                        best_rank = rank
+                        best = {
+                            "b": float(b),
+                            "de": float(de),
+                            "q_med": q_med,
+                            "s": float(level),
+                            "w": float(weight),
+                        }
+    return best
+
+
+def _with_gas_one(prior, cases):
+    if prior.get("stream") != "gas":
+        return prior
+    spec = choose_gas_one(cases, prior)
+    out = dict(prior)
+    if spec is None:
+        out.pop("gas_one", None)
+        return out
+    out["gas_one"] = spec
+    return out
+
+
+# One rule for every play. The handoff is on only when it lowers this score
+# on the training wells, including the wells with 108 months or more.
+GAS_BOUNDARY_SPECS = (
+    (1, 0.40 / 365.25, 0.15),
+    (1, 0.25 / 365.25, 0.12),
+    (2, 0.40, 0.15),
+    (2, 0.80, 0.20),
+)
+
+
+# The merge gate allows a cell to sit 2 points above modified Arps. A family
+# or a handoff may not buy that by making some other training cell worse by
+# more than the same 2 points. The rule is the same for every play.
+GATE_CELL_SLACK = 2.0
+
+
+def _cell_map(buckets):
+    cells = {}
+    meds = []
+    biases = []
+    for key, errors in buckets.items():
+        stats = _cell_stats(errors)
+        if stats is None:
+            continue
+        cells[key] = stats
+        meds.append(stats["med"])
+        biases.append(abs(stats["bias"]))
+    return cells, meds, biases
+
+
+def _breaks_a_cell(candidate, baseline, slack=GATE_CELL_SLACK):
+    """True when a candidate's median is more than ``slack`` worse on any cell."""
+    for key, stats in candidate.items():
+        base = baseline.get(key)
+        if base is None:
+            continue
+        if stats["med"] > base["med"] + slack:
+            return True
+    return False
+
+
+def _gas_gate_detail(cases, prior):
+    """Gate score, every training cell, and the cells for wells with 108 months."""
+    buckets = {}
+    long_buckets = {}
+    ratio = _published_eur_ratio(cases)
+    for case in cases:
+        if case.get("window") not in ("30d", "60d", "90d", "180d"):
+            continue
+        packed = _fit_params(case, prior)
+        if packed is None:
+            volumes = {name: np.nan for name in ("12m", "24m", "36m", "eur")}
+        else:
+            volumes = _gate_volumes(packed, case, ratio)
+        long = case.get("n_months") is not None and float(case["n_months"]) >= 108.0
+        for target, error in volumes.items():
+            buckets.setdefault((case["window"], target), []).append(error)
+            if long:
+                long_buckets.setdefault((case["window"], target), []).append(error)
+    cells, meds, biases = _cell_map(buckets)
+    long_cells, long_meds, _long_biases = _cell_map(long_buckets)
+    if not meds:
+        return None, None, cells, long_cells
+    short = float(np.mean(meds) + np.mean(biases))
+    # The handoff also answers for the long wells. Adding their median
+    # absolute error means a gain on the short board does not hide a loss
+    # past month 108.
+    long_score = short + (float(np.mean(long_meds)) if long_meds else 0.0)
+    return short, long_score, cells, long_cells
+
+
+def choose_gas_boundary(cases, prior):
+    """Per-play on/off for the exponential handoff. Off unless training gains."""
+    if prior.get("stream") != "gas" or not cases:
+        return None
+    off = dict(prior)
+    off.pop("gas_boundary", None)
+    _short, base, base_cells, base_long = _gas_gate_detail(cases, off)
+    if base is None:
+        return None
+    best = None
+    best_score = base
+    for mode, threshold, de in GAS_BOUNDARY_SPECS:
+        trial = dict(off)
+        trial["gas_boundary"] = {
+            "on": True, "mode": int(mode), "threshold": float(threshold), "de": float(de),
+        }
+        _short, score, cells, long_cells = _gas_gate_detail(cases, trial)
+        if score is None or score >= best_score - 1e-6:
+            continue
+        # Off wins when the handoff makes any training cell, including a
+        # 108-month cell, more than the gate's 2 points worse.
+        if _breaks_a_cell(cells, base_cells) or _breaks_a_cell(long_cells, base_long):
+            continue
+        best_score = score
+        best = trial["gas_boundary"]
+    return best
+
+
+def _with_gas_boundary_prior(prior, cases):
+    if prior.get("stream") != "gas":
+        return prior
+    spec = choose_gas_boundary(cases, prior)
+    out = dict(prior)
+    if spec is None:
+        out.pop("gas_boundary", None)
+        print("  gas boundary off", flush=True)
+        return out
+    out["gas_boundary"] = spec
+    label = "D" if int(spec["mode"]) == 1 else "b"
+    print(
+        f"  gas boundary on {label}={float(spec['threshold']):.5f} de={float(spec['de']):.2f}",
+        flush=True,
+    )
+    return out
+
+
+def _forecast_percent(case, prior, ratio):
+    """Percent errors of this prior. EUR is the 36-month integral times ``ratio``."""
+    predictor = EURPredictor()
+    early = WINDOW_DAYS.get(case.get("window"))
+    out = {name: np.nan for name in TARGETS}
+    try:
+        packed, _method = predictor.forecast_parameters(
+            case["t"],
+            case["q"],
+            prior,
+            early_uptime=case["early_uptime"],
+            early_until=case["early_until"],
+            early_days=early,
+            first_year=case.get("first_year"),
+            county=case.get("county"),
+        )
+
+        def fn(time, packed=tuple(packed)):
+            return predictor.curve(time, *packed)
+
+        forecast_36 = None
+        for name in ("12m", "24m", "36m"):
+            day = case["hday"].get(name)
+            actual = case["actual"].get(name)
+            if day is None or actual is None:
+                continue
+            forecast = integrate_daily(fn, day)
+            if name == "36m":
+                forecast_36 = forecast
+            out[name] = _percent(forecast, actual)
+        actual_eur = case["actual"].get("eur")
+        if ratio is not None and forecast_36 is not None:
+            out["eur"] = _percent(float(forecast_36) * float(ratio), actual_eur)
+    except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+        return out
+    return out
+
+
+
 def _with_hyperbolic_60(play, prior):
     """Keep Bone Spring at 60 days on the hyperbolic, whatever ``multi`` says.
 
@@ -2466,8 +2854,8 @@ def choose_peak_60(cases, prior, b_grid=None, de_grid=None):
 def _with_peak_60(play, prior, cases, stream="oil"):
     """Type curve for a rising Bone Spring oil pair, chosen on ``cases``.
 
-    Gas and water use the same training entry points. This search is the oil
-    result, so another stream does not pick it up or keep a copied oil value.
+    Gas and water do not copy that oil result. A rising gas or water pair
+    fits the legacy hyperbolic on both rates instead.
     """
     out = dict(prior)
     out.pop("peak_60", None)
@@ -2629,11 +3017,12 @@ def _with_relevel(play, prior, cases):
 
 
 RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
-# SCOOP/STACK keeps the default modified-Duong curve. Do not search a
-# replacement (m, a, k) or a tail scale. Oil adds a first-year scale, chosen
-# on the training wells, that is paid back by day 730. Gas scoring does not
-# attach that scale, so gas stays the default curve. Oil late-life EUR uses
-# the 36-month ratio (OIL_RATIO_PLAYS). The ratio is actual EUR over actual
+# SCOOP/STACK oil keeps the default modified-Duong curve. Do not search a
+# replacement (m, a, k) or a tail scale for oil. Oil adds a first-year scale,
+# chosen on the training wells, that is paid back by day 730. Gas and water
+# search a prior on the training wells: the oil default runs low on gas
+# because casinghead gas declines more slowly. Oil late-life EUR uses the
+# 36-month ratio (OIL_RATIO_PLAYS). The ratio is actual EUR over actual
 # 36-month oil, so a scale that does not move month 36 does not move it.
 UNTUNED_PLAYS = frozenset({"scoop_stack"})
 
@@ -2646,6 +3035,7 @@ def _training_frozen_prior(
     import copy
 
     prior = _strip_relevel(copy.deepcopy(frozen))
+    prior["stream"] = stream
     prior.pop("peak_60", None)
     # The shipped year scale is the full-sample choice. A fold chooses its own.
     prior.pop("year_scale", None)
@@ -2666,7 +3056,11 @@ def _training_frozen_prior(
         prior = _with_relevel(play, prior, train)
     if with_year_scale:
         prior = _with_year_scales(play, prior, train)
-    return _with_peak_60(play, prior, train, stream=stream)
+    prior = _with_peak_60(play, prior, train, stream=stream)
+    prior = _with_gas_one(prior, train)
+    prior = _with_gas_boundary_prior(prior, train)
+    prior["stream"] = stream
+    return prior
 
 
 def _training_searched_prior(
@@ -2675,7 +3069,8 @@ def _training_searched_prior(
     with_year_scale=False, stream="oil",
 ):
     """The full grid search on this fold's training wells."""
-    prior = _strip_relevel(choose_prior(train, grids=grids) if train else dict(DEFAULT_PRIOR))
+    prior = _strip_relevel(choose_prior(train, grids=grids, stream=stream) if train else dict(DEFAULT_PRIOR))
+    prior["stream"] = stream
     prior.pop("peak_60", None)
     prior = _with_one_rate_profile(prior, train)
     prior = _with_bone_spring_blend(play, prior, train)
@@ -2693,7 +3088,10 @@ def _training_searched_prior(
         prior = _with_county_scales(play, prior, train)
     if with_year_scale:
         prior = _with_year_scales(play, prior, train)
-    return _with_peak_60(play, prior, train, stream=stream)
+    prior = _with_peak_60(play, prior, train, stream=stream)
+    prior = _with_gas_one(prior, train)
+    prior = _with_gas_boundary_prior(prior, train)
+    return prior
 
 
 def held_out_priors(
@@ -2728,12 +3126,25 @@ def held_out_priors(
             test_ids = [well_id for well_id, assigned in folds.items() if assigned == fold]
             if not test_ids:
                 continue
-            if play in UNTUNED_PLAYS:
+            if play in UNTUNED_PLAYS and stream == "oil":
                 from src.eur_predictor import DEFAULT_PRIOR
                 prior = dict(DEFAULT_PRIOR)
-                # Oil only. Gas for this play stays on the default curve.
-                if stream == "oil" and play == "scoop_stack":
+                prior["stream"] = "oil"
+                # Oil only. The first-year scale is paid back by day 730.
+                if play == "scoop_stack":
                     prior = _with_scoop_oil_year_scale(prior, train)
+            elif play in UNTUNED_PLAYS:
+                # Gas and water are not the oil curve. The default Duong
+                # (a shrunk toward 4, m = 1.35) stays low because casinghead
+                # gas declines more slowly than that prior. The same grid
+                # search the other plays use is fit on this fold's wells.
+                prior = _training_searched_prior(
+                    play, train, grids, blend_objective,
+                    with_relevel=with_relevel, with_vintage=with_vintage,
+                    with_county=with_county,
+                    tail_strength=tail_strength, keep_grid_cap=keep_grid_cap,
+                    with_year_scale=with_year_scale, stream=stream,
+                )
             elif play in frozen_plays and play in frozen_priors:
                 prior = _training_frozen_prior(
                     play, frozen_priors[play], train, blend_objective, with_relevel=with_relevel,
@@ -2761,6 +3172,7 @@ def held_out_priors(
                     "one_duong", "tail_scales", "one_anchor",
                     "blend_60", "blend_180", "hyperbolic_60",
                     "vintage_scales", "peak_60", "county_scales", "year_scale",
+                    "stream", "gas_one", "gas_boundary",
                 )
             }
             blend_60 = prior.get("blend_60") if isinstance(prior.get("blend_60"), dict) else None
