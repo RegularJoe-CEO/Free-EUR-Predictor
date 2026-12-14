@@ -643,53 +643,6 @@ def test_shipped_gas_tail_ramps_after_day_365():
     assert oil["bone_spring"]["tail_scales"]["90d"] == pytest.approx(1.005455)
 
 
-def test_gas_era_keeps_two_points_on_the_hyperbolic_and_splits_the_later_window():
-    """Old and new wells use different curves. A 60-day window stays hyperbolic."""
-    prior = {
-        "m": 1.35,
-        "a_prior": 4.0,
-        "k": 8.0,
-        "b_one": 1.2,
-        "de_one": 0.70,
-        "multi": "duong",
-        "hyperbolic_60": True,
-        "era": {
-            "cutoff": 2015,
-            "old": {
-                "m": 1.15, "a_prior": 1.0, "k": 2.0, "multi": "duong",
-                "b_one": 0.8, "de_one": 0.55, "hyperbolic_60": True,
-            },
-            "new": {
-                "m": 1.45, "a_prior": 8.0, "k": 8.0, "multi": "legacy",
-                "b_one": 1.5, "de_one": 0.90, "hyperbolic_60": True,
-            },
-        },
-    }
-    predictor = EURPredictor()
-    two_t = np.array([15.0, 45.0])
-    two_q = np.array([800.0, 1000.0])
-    _packed, method = predictor.forecast_parameters(
-        two_t, two_q, prior, early_days=60, first_year=2012,
-    )
-    assert method == "modified_hyperbolic"
-    three_t = np.array([15.0, 45.0, 75.0])
-    three_q = np.array([1000.0, 800.0, 640.0])
-    old_packed, old_method = predictor.forecast_parameters(
-        three_t, three_q, prior, early_days=90, first_year=2012,
-    )
-    assert old_method == "modified_duong"
-    assert old_packed[2] == pytest.approx(1.15)
-    _new_packed, new_method = predictor.forecast_parameters(
-        three_t, three_q, prior, early_days=90, first_year=2018,
-    )
-    assert new_method == "modified_hyperbolic"
-    bare, bare_method = predictor.forecast_parameters(
-        three_t, three_q, prior, early_days=90, first_year=None,
-    )
-    assert bare_method == "modified_duong"
-    assert bare[2] == pytest.approx(1.35)
-
-
 def test_late_gas_ramp_stays_flat_through_the_first_year():
     """The extra gas scale is off through day 365 and fully on by day 730."""
     from src.eur_predictor import _apply_tail, _split_late

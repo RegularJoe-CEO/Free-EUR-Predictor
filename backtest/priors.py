@@ -443,18 +443,13 @@ def _acceptable(scored, slack):
     return worst <= slack
 
 
-def choose_prior(cases, grids=None, hyperbolic_60=False):
+def choose_prior(cases, grids=None):
     """Grid-search one prior for ``cases``. Every case is a training well.
 
     ``grids`` overrides the module grids in tests. Returns the prior dict.
-    ``hyperbolic_60`` scores every candidate with a 60-day window on the
-    modified hyperbolic, so two rates cannot pick Duong.
     """
     if not cases:
-        prior = dict(DEFAULT_PRIOR)
-        if hyperbolic_60:
-            prior["hyperbolic_60"] = True
-        return prior
+        return dict(DEFAULT_PRIOR)
     attach_legacy(cases)
     legacy_by_key = _legacy_map(cases)
     grids = grids or {}
@@ -467,14 +462,10 @@ def choose_prior(cases, grids=None, hyperbolic_60=False):
     one_cases = [case for case in cases if case["window"] in ONE_WINDOWS]
     one = _best_one_point(one_cases, legacy_by_key, b_one_grid, de_one_grid)
     multi_cases = [case for case in cases if case["window"] in MULTI_WINDOWS]
-    multi = _best_multi(
-        multi_cases, legacy_by_key, one, m_grid, a_grid, k_grid, hyperbolic_60=hyperbolic_60,
-    )
+    multi = _best_multi(multi_cases, legacy_by_key, one, m_grid, a_grid, k_grid)
     prior = dict(DEFAULT_PRIOR)
     prior.update(one)
     prior.update(multi)
-    if hyperbolic_60:
-        prior["hyperbolic_60"] = True
     return prior
 
 
@@ -498,7 +489,7 @@ def _best_one_point(cases, legacy_by_key, b_grid, de_grid):
     return {"b_one": picked["b_one"], "de_one": picked["de_one"]}
 
 
-def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid, hyperbolic_60=False):
+def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid):
     if not cases:
         return {
             "m": DEFAULT_PRIOR["m"],
@@ -506,17 +497,10 @@ def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid, hyperbolic_60
             "k": DEFAULT_PRIOR["k"],
             "multi": DEFAULT_PRIOR["multi"],
         }
-
-    def _stamp(prior):
-        if hyperbolic_60:
-            prior["hyperbolic_60"] = True
-        return prior
-
     candidates = []
     legacy = dict(DEFAULT_PRIOR)
     legacy.update(one)
     legacy["multi"] = "legacy"
-    legacy = _stamp(legacy)
     scored = _score_prior(cases, legacy, legacy_by_key)
     if scored is not None:
         candidates.append((legacy, scored))
@@ -529,7 +513,6 @@ def _best_multi(cases, legacy_by_key, one, m_grid, a_grid, k_grid, hyperbolic_60
                 prior["m"] = float(m)
                 prior["a_prior"] = float(a_prior)
                 prior["k"] = float(k)
-                prior = _stamp(prior)
                 scored = _score_prior(cases, prior, legacy_by_key)
                 if scored is not None:
                     candidates.append((prior, scored))
@@ -2653,10 +2636,6 @@ RETUNE_PLAYS = frozenset({"wolfcamp", "eagle_ford"})
 # the 36-month ratio (OIL_RATIO_PLAYS). The ratio is actual EUR over actual
 # 36-month oil, so a scale that does not move month 36 does not move it.
 UNTUNED_PLAYS = frozenset({"scoop_stack"})
-# Gas only. Old (first production through 2015) and later wells get separate
-# structural priors. Two-point windows stay hyperbolic. Oil does not use this.
-GAS_ERA_PLAYS = frozenset({"scoop_stack"})
-ERA_MIN_WELLS = 12
 
 
 def _training_frozen_prior(
@@ -2717,67 +2696,11 @@ def _training_searched_prior(
     return _with_peak_60(play, prior, train, stream=stream)
 
 
-def _era_spec(chosen):
-    """Structural keys the forecast swaps in for one vintage."""
-    return {
-        "m": float(chosen["m"]),
-        "a_prior": float(chosen["a_prior"]),
-        "k": float(chosen["k"]),
-        "multi": chosen.get("multi", "duong"),
-        "b_one": float(chosen["b_one"]),
-        "de_one": float(chosen["de_one"]),
-        "hyperbolic_60": True,
-    }
-
-
-def _era_group(cases, old):
-    group = []
-    wells = set()
-    for case in cases:
-        year = case.get("first_year")
-        if year is None:
-            continue
-        year = int(year)
-        if (year <= 2015) if old else (year >= 2016):
-            group.append(case)
-            wells.add(case["well_id"])
-    return group, wells
-
-
-def _with_era(prior, cases):
-    """Attach old and new structural curves. A 60-day window stays hyperbolic.
-
-    The grid is ``choose_prior`` on that vintage's training wells. The
-    forecast then keeps two-point windows on the modified hyperbolic, so
-    the vintage curve is what 90-day and 180-day fits use.
-    """
-    block = {"cutoff": 2015}
-    for name, old in (("old", True), ("new", False)):
-        group, wells = _era_group(cases, old)
-        if len(wells) < ERA_MIN_WELLS:
-            continue
-        chosen = choose_prior(group, hyperbolic_60=False)
-        spec = _era_spec(chosen)
-        block[name] = spec
-        print(
-            f"  era {name} wells {len(wells)} multi {spec['multi']} "
-            f"m {spec['m']} a {spec['a_prior']} k {spec['k']} "
-            f"b {spec['b_one']} de {spec['de_one']}",
-            flush=True,
-        )
-    if "old" not in block and "new" not in block:
-        return prior
-    out = dict(prior)
-    out["hyperbolic_60"] = True
-    out["era"] = block
-    return out
-
-
 def held_out_priors(
     cases, n_folds=N_FOLDS, seed=SEED, grids=None,
     frozen_plays=None, frozen_priors=None, blend_objective="equal", with_relevel=False,
     with_vintage=False, with_county=False, tail_strength=TAIL_STRENGTH, keep_grid_cap=False,
-    with_year_scale=False, stream="oil", era_only=False,
+    with_year_scale=False, stream="oil",
 ):
     """Map well id to the prior fit without that well.
 
@@ -2785,8 +2708,7 @@ def held_out_priors(
     on its own, including a play added after the original four. A play in
     ``frozen_plays`` keeps the structural prior in ``frozen_priors`` and
     refits only the training-fold statistics. Every other play is re-chosen
-    on the training wells. ``era_only`` fits only the old and new gas curves
-    on the default prior, with no tail scale.
+    on the training wells.
     """
     attach_legacy(cases)
     frozen_plays = set() if frozen_plays is None else set(frozen_plays)
@@ -2806,10 +2728,7 @@ def held_out_priors(
             test_ids = [well_id for well_id, assigned in folds.items() if assigned == fold]
             if not test_ids:
                 continue
-            if era_only or (stream == "gas" and play in GAS_ERA_PLAYS):
-                from src.eur_predictor import DEFAULT_PRIOR
-                prior = _with_era(dict(DEFAULT_PRIOR), train)
-            elif play in UNTUNED_PLAYS:
+            if play in UNTUNED_PLAYS:
                 from src.eur_predictor import DEFAULT_PRIOR
                 prior = dict(DEFAULT_PRIOR)
                 # Oil only. Gas for this play stays on the default curve.
@@ -2842,7 +2761,6 @@ def held_out_priors(
                     "one_duong", "tail_scales", "one_anchor",
                     "blend_60", "blend_180", "hyperbolic_60",
                     "vintage_scales", "peak_60", "county_scales", "year_scale",
-                    "era",
                 )
             }
             blend_60 = prior.get("blend_60") if isinstance(prior.get("blend_60"), dict) else None
