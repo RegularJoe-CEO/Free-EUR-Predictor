@@ -160,36 +160,6 @@
       "90d": 0.972727
     }
   },
-  "scoop_stack": {
-    "a_prior": 4.0,
-    "b_one": 1.2,
-    "de_one": 0.7,
-    "era": {
-      "cutoff": 2015,
-      "new": {
-        "a_prior": 4.0,
-        "b_one": 1.2,
-        "de_one": 0.55,
-        "hyperbolic_60": true,
-        "k": 8.0,
-        "m": 1.35,
-        "multi": "legacy"
-      },
-      "old": {
-        "a_prior": 2.0,
-        "b_one": 1.2,
-        "de_one": 0.7,
-        "hyperbolic_60": true,
-        "k": 2.0,
-        "m": 1.25,
-        "multi": "duong"
-      }
-    },
-    "hyperbolic_60": true,
-    "k": 8.0,
-    "m": 1.35,
-    "multi": "duong"
-  },
   "three_forks": {
     "a_prior": 4.0,
     "b_one": 1.0,
