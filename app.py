@@ -471,6 +471,7 @@ def _how() -> None:
         "**Method.** Two or more rates are fit with modified Duong. "
         "m comes from the play you select. The curve is fit to the whole window. "
         "Bone Spring at 60 days stays modified hyperbolic. "
+        "SCOOP/STACK gas uses one prior for wells from 2015 or earlier and another for later wells, and a 60-day window stays modified hyperbolic. "
         "A rising pair uses the play type curve through the second rate, "
         "which drops about 72.9% in its first year. "
         "A declining pair is re-anchored to the last observed rate through day 365, "
