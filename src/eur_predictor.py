@@ -10,7 +10,12 @@ prior a 60-day window stays hyperbolic, including a rising pair. The anchor shar
 second rate is above the first and the prior has ``peak_60``, that pair is
 not a decline: the forecast is the modified-hyperbolic type curve through
 the second rate, with ``b`` and the first-year effective decline from that
-prior. The anchor blend and the year re-anchor are not applied. Otherwise,
+prior. The anchor blend and the year re-anchor are not applied. A gas prior
+can store ``partial_60`` for that same rising pair. ``cumulative`` scales the
+play's one-rate Duong profile to the volume in the two months. ``stitch``
+keeps that profile through the first month and declines from the second
+month's rate, with ``b`` and the first-year decline stored on the prior.
+Both are chosen on other wells. A play without the key is unchanged. Otherwise,
 when the prior has ``year_level``, that 60-day forecast is re-anchored to
 the last observed rate through ``hold_day`` (day 365). From there to
 ``pay_day`` (day 730) the anchor fades and a downward lobe returns those
@@ -557,6 +562,11 @@ class EURPredictor:
             # A rising pair is not a decline. A newer solver returns a flat
             # curve instead of failing. The app still forecasts: the one-point
             # prior through the first rate, which is what a single point gets.
+            # ``partial_60`` replaces that first-rate anchor on the plays whose
+            # other wells accepted it. Oil priors do not carry the key.
+            partial = _partial_pack(t, q, prior, early_uptime, early_until, early_days)
+            if partial is not None:
+                return partial
             if len(t) == 2 and float(q[-1]) > float(q[0]):
                 return _one_point_parameters(
                     t[:1], q[:1], prior, early_uptime, early_until, early_days
@@ -619,6 +629,23 @@ class EURPredictor:
             return _apply_year_level(time, leveled, prefix, scale, start, hold, pay, floor)
 
         code = float(kind)
+        if code >= 4.5:
+            early = np.asarray(
+                self.forecast_rate(
+                    time, p0, p1, p2, early_uptime=early_uptime, early_until=early_until
+                ),
+                dtype=float,
+            )
+            stitched = _stitch_decline(
+                time,
+                early,
+                float(blend_weight),
+                float(duong_q1),
+                float(duong_m),
+                float(duong_a),
+                dmin_per_day(self.dmin_effective_annual),
+            )
+            return finish(stitched)
         if code >= 3.5:
             modified = np.asarray(self.forecast_rate(time, p0, p1, p2), dtype=float)
             modified = _apply_tail(time, modified, tail_scale, tail_after, late)
@@ -864,6 +891,25 @@ class EURPredictor:
                 "decline and economic limit as the hyperbolic."
             )
             q1, a, m = duong_q1, duong_a, duong_m
+        elif method == "partial_decline":
+            q_last = float(duong_q1)
+            di_tail = float(duong_a)
+            b_tail = float(duong_m)
+            reason = (
+                "The second month is above the first. "
+                "The forecast declines from that month's rate on the play curve, "
+                f"b={b_tail:.2f}, then a "
+                f"{self.dmin_effective_annual:.0%} effective annual terminal decline."
+            )
+            q1, a, m = p0, p1, p2
+        elif method == "window_type_curve":
+            reason = (
+                "The second month is above the first. "
+                f"This is the play type curve, modified Duong with m={p2:.2f} and a={p1:.2f}, "
+                "scaled to the volume produced in the window, then a "
+                f"{self.dmin_effective_annual:.0%} effective annual terminal decline."
+            )
+            q1, a, m = p0, p1, p2
         elif method == "peak_type_curve":
             reason = (
                 "The second month is above the first, so those two months are not a decline. "
@@ -1068,13 +1114,17 @@ class EURPredictor:
                         f"then decline {cell['d']:.5f} per day, b={cell['b']:.1f}. "
                         "EUR is the integral of the blend. P50 is corrected once from the held-out bias."
                     )
+        shown_qi, shown_di, shown_b = p0, p1, p2
+        if method == "partial_decline":
+            # The packed head is the early Duong. The page shows the decline.
+            shown_qi, shown_di, shown_b = float(duong_q1), float(duong_a), float(duong_m)
         return {
             "ok": True,
             "method": method,
             "reason": reason,
-            "qi": float(p0),
-            "di": float(p1),
-            "b": float(p2),
+            "qi": float(shown_qi),
+            "di": float(shown_di),
+            "b": float(shown_b),
             "q1": None if q1 is None else float(q1),
             "a": None if a is None else float(a),
             "m": None if m is None else float(m),
@@ -1654,6 +1704,113 @@ def _sixty_day_window(early_days):
     except (TypeError, ValueError):
         return False
     return 45.0 <= day <= 75.0
+
+
+def _cumulative_q1(t, q, a, m, early_uptime=1.0, early_until=0.0):
+    """Duong q1 that lifts the first-rate curve onto the two-month volume.
+
+    The factor is the produced volume over the integral of the ordinary
+    first-rate curve, including a partial first month. The returned level is
+    applied to the Duong profile itself. Month length is twice the distance
+    from the month start to the midpoint.
+    """
+    t0 = float(t[0])
+    t1 = float(t[1])
+    length1 = 2.0 * t0
+    length2 = 2.0 * (t1 - length1)
+    if length1 <= 0.0 or length2 <= 0.0:
+        return None
+    observed = float(q[0]) * length1 + float(q[1]) * length2
+    if not np.isfinite(observed) or observed <= 0.0:
+        return None
+    q1 = _scale_q1(t0, float(q[0]), a, m)
+    last = int(np.floor(length1 + length2))
+    if last < 2:
+        return None
+    predictor = EURPredictor()
+    grid = np.arange(1, last + 1, dtype=float)
+    base = _pack(q1, a, m, early_uptime, early_until, 0.0)
+    raw = np.asarray(predictor.curve(grid, *base), dtype=float)
+    integral = float(np.trapezoid(raw, grid))
+    if not np.isfinite(integral) or integral <= 1e-12:
+        return None
+    scaled = q1 * observed / integral
+    if not np.isfinite(scaled) or scaled <= 0.0:
+        return None
+    return float(scaled)
+
+
+def _partial_pack(t, q, prior, early_uptime, early_until, early_days):
+    """Rising 60-day pair when the prior stores ``partial_60``.
+
+    Returns ``(packed, method)`` or None. None leaves the ordinary curve.
+    ``cumulative`` scales the one-rate Duong profile to the two-month volume.
+    ``stitch`` keeps that profile until the second month, then declines from
+    the second rate. ``b`` and the first-year decline are on the prior.
+    """
+    spec = prior.get("partial_60") if isinstance(prior, dict) else None
+    if not isinstance(spec, dict):
+        return None
+    if fit_window_name(t, early_days) != "60d":
+        return None
+    if len(t) != 2 or not (float(q[-1]) > float(q[0]) > 0.0):
+        return None
+    shape = _one_rate_duong(prior, early_days)
+    if shape is None:
+        return None
+    mode = str(spec.get("mode") or "")
+    if mode == "cumulative":
+        q1 = _cumulative_q1(
+            t, q, shape["a"], shape["m"], early_uptime, early_until,
+        )
+        if q1 is None:
+            return None
+        # The level is the two-month volume. The first-month uptime scale is
+        # not applied again, or the same volume would be counted short.
+        return (
+            _pack(q1, shape["a"], shape["m"], 1.0, 0.0, 0.0),
+            "window_type_curve",
+        )
+    if mode != "stitch":
+        return None
+    try:
+        b = float(spec["b"])
+        de = float(spec["de"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not np.isfinite(b) or b <= 0.0 or not np.isfinite(de) or not (0.0 < de < 1.0):
+        return None
+    q1 = _scale_q1(float(t[0]), float(q[0]), shape["a"], shape["m"])
+    return (
+        _pack(
+            q1, shape["a"], shape["m"], early_uptime, early_until, 5.0,
+            float(q[-1]), dmin_per_day(de), b, float(t[-1]),
+        ),
+        "partial_decline",
+    )
+
+
+def _stitch_decline(time, early, t_last, q_last, b, di, dmin):
+    """Early curve through ``t_last``, then a modified hyperbola from ``q_last``."""
+    time = np.asarray(time, dtype=float)
+    early = np.asarray(early, dtype=float)
+    if (
+        not np.isfinite(t_last) or t_last <= 0.0
+        or not np.isfinite(q_last) or q_last <= 0.0
+        or not np.isfinite(b) or b <= 0.0
+        or not np.isfinite(di) or di <= 0.0
+    ):
+        return early
+    dt = np.maximum(time - float(t_last), 0.0)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        tail = float(q_last) / np.power(1.0 + b * di * dt, 1.0 / b)
+    if di > dmin:
+        dt_sw = (di / dmin - 1.0) / (b * di)
+        q_sw = float(q_last) / (1.0 + b * di * dt_sw) ** (1.0 / b)
+        late = dt > dt_sw
+        tail = np.array(tail, copy=True)
+        tail[late] = q_sw * np.exp(-dmin * (dt[late] - dt_sw))
+    return np.where(time >= float(t_last), tail, early)
 
 
 def _peak_pack(days, rates, prior):
