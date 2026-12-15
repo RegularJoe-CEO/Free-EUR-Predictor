@@ -1176,7 +1176,9 @@ def publish():
         gas_wells = gas_wells.merge(aged, on="well_id", how="left")
     gas_combined, gas_adopted, gas_full, gas_report = attach_flow(gas, gas_wells, gas_prod)
     gas_combined.insert(0, "stream", "gas")
-    gas_combined.to_csv(gas_path, index=False)
+    # The error file already holds each play's pre-adoption baseline. Rewriting
+    # it here would replace the other plays. SCOOP is already in the file, so
+    # the scoreboard write below keeps those rows.
 
     payload = write_adoption(
         {"oil": oil_full, "gas": gas_full},
@@ -1196,7 +1198,7 @@ def _write_scoreboard(oil_errors, gas_errors, oil_adopted, gas_adopted):
     from backtest.run_scoreboard import RESULTS_DIR
 
     path = RESULTS_DIR / "scoreboard.csv"
-    previous = pd.read_csv(path)
+    previous = pd.read_csv(path) if path.exists() else None
     percent = ["median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"]
 
     def _fresh(errors, adopted, stream):
@@ -1208,12 +1210,30 @@ def _write_scoreboard(oil_errors, gas_errors, oil_adopted, gas_adopted):
         table.insert(0, "stream", stream)
         return table
 
+    # SCOOP gas lives in the error file, so a publish keeps it. Aggregate the
+    # saved pre-adoption rows, not a second flow fit: the refit is for the
+    # adoption decision, and rewriting every gas play would drop Haynesville
+    # and move cells that are not a fresh aggregate of this file.
+    gas_path = RESULTS_DIR / "gas_errors.csv"
+    saved_scoop = pd.DataFrame()
+    if gas_path.exists():
+        saved = pd.read_csv(gas_path, dtype={"well_id": str})
+        if "play" in saved.columns:
+            saved_scoop = saved[saved["play"] == "scoop_stack"]
+    if path.exists() and len(saved_scoop) and path.read_text().startswith("stream,"):
+        from backtest.streams import replace_scoreboard_play
+
+        replace_scoreboard_play("gas", "scoop_stack", _fresh(saved_scoop, gas_adopted, "gas"))
+        print(f"wrote {path}", flush=True)
+        return
+
+    gas = _fresh(gas_errors, gas_adopted, "gas")
+
     # Fresh rows already leave non-winning current-app cells on the unblended
     # baseline. Do not keep a previous scoreboard's current-app: a second
     # publish would otherwise leave a blend that this gate dropped.
     oil = _fresh(oil_errors, oil_adopted, "oil")
-    gas = _fresh(gas_errors, gas_adopted, "gas")
-    water = previous[previous["stream"] == "water"] if "stream" in previous.columns else previous.iloc[0:0]
+    water = previous[previous["stream"] == "water"] if previous is not None and "stream" in previous.columns else pd.DataFrame()
     combined = pd.concat([oil, gas, water], ignore_index=True)
     combined.to_csv(path, index=False)
     print(f"wrote {path}", flush=True)
