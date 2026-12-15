@@ -63,6 +63,18 @@ def test_dj_rising_pair_matches_the_window_volume():
     assert integral == pytest.approx(observed, rel=0.02)
 
 
+def test_day_numbered_months_still_scale_to_the_window():
+    prior = _gas_prior("dj_basin")
+    predictor = EURPredictor()
+    days = np.array([30.0, 60.0])
+    rates = np.array([40.0, 220.0])
+    packed, method = predictor.forecast_parameters(days, rates, prior, early_days=60.0)
+    assert method == "window_type_curve"
+    grid = np.arange(1, 61, dtype=float)
+    integral = float(np.trapezoid(predictor.curve(grid, *packed), grid))
+    assert integral == pytest.approx(40.0 * 30.0 + 220.0 * 30.0, rel=0.02)
+
+
 def test_a_declining_pair_and_a_longer_window_stay_on_the_old_curve():
     prior = _gas_prior("midland")
     predictor = EURPredictor()

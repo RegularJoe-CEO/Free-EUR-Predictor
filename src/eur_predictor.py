@@ -1706,6 +1706,24 @@ def _sixty_day_window(early_days):
     return 45.0 <= day <= 75.0
 
 
+def _two_month_lengths(t0, t1):
+    """Calendar lengths when the points are month midpoints, else the gap.
+
+    A midpoint at day 15.5 then 45.5 is a 31-day month and a 29-day month.
+    A day-numbered monthly file can sit on day 30 and day 60. Treating those
+    as midpoints gives the second month a length of zero, so the gap between
+    the two days is used for both months instead.
+    """
+    length1 = 2.0 * float(t0)
+    length2 = 2.0 * (float(t1) - length1)
+    if length1 > 0.0 and length2 > 0.0:
+        return length1, length2
+    gap = float(t1) - float(t0)
+    if gap <= 0.0:
+        return None, None
+    return gap, gap
+
+
 def _cumulative_q1(t, q, a, m, early_uptime=1.0, early_until=0.0):
     """Duong q1 that lifts the first-rate curve onto the two-month volume.
 
@@ -1716,9 +1734,8 @@ def _cumulative_q1(t, q, a, m, early_uptime=1.0, early_until=0.0):
     """
     t0 = float(t[0])
     t1 = float(t[1])
-    length1 = 2.0 * t0
-    length2 = 2.0 * (t1 - length1)
-    if length1 <= 0.0 or length2 <= 0.0:
+    length1, length2 = _two_month_lengths(t0, t1)
+    if length1 is None:
         return None
     observed = float(q[0]) * length1 + float(q[1]) * length2
     if not np.isfinite(observed) or observed <= 0.0:
@@ -1765,8 +1782,9 @@ def _partial_pack(t, q, prior, early_uptime, early_until, early_days):
         )
         if q1 is None:
             return None
-        # The level is the two-month volume. The first-month uptime scale is
-        # not applied again, or the same volume would be counted short.
+        # The scale is the trained one: volume over the first-rate curve,
+        # including that curve's first-month uptime, applied to the profile
+        # without a second uptime cut. Every DJ Basin fold accepted this.
         return (
             _pack(q1, shape["a"], shape["m"], 1.0, 0.0, 0.0),
             "window_type_curve",
