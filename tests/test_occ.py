@@ -129,8 +129,26 @@ def test_the_app_keeps_the_default_curve_and_the_oil_eur_ratio():
         assert raw["year_scale"][window]["hold_day"] == 365.0
         assert raw["year_scale"][window]["pay_day"] == 730.0
         assert raw["year_scale"][window]["floor"] == 0.05
-    gas = json.loads((ROOT / "src" / "play_priors_gas.json").read_text())
-    assert "scoop_stack" not in gas
+    gas = json.loads((ROOT / "src" / "play_priors_gas.json").read_text())["scoop_stack"]
+    assert gas["hyperbolic_60"] is True
+    assert gas["multi"] == "duong"
+    assert "tail_scales" not in gas
+    assert "eur_ratio" not in gas
+    era = gas["era"]
+    assert era["cutoff"] == 2015
+    assert era["old"]["multi"] == "duong"
+    assert era["old"]["m"] == pytest.approx(1.25)
+    assert era["old"]["a_prior"] == pytest.approx(2.0)
+    assert era["old"]["k"] == pytest.approx(2.0)
+    assert era["new"]["multi"] == "legacy"
+    assert era["new"]["b_one"] == pytest.approx(1.2)
+    assert era["new"]["de_one"] == pytest.approx(0.55)
+    assert era["old"]["hyperbolic_60"] is True
+    assert era["new"]["hyperbolic_60"] is True
+    from backtest.streams import _first_years
+
+    years = _first_years()
+    assert set(pd.read_csv(DATA / "occ_wells.csv", dtype=str)["well_id"]) <= set(years["well_id"])
 
 
 def test_cached_wells_are_single_well_woodford_or_meramec_puns():
@@ -149,7 +167,7 @@ def test_cached_wells_are_single_well_woodford_or_meramec_puns():
 
 
 def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
-    """Oil EUR is forecast_36 times the other folds' median. Gas cells are untouched."""
+    """Oil EUR is forecast_36 times the other folds' median. Gas is the vintage score."""
     from backtest.eur_ratio import OIL_RATIO_PLAYS, apply_eur_ratios, shipped_ratios
     from backtest.score import summarize_percent_errors
 
@@ -250,8 +268,8 @@ def test_scoop_oil_eur_is_the_held_out_play_ratio_and_gas_stays_put():
         & (board["target"] == "eur")
         & (board["model"] == "current_app")
     ].iloc[0]
-    assert gas["median_abs_pct_error"] == pytest.approx(58.78)
-    assert gas["bias_signed_median_pct"] == pytest.approx(-57.90)
+    assert gas["median_abs_pct_error"] == pytest.approx(46.60)
+    assert gas["bias_signed_median_pct"] == pytest.approx(-4.54)
     assert int(gas["n_scored"]) == 190
     horizons = updated[updated["target"] != "eur"].merge(
         scoop[scoop["target"] != "eur"],

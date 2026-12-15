@@ -57,9 +57,9 @@ def _history_lengths():
 
 
 def _first_years():
-    """Well id to first-production year text. The gas year scale reads this."""
+    """Well id to first-production year text. The gas year scale and SCOOP vintage read this."""
     frames = []
-    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv"):
+    for name in ("wells.csv", "ndic_wells.csv", "midland_wells.csv", "dj_wells.csv", "occ_wells.csv"):
         path = DATA_DIR / name
         if path.exists():
             frames.append(pd.read_csv(path, dtype={"well_id": str}, usecols=["well_id", "first_ym"]))
@@ -369,6 +369,10 @@ def production_for_stream(production, streams, stream):
     merged = production.merge(volume, on=["well_id", "ym"], how="left")
     positive = merged.groupby("well_id")[column].apply(lambda series: bool((series.fillna(0) > 0).any()))
     keep = set(positive[positive].index.astype(str))
+    # A negative month is an amendment that did not net. Those wells are not
+    # a decline series. SCOOP/STACK gas is the only cached stream with them.
+    negative = set(merged.loc[merged[column] < 0, "well_id"].astype(str))
+    keep -= negative
     merged = merged[merged["well_id"].isin(keep)].copy()
     merged["oil_bbl"] = merged[column].fillna(0.0)
     return merged
@@ -517,7 +521,7 @@ def _append_scoreboard(stream_tables):
     print(f"wrote {scoreboard_path}", flush=True)
 
 
-def _score_held_out(stream, production, streams):
+def _score_held_out(stream, production, streams, plays=None):
     """5-fold held-out score. Does not overwrite the shipped prior file.
 
     Gas and water keep the structural priors shipped on main. Training-fold
@@ -532,6 +536,8 @@ def _score_held_out(stream, production, streams):
 
     priors = json.loads(PRIOR_PATH[stream].read_text())
     frame = production_for_stream(production, streams, stream)
+    if plays is not None:
+        frame = frame[frame["play"].isin(set(plays))].copy()
     if frame.empty:
         print(f"{stream}: no wells", flush=True)
         return None
@@ -562,6 +568,60 @@ def _score_held_out(stream, production, streams):
     errors, _ratios = apply_eur_ratios(errors)
     errors.insert(0, "stream", stream)
     return errors
+
+
+def score_plays(stream, plays):
+    """Held-out score for one stream and these plays. Same path as ``score``.
+
+    Does not rewrite the adoption file. A failed 60-day hyperbolic fit stays unscored.
+    """
+    from backtest.flow_regime import apply_adoption, attach_flow
+    from backtest.hindcast import scoreboard_table
+
+    streams = load_streams()
+    _wells, production = load_oil_tables()
+    errors = _score_held_out(stream, production, streams, plays=plays)
+    if errors is None:
+        raise RuntimeError(f"no {stream} rows for {sorted(plays)}")
+    plain = errors.drop(columns=["stream"], errors="ignore")
+    frame = production_for_stream(production, streams, stream)
+    frame = frame[frame["play"].isin(set(plays))].copy()
+    wells = frame[["well_id", "play"]].drop_duplicates("well_id")
+    combined, adopted, _full, _report = attach_flow(plain, wells, frame)
+    published = apply_adoption(combined, combined, adopted)
+    published.insert(0, "stream", stream)
+    table = scoreboard_table(published)
+    for column in ("median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"):
+        table[column] = table[column].round(2)
+    table.insert(0, "stream", stream)
+    return table
+
+
+def replace_scoreboard_play(stream, play, table):
+    """Replace one play's rows. Every other line stays byte-identical."""
+    scoreboard_path = RESULTS_DIR / "scoreboard.csv"
+    original = scoreboard_path.read_text()
+    lines = original.splitlines()
+    prefix = f"{stream},{play},"
+    columns = lines[0].split(",")
+    fresh = table[columns].to_csv(index=False, header=False, lineterminator="\n").splitlines()
+    out = []
+    inserted = False
+    for line in lines:
+        if line.startswith(prefix):
+            if not inserted:
+                out.extend(fresh)
+                inserted = True
+            continue
+        out.append(line)
+    if not inserted:
+        out.extend(fresh)
+    text = "\n".join(out)
+    if original.endswith("\n"):
+        text += "\n"
+    scoreboard_path.write_text(text)
+    print(f"replaced {stream} {play} ({len(fresh)} rows)", flush=True)
+    return scoreboard_path
 
 
 def score():
@@ -814,6 +874,8 @@ def stream_markdown():
         "## Gas and water",
         "",
         "Gas and water use the same model on the stream, held out by well (5 folds, seed 4860). Where the Flow regime section adopts a cell, the current-app row is the blend and its EUR is the volume blend, not a second ratio. The economic limit stays 50 per day, in Mcf/d for gas and bbl/d for water. Modified Arps, Duong, and SEPD are the same baselines. Oil and water shrink the post-window scale toward 1 by n/(n+8). When the gas search pins a window to the top of that grid, the extra scale does not start at the end of the fit. It stays at the shrunk scale through day 365 and ramps to a late scale, chosen on the training wells, by day 730. Casinghead gas/oil rises after the fit window, and applying the capped scale from the fit day was lifting month 12 on Bone Spring wells that were already high. An interior gas scale still shrinks from the fit day. Bone Spring gas also holds a constant scale through day 365 and gives that volume back by day 730, so month 24 and month 36 stay on the unscaled curve. The scale and the first-production year are chosen on the training wells. It has to cut training 12-month error by more than 2 points without growing 12-month absolute bias, and the 108-month training subset cannot get worse on any horizon. The 90-day folds choose 1.35, 1.40, 1.45, 1.35, and 1.35 for wells with first production in 2016 or later. The same rule on every well chooses 1.45, and that is the shipped scale. Month 12 moves from 30.5 to 24.6, ahead of modified Arps at 25.1. The late scale still moves 24-month error from 37.2 to 33.3, 36-month from 40.9 to 37.1, and late-life EUR from 50.7 to 47.3. On the wells with at least 108 months those later horizons move from 36.4 to 33.7, 40.0 to 38.8, and 50.4 to 47.5, and month 12 moves from 28.2 to 26.9. The 60-day full-sample choice is 1.40 from 2018. Four of the five folds keep no 60-day scale, so the held-out 60-day cell stays 33.6. A fresh rescore of every other gas cell with today's frozen priors does not reproduce the preserved rows, so those rows stay.",
+        "",
+        "SCOOP/STACK gas is rescored by the gas scoreboard, not copied. Wells with first production in 2015 or earlier and later wells use separate priors, chosen on the other wells of the fold. A 60-day window stays on the modified hyperbolic. A fit that fails there is left unscored. Every fold chooses Duong with m = 1.25 and a shrunk toward 2 at strength 2 for the older wells. Later wells use the modified hyperbolic, b = 1.2 and a first-year decline of 0.55, except fold 4, which chooses b = 1.5. The same rule on every well chooses that older curve and, for later wells, b = 1.2 and de = 0.55. Those are the values in `src/play_priors_gas.json`. The flow-blend weight is chosen on the other wells. A weight that raises 12-, 24-, or 36-month error, or grows absolute bias on those horizons, is dropped. On this play that weight is 0, so the held-out row is the vintage forecast. Held-out 36-month gas is 40.6% at 60 days (bias +5.4), 29.8% at 90 days (bias −8.2), and 23.5% at 180 days (bias +1.2). Modified Arps, the decline most PHDwin and ARIES users run, is 40.2%, 41.3%, and 33.3% on those windows. At 60 days the 12-month cell is 29.4% against 27.7% for modified Arps, and the 24-month cell is 36.6% against 35.2%. Late-life EUR is 91.9% at 60 days, 62.2% at 90 days, and 46.6% at 180 days. A well with a negative gas month is left out. That is 49 of the 240 oil wells.",
         "",
         "Texas oil leases contribute casinghead gas from `LEASE_CSGD_PROD_VOL`. The RRC lease-cycle table has no water column, so Texas water is not scored. North Dakota gas is the Oil-sheet `Gas` column (Mcf) and water is `Wtr` (bbl), from the same workbook row as the cached oil. Colorado gas is `GasProduced` and water is `WaterProduced`, summed the same way as the DJ oil cache. File hashes are the ones already in `source.json`. Volumes are `backtest/data/streams.csv`.",
         "",
