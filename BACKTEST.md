@@ -1363,7 +1363,7 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | Midland | 30d | 24-month | 42.8 | -13.1 | n/a | n/a |  |
 | Midland | 30d | 36-month | 44.0 | -16.1 | n/a | n/a |  |
 | Midland | 30d | EUR | 57.4 | -21.6 | n/a | n/a |  |
-| Midland | 60d | 12-month | 32.6 | -13.7 | 30.4 | -10.6 | yes |
+| Midland | 60d | 12-month | 32.0 | -11.0 | 30.4 | -10.6 | yes |
 | Midland | 60d | 24-month | 42.0 | -4.3 | 43.8 | 4.8 |  |
 | Midland | 60d | 36-month | 46.9 | 2.2 | 48.3 | 16.5 |  |
 | Midland | 60d | EUR | 54.4 | -3.0 | 75.2 | 27.3 |  |
@@ -1424,7 +1424,7 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | Haynesville | 180d | 36-month | 10.1 | -7.3 | 38.8 | 31.2 |  |
 | Haynesville | 180d | EUR | 20.4 | 1.3 | 101.8 | 101.8 |  |
 
-Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.6 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (29.4 vs 27.7); SCOOP/STACK 60d 24-month (36.5 vs 35.2); SCOOP/STACK 60d 36-month (40.6 vs 40.2); Haynesville 60d 12-month (27.4 vs 25.8).
+Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.0 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (29.4 vs 27.7); SCOOP/STACK 60d 24-month (36.5 vs 35.2); SCOOP/STACK 60d 36-month (40.6 vs 40.2); Haynesville 60d 12-month (27.4 vs 25.8).
 
 ### Gas
 

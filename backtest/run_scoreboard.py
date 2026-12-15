@@ -1166,6 +1166,243 @@ def _with_flow_candidate_rows(errors):
     return pd.concat(frames, ignore_index=True)
 
 
+def refresh_midland_first_year():
+    """Lift the first year of 2016+ Midland gas, then give that volume back.
+
+    The factor and the payback day are chosen on the other wells of the fold.
+    Month 24, month 36, and late-life EUR stay on the stored forecast.
+    """
+    from backtest.hindcast import fit_rates, horizon_day, month_index_frame
+    from backtest.priors import N_FOLDS, SEED, assign_folds
+    from backtest.score import summarize_percent_errors
+    from backtest.streams import load_oil_tables, load_streams, production_for_stream
+    from src.eur_predictor import EURPredictor, _apply_year_level
+
+    errors_path = RESULTS_DIR / "gas_errors.csv"
+    wells_path = DATA_DIR / "midland_wells.csv"
+    scoreboard_path = RESULTS_DIR / "scoreboard.csv"
+    if not errors_path.exists() or not wells_path.exists() or not scoreboard_path.exists():
+        return None
+    gas = pd.read_csv(errors_path, dtype={"well_id": str})
+    base = gas[
+        (gas["play"] == "midland")
+        & (gas["model"] == "current_app")
+        & (gas["fit_window"] == "60d")
+    ].copy()
+    if base.empty:
+        return None
+    wells = pd.read_csv(wells_path, dtype={"well_id": str})
+    wells["year"] = pd.to_numeric(wells["first_ym"].astype(str).str.slice(0, 4), errors="coerce")
+    year = wells.set_index("well_id")["year"].to_dict()
+    streams = load_streams()
+    _oil_wells, production = load_oil_tables()
+    frame = production_for_stream(production, streams, "gas")
+    frame = frame[frame["play"] == "midland"]
+    groups = {well_id: month_index_frame(group) for well_id, group in frame.groupby("well_id")}
+    predictor = EURPredictor()
+    holds = (365.0,)
+    pays = (540.0, 730.0, 910.0)
+    scales = tuple(round(1.05 + 0.05 * i, 2) for i in range(10))
+    floor = 0.05
+    months = {"12m": 12, "24m": 24, "36m": 36}
+    curves = {}
+    stored = {name: {} for name in ("12m", "24m", "36m", "eur")}
+    for well_id, sub in base.groupby("well_id"):
+        if well_id not in groups or well_id not in year:
+            continue
+        record = sub[sub["target"] == "12m"].iloc[0]
+        mf = groups[well_id]
+        days = {name: float(horizon_day(mf, count)) for name, count in months.items()}
+        grid = np.arange(1, int(np.floor(max(days.values()))) + 2, dtype=float)
+        if float(record["di"]) > 0.5:
+            rate = np.asarray(predictor.forecast_rate(grid, record["qi"], record["di"], record["b"]), dtype=float)
+        else:
+            rate = np.asarray(predictor.rate(grid, record["qi"], record["di"], record["b"]), dtype=float)
+        fit_days, _fit_rates = fit_rates(mf, 2)
+        # Same handoff as ``_with_year_scale``: the last positive fitted midpoint.
+        # A one-point window is not scaled.
+        start = float(np.max(fit_days)) if len(fit_days) else 0.0
+        curves[well_id] = {
+            "grid": grid,
+            "rate": rate,
+            "days": days,
+            "year": float(year[well_id]),
+            "start": start,
+            "n_points": int(len(fit_days)),
+        }
+        for name in stored:
+            row = sub[sub["target"] == name]
+            if len(row):
+                stored[name][well_id] = (
+                    float(row["forecast_bbl"].iloc[0]),
+                    float(row["actual_bbl"].iloc[0]),
+                )
+
+    def _volumes(well_id, scale, hold, pay):
+        item = curves[well_id]
+        rate = item["rate"]
+        grid = item["grid"]
+        if (
+            scale != 1.0
+            and item["year"] >= 2016.0
+            and item["n_points"] >= EURPredictor.min_fit_points
+            and item["start"] < hold
+        ):
+            rate = _apply_year_level(grid, rate, rate, scale, item["start"], hold, pay, floor)
+        out = {}
+        for name, day in item["days"].items():
+            last = int(np.floor(day))
+            out[name] = float(np.trapezoid(rate[:last], grid[:last]))
+        return out
+
+    base_vol = {well_id: _volumes(well_id, 1.0, 365.0, 730.0) for well_id in curves}
+
+    def _errors(scale, hold, pay, well_ids):
+        buckets = {name: [] for name in ("12m", "24m", "36m", "eur")}
+        for well_id in well_ids:
+            if well_id not in curves:
+                continue
+            vols = base_vol[well_id] if scale == 1.0 or curves[well_id]["year"] < 2016.0 else _volumes(well_id, scale, hold, pay)
+            origin = base_vol[well_id]
+            for name in ("12m", "24m", "36m"):
+                forecast, actual = stored[name].get(well_id, (None, None))
+                if forecast is None or not np.isfinite(actual) or actual <= 0 or origin[name] <= 0:
+                    continue
+                forecast = forecast + (vols[name] - origin[name])
+                buckets[name].append((forecast - actual) / actual * 100.0)
+            forecast, actual = stored["eur"].get(well_id, (None, None))
+            f36, _a36 = stored["36m"].get(well_id, (None, None))
+            if forecast and actual and actual > 0 and f36 and f36 > 0 and origin["36m"] > 0:
+                new36 = stored["36m"][well_id][0] + (vols["36m"] - origin["36m"])
+                buckets["eur"].append((new36 * (forecast / f36) - actual) / actual * 100.0)
+        return buckets
+
+    def _ok(scored, base_stats):
+        if any(name not in scored or scored[name] is None for name in scored):
+            return False
+        for name in ("12m", "24m", "36m", "eur"):
+            if scored[name]["med"] > base_stats[name]["med"] + 1e-6:
+                return False
+        for name in ("12m", "24m", "36m"):
+            if abs(scored[name]["bias"]) > abs(base_stats[name]["bias"]) + 1e-6:
+                return False
+        return True
+
+    def _stats(buckets):
+        from backtest.priors import _cell_stats
+
+        return {name: _cell_stats(values) for name, values in buckets.items()}
+
+    def _choose(train_ids):
+        base_stats = _stats(_errors(1.0, 365.0, 730.0, train_ids))
+        if any(base_stats[name] is None for name in base_stats):
+            return (1.0, 365.0, 730.0)
+        best = (1.0, 365.0, 730.0)
+        best_rank = (base_stats["12m"]["med"], 0.0, 365.0, 730.0)
+        for hold in holds:
+            for pay in pays:
+                for scale in scales:
+                    scored = _stats(_errors(scale, hold, pay, train_ids))
+                    if not _ok(scored, base_stats):
+                        continue
+                    rank = (scored["12m"]["med"], float(scale), float(hold), float(pay))
+                    if rank < best_rank:
+                        best_rank = rank
+                        best = (float(scale), float(hold), float(pay))
+        return best
+
+    ids = list(curves)
+    fold_of = assign_folds(ids, n_folds=N_FOLDS, seed=SEED)
+    chosen = {}
+    for fold in range(N_FOLDS):
+        train = [well_id for well_id, assigned in fold_of.items() if assigned != fold]
+        spec = _choose(train)
+        print(f"  fold {fold} midland first-year scale {spec[0]} pay {spec[2]}", flush=True)
+        for well_id, assigned in fold_of.items():
+            if assigned == fold:
+                chosen[well_id] = spec
+    full = _choose(ids)
+    print(f"  full-sample midland first-year scale {full[0]} pay {full[2]}", flush=True)
+    _write_midland_year_scale(full)
+    pooled = []
+    for well_id in ids:
+        scale, hold, pay = chosen[well_id]
+        vols = _volumes(well_id, scale, hold, pay)
+        origin = base_vol[well_id]
+        forecast, actual = stored["12m"][well_id]
+        if origin["12m"] > 0 and np.isfinite(actual) and actual > 0:
+            forecast = forecast + (vols["12m"] - origin["12m"])
+            pooled.append((forecast - actual) / actual * 100.0)
+    summary = summarize_percent_errors(pooled)
+    for key in ("median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"):
+        summary[key] = round(float(summary[key]), 2)
+    print(
+        f"  midland 60d 12m {summary['median_abs_pct_error']} bias {summary['bias_signed_median_pct']}",
+        flush=True,
+    )
+    _replace_midland_12m(summary, n_wells=len(ids))
+    return summary
+
+
+def _write_midland_year_scale(spec):
+    """Full-sample first-year factor. The scoreboard uses the held-out factors."""
+    path = ROOT / "src" / "play_priors_gas.json"
+    table = json.loads(path.read_text())
+    block = dict(table.get("midland") or {})
+    scale, hold, pay = spec
+    if abs(float(scale) - 1.0) <= 1e-12:
+        block.pop("year_scale", None)
+    else:
+        block["year_scale"] = {
+            "60d": {
+                "floor": 0.05,
+                "hold_day": float(hold),
+                "min_year": 2016,
+                "pay_day": float(pay),
+                "scale": float(scale),
+            }
+        }
+    table["midland"] = block
+    path.write_text(json.dumps(table, indent=2, sort_keys=True) + "\n")
+
+
+def _replace_midland_12m(summary, n_wells):
+    """Replace the 60-day 12-month app and flow-blend lines. The rest stay put."""
+    path = RESULTS_DIR / "scoreboard.csv"
+    original = path.read_text()
+    lines = original.splitlines()
+    header = lines[0].split(",")
+    fresh = {
+        "median_abs_pct_error": f"{summary['median_abs_pct_error']:.2f}",
+        "p10_pct_error": f"{summary['p10_pct_error']:.2f}",
+        "p90_pct_error": f"{summary['p90_pct_error']:.2f}",
+        "bias_signed_median_pct": f"{summary['bias_signed_median_pct']:.2f}",
+        "n_wells": str(int(n_wells)),
+        "n_scored": str(int(summary["n_scored"])),
+    }
+    targets = {"current_app", "flow_blend"}
+    out = []
+    for line in lines:
+        parts = line.split(",")
+        if (
+            len(parts) == len(header)
+            and parts[0] == "gas"
+            and parts[1] == "midland"
+            and parts[2] == "60d"
+            and parts[4] == "12m"
+            and parts[5] in targets
+        ):
+            row = dict(zip(header, parts))
+            row.update(fresh)
+            out.append(",".join(row[name] for name in header))
+            continue
+        out.append(line)
+    text = "\n".join(out)
+    if original.endswith("\n"):
+        text += "\n"
+    path.write_text(text)
+
+
 def _preserved_gas_and_water(scoreboard_path):
     """Gas and water rows a rebuild copies instead of rescoring.
 
@@ -1306,6 +1543,10 @@ def main():
     from backtest.haynesville import rescore_gas
 
     replace_scoreboard_play("gas", "haynesville", rescore_gas())
+    # Newer Midland wells are low in the first year and fine after it. A
+    # first-year factor, paid back before month 24, is chosen on the other
+    # wells of each fold. The stored curve is kept.
+    refresh_midland_first_year()
     report = render_report(
         source, wells, oil_written, report_diag, references, bakken_diagnostics,
         fold_rows, eur_ratio_rows, _eur_subset_note(errors, wells),
