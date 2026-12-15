@@ -1495,6 +1495,93 @@ def _with_vintage_scales(play, prior, cases):
     return out
 
 
+# Haynesville gas after 2015 is a different well from the 2008-2015 leases.
+# The factor multiplies the rate after the fitted day on the 60-day Duong.
+# It does not switch that window to the modified hyperbolic.
+NEWER_WELL_YEAR = 2016
+NEWER_WELL_SCALE_GRID = tuple(round(1.0 + 0.05 * i, 2) for i in range(41))
+NEWER_WELL_MIN = 12
+
+
+def choose_newer_well_scale(cases, prior, min_year=NEWER_WELL_YEAR):
+    """60-day tail factor for wells with first production in ``min_year`` or later.
+
+    ``cases`` are the training wells only. A factor that raises any horizon's
+    median absolute error, or grows absolute bias at 12, 24, or 36 months, is
+    dropped. The smallest 12-month absolute bias wins, then the lowest
+    12-month median absolute error, then the smaller factor. One leaves the
+    Duong curve alone.
+    """
+    group = [case for case in cases if case.get("window") == "60d"]
+    if len({case["well_id"] for case in group if _is_newer(case, min_year)}) < NEWER_WELL_MIN:
+        return 1.0
+    prepared = []
+    for case in group:
+        try:
+            prepared.append((case, *_curve_arrays(case, prior)))
+        except (RuntimeError, ValueError, FloatingPointError, OverflowError, np.linalg.LinAlgError):
+            continue
+    if len({case["well_id"] for case, *_rest in prepared if _is_newer(case, min_year)}) < NEWER_WELL_MIN:
+        return 1.0
+
+    def stats_at(scale):
+        buckets = {name: [] for name in TARGETS}
+        for case, grid, rate, cut in prepared:
+            used = float(scale) if _is_newer(case, min_year) else 1.0
+            errors = _scaled_errors(case, grid, rate, cut, used)
+            for name in TARGETS:
+                buckets[name].append(errors[name])
+        scored = {}
+        for name, values in buckets.items():
+            cell = _cell_stats(values)
+            if cell is None:
+                return None
+            scored[name] = cell
+        return scored
+
+    base = stats_at(1.0)
+    if base is None:
+        return 1.0
+    best = 1.0
+    best_rank = (abs(base["12m"]["bias"]), base["12m"]["med"], 1.0)
+    for scale in NEWER_WELL_SCALE_GRID:
+        scored = stats_at(scale)
+        if scored is None:
+            continue
+        if any(scored[name]["med"] > base[name]["med"] + 1e-9 for name in TARGETS):
+            continue
+        if any(
+            abs(scored[name]["bias"]) > abs(base[name]["bias"]) + 1e-9
+            for name in ("12m", "24m", "36m")
+        ):
+            continue
+        rank = (abs(scored["12m"]["bias"]), scored["12m"]["med"], float(scale))
+        if rank < best_rank:
+            best_rank = rank
+            best = float(scale)
+    return best
+
+
+def held_out_newer_scales(cases, prior, min_year=NEWER_WELL_YEAR):
+    """One prior per well. The 60-day factor is chosen on the other wells of the fold."""
+    well_ids = list({case["well_id"] for case in cases})
+    folds = assign_folds(well_ids, n_folds=N_FOLDS, seed=SEED)
+    chosen = {}
+    for fold in range(N_FOLDS):
+        train = [case for case in cases if folds[case["well_id"]] != fold]
+        scale = choose_newer_well_scale(train, prior, min_year=min_year)
+        print(f"  fold {fold} newer-well 60d scale {scale}", flush=True)
+        block = dict(prior)
+        block.pop("vintage_scales", None)
+        block.pop("hyperbolic_60", None)
+        if abs(scale - 1.0) > 1e-12:
+            block["vintage_scales"] = {"min_year": int(min_year), "60d": float(scale)}
+        for well_id, assigned in folds.items():
+            if assigned == fold:
+                chosen[well_id] = block
+    return chosen
+
+
 def _county_slack(name):
     if name == "12m":
         return COUNTY_SLACK_12

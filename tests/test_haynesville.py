@@ -70,19 +70,19 @@ def test_sample_uses_the_same_per_year_then_longest_rule():
     assert sum(by_year.values()) == 240
 
 
-def test_haynesville_score_uses_the_default_prior_and_does_not_search():
-    """The shipped default. Nothing in it was fit on Haynesville wells."""
+def test_haynesville_stays_on_duong_and_scales_only_newer_wells():
+    """60-day stays Duong. The only Haynesville choice is the newer-well factor."""
+    import json
+
     assert PLAY == "haynesville"
-    assert DEFAULT_PRIOR == {
-        "m": 1.35,
-        "a_prior": 4.0,
-        "k": 8.0,
-        "b_one": 1.2,
-        "de_one": 0.70,
-        "multi": "duong",
-    }
-    assert "tail_scales" not in DEFAULT_PRIOR
-    assert "eur_ratio" not in DEFAULT_PRIOR
+    assert DEFAULT_PRIOR["multi"] == "duong"
+    assert "hyperbolic_60" not in DEFAULT_PRIOR
+    gas = json.loads((Path(__file__).resolve().parents[1] / "src" / "play_priors_gas.json").read_text())
+    prior = gas["haynesville"]
+    assert prior["multi"] == "duong"
+    assert "hyperbolic_60" not in prior
+    assert "eur_ratio" not in prior
+    assert prior["vintage_scales"] == {"60d": 2.75, "min_year": 2016}
 
 
 def test_cached_leases_are_single_well_carthage_haynesville():
@@ -115,3 +115,6 @@ def test_cached_leases_are_single_well_carthage_haynesville():
     assert len(gas) == 16
     assert set(gas["n_scored"]) == {240}
     assert set(gas["n_wells"]) == {240}
+    cell = gas[(gas["fit_window"] == "60d") & (gas["target"] == "12m")].iloc[0]
+    assert float(cell["median_abs_pct_error"]) == 27.38
+    assert float(cell["bias_signed_median_pct"]) == -21.45
