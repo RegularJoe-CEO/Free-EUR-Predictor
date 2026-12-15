@@ -1172,7 +1172,7 @@ def refresh_midland_first_year():
     The factor and the payback day are chosen on the other wells of the fold.
     Month 24, month 36, and late-life EUR stay on the stored forecast.
     """
-    from backtest.hindcast import horizon_day, month_index_frame
+    from backtest.hindcast import fit_rates, horizon_day, month_index_frame
     from backtest.priors import N_FOLDS, SEED, assign_folds
     from backtest.score import summarize_percent_errors
     from backtest.streams import load_oil_tables, load_streams, production_for_stream
@@ -1218,7 +1218,18 @@ def refresh_midland_first_year():
             rate = np.asarray(predictor.forecast_rate(grid, record["qi"], record["di"], record["b"]), dtype=float)
         else:
             rate = np.asarray(predictor.rate(grid, record["qi"], record["di"], record["b"]), dtype=float)
-        curves[well_id] = {"grid": grid, "rate": rate, "days": days, "year": float(year[well_id])}
+        fit_days, _fit_rates = fit_rates(mf, 2)
+        # Same handoff as ``_with_year_scale``: the last positive fitted midpoint.
+        # A one-point window is not scaled.
+        start = float(np.max(fit_days)) if len(fit_days) else 0.0
+        curves[well_id] = {
+            "grid": grid,
+            "rate": rate,
+            "days": days,
+            "year": float(year[well_id]),
+            "start": start,
+            "n_points": int(len(fit_days)),
+        }
         for name in stored:
             row = sub[sub["target"] == name]
             if len(row):
@@ -1231,8 +1242,13 @@ def refresh_midland_first_year():
         item = curves[well_id]
         rate = item["rate"]
         grid = item["grid"]
-        if scale != 1.0 and item["year"] >= 2016.0:
-            rate = _apply_year_level(grid, rate, rate, scale, 60.0, hold, pay, floor)
+        if (
+            scale != 1.0
+            and item["year"] >= 2016.0
+            and item["n_points"] >= EURPredictor.min_fit_points
+            and item["start"] < hold
+        ):
+            rate = _apply_year_level(grid, rate, rate, scale, item["start"], hold, pay, floor)
         out = {}
         for name, day in item["days"].items():
             last = int(np.floor(day))
