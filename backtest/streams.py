@@ -570,10 +570,70 @@ def _score_held_out(stream, production, streams, plays=None):
     return errors
 
 
+def save_play_errors(stream, play, frame):
+    """Replace one play in the stream error file. Every other line stays put.
+
+    ``frame`` is the pre-adoption baseline. Saving the already blended
+    current-app rows would make the next ``publish`` blend them again.
+    """
+    path = RESULTS_DIR / f"{stream}_errors.csv"
+    rows = frame.copy()
+    if "play" in rows.columns:
+        rows = rows[rows["play"] == play]
+    if rows.empty:
+        return path
+    if "stream" not in rows.columns:
+        rows.insert(0, "stream", stream)
+    else:
+        rows["stream"] = stream
+    rows["well_id"] = rows["well_id"].astype(str)
+    if path.exists():
+        original = path.read_text()
+        header = original.splitlines()[0].split(",")
+        play_at = header.index("play")
+    else:
+        header = [
+            "stream", "well_id", "play", "fit_window", "fit_months", "model",
+            "n_fit_points", "fit_ok", "qi", "di", "b", "target", "actual_bbl",
+            "forecast_bbl", "pct_error",
+        ]
+        header = [column for column in header if column in rows.columns]
+        original = ""
+        play_at = header.index("play")
+    for column in header:
+        if column not in rows.columns:
+            rows[column] = pd.NA
+    fresh = rows[header].to_csv(index=False, header=False, lineterminator="\n").splitlines()
+    if not original:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(",".join(header) + "\n" + "\n".join(fresh) + ("\n" if fresh else ""))
+        return path
+    lines = original.splitlines()
+    out = [lines[0]]
+    inserted = False
+    for line in lines[1:]:
+        parts = line.split(",")
+        if len(parts) > play_at and parts[play_at] == play:
+            if not inserted:
+                out.extend(fresh)
+                inserted = True
+            continue
+        out.append(line)
+    if not inserted:
+        out.extend(fresh)
+    text = "\n".join(out)
+    if original.endswith("\n"):
+        text += "\n"
+    path.write_text(text)
+    return path
+
+
 def score_plays(stream, plays):
     """Held-out score for one stream and these plays. Same path as ``score``.
 
     Does not rewrite the adoption file. A failed 60-day hyperbolic fit stays unscored.
+    The pre-adoption errors are saved so ``publish`` keeps this play. Other plays
+    in the error file are not rewritten.
     """
     from backtest.flow_regime import apply_adoption, attach_flow
     from backtest.hindcast import scoreboard_table
@@ -588,6 +648,9 @@ def score_plays(stream, plays):
     frame = frame[frame["play"].isin(set(plays))].copy()
     wells = frame[["well_id", "play"]].drop_duplicates("well_id")
     combined, adopted, _full, _report = attach_flow(plain, wells, frame)
+    print(f"adopted {stream} {sorted(plays)} {adopted}", flush=True)
+    for play in sorted(set(plays)):
+        save_play_errors(stream, play, combined)
     published = apply_adoption(combined, combined, adopted)
     published.insert(0, "stream", stream)
     table = scoreboard_table(published)

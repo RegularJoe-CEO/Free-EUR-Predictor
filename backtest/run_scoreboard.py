@@ -38,7 +38,9 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
 
+import io
 import json
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -1164,6 +1166,33 @@ def _with_flow_candidate_rows(errors):
     return pd.concat(frames, ignore_index=True)
 
 
+def _preserved_gas_and_water(scoreboard_path):
+    """Gas and water rows a rebuild copies instead of rescoring.
+
+    The working file is the copy. When it has been deleted, the committed
+    board still holds those plays. Oil is rebuilt either way, and it is
+    written with a stream column before SCOOP gas is inserted.
+    """
+    if scoreboard_path.exists():
+        previous = pd.read_csv(scoreboard_path)
+    else:
+        try:
+            raw = subprocess.check_output(
+                ["git", "show", "HEAD:backtest/results/scoreboard.csv"],
+                cwd=ROOT,
+                stderr=subprocess.DEVNULL,
+            )
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            return None
+        if not raw:
+            return None
+        previous = pd.read_csv(io.BytesIO(raw))
+    if "stream" not in previous.columns:
+        return None
+    kept = previous[previous["stream"].isin(["gas", "water"])]
+    return kept if len(kept) else None
+
+
 def main():
     from backtest.eur_ratio import OIL_RATIO_PLAYS, apply_eur_ratios, load_eur_k, write_eur_k
     from backtest.priors import (
@@ -1237,14 +1266,9 @@ def main():
         written[col] = written[col].round(2)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     scoreboard_path = RESULTS_DIR / "scoreboard.csv"
-    preserved_streams = None
-    if scoreboard_path.exists():
-        previous = pd.read_csv(scoreboard_path)
-        if "stream" in previous.columns:
-            preserved_streams = previous[previous["stream"].isin(["gas", "water"])]
+    preserved_streams = _preserved_gas_and_water(scoreboard_path)
     errors_path = RESULTS_DIR / "well_errors.csv"
     diag_path = RESULTS_DIR / "fit_diagnostics.csv"
-    written.to_csv(scoreboard_path, index=False)
     _with_flow_candidate_rows(errors).to_csv(errors_path, index=False)
     diag_out = diagnostics.copy()
     diag_out.insert(0, "sample", "texas")
@@ -1265,10 +1289,15 @@ def main():
         diag_out = pd.concat([diag_out, extra], ignore_index=True)
     diag_out.to_csv(diag_path, index=False)
     oil_written = written
+    # Oil rows carry the stream column before SCOOP gas is inserted. A missing
+    # scoreboard used to be written as oil-only, and the gas rows then lost
+    # their stream and were appended as oil.
+    oil_rows = written.copy()
+    oil_rows.insert(0, "stream", "oil")
+    pieces = [oil_rows]
     if preserved_streams is not None and len(preserved_streams):
-        oil_rows = written.copy()
-        oil_rows.insert(0, "stream", "oil")
-        pd.concat([oil_rows, preserved_streams], ignore_index=True).to_csv(scoreboard_path, index=False)
+        pieces.append(preserved_streams)
+    pd.concat(pieces, ignore_index=True).to_csv(scoreboard_path, index=False)
     # SCOOP gas is rescored. The other gas and water rows stay copied.
     from backtest.streams import replace_scoreboard_play, score_plays
 
