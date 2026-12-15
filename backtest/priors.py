@@ -1562,6 +1562,75 @@ def choose_newer_well_scale(cases, prior, min_year=NEWER_WELL_YEAR):
     return best
 
 
+def choose_scale_on_errors(frame, min_year=NEWER_WELL_YEAR, grid=None):
+    """One forecast factor from stored percent errors.
+
+    ``frame`` has ``year``, ``target``, and ``pct_error`` for the training
+    wells. Newer wells are scaled. A factor that raises any horizon's median
+    absolute error, or grows absolute bias at 12, 24, or 36 months, is
+    dropped. The lowest 12-month median absolute error wins, and a smaller
+    factor wins a tie.
+    """
+    if frame.empty or "year" not in frame.columns:
+        return 1.0
+    newer = frame[frame["year"] >= int(min_year)]["well_id"].nunique() if "well_id" in frame.columns else 0
+    if newer < NEWER_WELL_MIN:
+        return 1.0
+
+    def stats_at(scale):
+        scored = {}
+        for target, group in frame.groupby("target"):
+            err = group["pct_error"].to_numpy(dtype=float)
+            year = group["year"].to_numpy()
+            used = np.where(year >= int(min_year), float(scale), 1.0)
+            cell = _cell_stats(used * (err + 100.0) - 100.0)
+            if cell is None:
+                return None
+            scored[target] = cell
+        if any(name not in scored for name in TARGETS):
+            return None
+        return scored
+
+    base = stats_at(1.0)
+    if base is None:
+        return 1.0
+    best = 1.0
+    best_rank = (base["12m"]["med"], 1.0)
+    for scale in (NEWER_WELL_SCALE_GRID if grid is None else grid):
+        scored = stats_at(scale)
+        if scored is None:
+            continue
+        if any(scored[name]["med"] > base[name]["med"] + 1e-9 for name in TARGETS):
+            continue
+        if any(
+            abs(scored[name]["bias"]) > abs(base[name]["bias"]) + 1e-9
+            for name in ("12m", "24m", "36m")
+        ):
+            continue
+        rank = (scored["12m"]["med"], float(scale))
+        if rank < best_rank:
+            best_rank = rank
+            best = float(scale)
+    return best
+
+
+def held_out_scale_on_errors(frame, min_year=NEWER_WELL_YEAR, grid=None):
+    """Map each well to the 60-day factor chosen on the other wells of its fold."""
+    wells = frame.drop_duplicates("well_id")
+    folds = assign_folds(list(wells["well_id"]), n_folds=N_FOLDS, seed=SEED)
+    chosen = {}
+    for fold in range(N_FOLDS):
+        train_ids = {well_id for well_id, assigned in folds.items() if assigned != fold}
+        scale = choose_scale_on_errors(
+            frame[frame["well_id"].isin(train_ids)], min_year=min_year, grid=grid,
+        )
+        print(f"  fold {fold} midland newer-well 60d scale {scale}", flush=True)
+        for well_id, assigned in folds.items():
+            if assigned == fold:
+                chosen[well_id] = float(scale)
+    return chosen
+
+
 def held_out_newer_scales(cases, prior, min_year=NEWER_WELL_YEAR):
     """One prior per well. The 60-day factor is chosen on the other wells of the fold."""
     well_ids = list({case["well_id"] for case in cases})

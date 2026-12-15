@@ -1363,10 +1363,10 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | Midland | 30d | 24-month | 42.8 | -13.1 | n/a | n/a |  |
 | Midland | 30d | 36-month | 44.0 | -16.1 | n/a | n/a |  |
 | Midland | 30d | EUR | 57.4 | -21.6 | n/a | n/a |  |
-| Midland | 60d | 12-month | 32.6 | -13.7 | 30.4 | -10.6 | yes |
-| Midland | 60d | 24-month | 42.0 | -4.3 | 43.8 | 4.8 |  |
-| Midland | 60d | 36-month | 46.9 | 2.2 | 48.3 | 16.5 |  |
-| Midland | 60d | EUR | 54.4 | -3.0 | 75.2 | 27.3 |  |
+| Midland | 60d | 12-month | 32.2 | -13.0 | 30.4 | -10.6 | yes |
+| Midland | 60d | 24-month | 41.6 | -2.6 | 43.8 | 4.8 |  |
+| Midland | 60d | 36-month | 46.1 | 2.2 | 48.3 | 16.5 |  |
+| Midland | 60d | EUR | 54.0 | -0.6 | 75.2 | 27.3 |  |
 | Midland | 90d | 12-month | 22.4 | -8.7 | 22.0 | 0.8 | yes |
 | Midland | 90d | 24-month | 32.3 | 3.1 | 40.0 | 19.7 |  |
 | Midland | 90d | 36-month | 40.2 | 8.5 | 47.1 | 26.3 |  |
@@ -1424,7 +1424,7 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | Haynesville | 180d | 36-month | 10.1 | -7.3 | 38.8 | 31.2 |  |
 | Haynesville | 180d | EUR | 20.4 | 1.3 | 101.8 | 101.8 |  |
 
-Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.6 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (29.4 vs 27.7); SCOOP/STACK 60d 24-month (36.5 vs 35.2); SCOOP/STACK 60d 36-month (40.6 vs 40.2); Haynesville 60d 12-month (27.4 vs 25.8).
+Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.2 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (29.4 vs 27.7); SCOOP/STACK 60d 24-month (36.5 vs 35.2); SCOOP/STACK 60d 36-month (40.6 vs 40.2); Haynesville 60d 12-month (27.4 vs 25.8).
 
 ### Gas
 
@@ -1558,12 +1558,12 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Midland | 30d | SEPD | 240 | 0 | n/a | n/a |
 | Midland | 30d | flow regime | 240 | 240 | 81.0 | -80.8 |
 | Midland | 30d | flow blend | 240 | 240 | 44.3 | -17.3 |
-| Midland | 60d | current app | 240 | 240 | 46.9 | 2.2 |
+| Midland | 60d | current app | 240 | 240 | 46.1 | 2.2 |
 | Midland | 60d | modified Arps | 240 | 237 | 48.3 | 16.5 |
 | Midland | 60d | Duong | 240 | 0 | n/a | n/a |
 | Midland | 60d | SEPD | 240 | 0 | n/a | n/a |
 | Midland | 60d | flow regime | 240 | 240 | 53.7 | -50.5 |
-| Midland | 60d | flow blend | 240 | 240 | 46.9 | 2.2 |
+| Midland | 60d | flow blend | 240 | 240 | 46.1 | 2.2 |
 | Midland | 90d | current app | 240 | 240 | 40.2 | 8.5 |
 | Midland | 90d | modified Arps | 240 | 239 | 47.1 | 26.3 |
 | Midland | 90d | Duong | 240 | 237 | 52.5 | 8.0 |
@@ -1779,12 +1779,12 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Midland | 30d | SEPD | 240 | 0 | n/a | n/a |
 | Midland | 30d | flow regime | 240 | 237 | 97.5 | -97.5 |
 | Midland | 30d | flow blend | 240 | 237 | 57.4 | -22.3 |
-| Midland | 60d | current app | 240 | 237 | 54.4 | -3.0 |
+| Midland | 60d | current app | 240 | 237 | 54.0 | -0.6 |
 | Midland | 60d | modified Arps | 240 | 234 | 75.2 | 27.3 |
 | Midland | 60d | Duong | 240 | 0 | n/a | n/a |
 | Midland | 60d | SEPD | 240 | 0 | n/a | n/a |
 | Midland | 60d | flow regime | 240 | 237 | 81.0 | -80.1 |
-| Midland | 60d | flow blend | 240 | 237 | 54.4 | -3.0 |
+| Midland | 60d | flow blend | 240 | 237 | 54.0 | -0.6 |
 | Midland | 90d | current app | 240 | 237 | 51.5 | -6.4 |
 | Midland | 90d | modified Arps | 240 | 236 | 82.2 | 33.9 |
 | Midland | 90d | Duong | 240 | 234 | 85.5 | -53.9 |

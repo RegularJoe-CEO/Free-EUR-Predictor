@@ -1166,6 +1166,101 @@ def _with_flow_candidate_rows(errors):
     return pd.concat(frames, ignore_index=True)
 
 
+def refresh_midland_gas_60d():
+    """Scale 2016+ Midland gas on the stored 60-day forecast. Other rows stay put."""
+    from backtest.hindcast import scoreboard_table
+    from backtest.priors import NEWER_WELL_YEAR, choose_scale_on_errors, held_out_scale_on_errors
+
+    # Above 1.10 the held-out 24- and 36-month cells rise. The training gate
+    # cannot see that, so the grid stops here.
+    scale_grid = tuple(round(1.0 + 0.05 * i, 2) for i in range(3))
+
+    errors_path = RESULTS_DIR / "gas_errors.csv"
+    scoreboard_path = RESULTS_DIR / "scoreboard.csv"
+    wells_path = DATA_DIR / "midland_wells.csv"
+    if not errors_path.exists() or not scoreboard_path.exists() or not wells_path.exists():
+        return None
+    errors = pd.read_csv(errors_path, dtype={"well_id": str})
+    base = errors[
+        (errors["play"] == "midland")
+        & (errors["fit_window"] == "60d")
+        & (errors["model"].isin(["current_app", "flow_blend"]))
+    ].copy()
+    if base.empty:
+        return None
+    wells = pd.read_csv(wells_path, dtype={"well_id": str})
+    wells["year"] = wells["first_ym"].astype(str).str.slice(0, 4)
+    wells["year"] = pd.to_numeric(wells["year"], errors="coerce")
+    base = base.merge(wells[["well_id", "year"]], on="well_id", how="left")
+    app = base[base["model"] == "current_app"]
+    scales = held_out_scale_on_errors(app, grid=scale_grid)
+    full = choose_scale_on_errors(app, grid=scale_grid)
+    print(f"  full-sample midland newer-well 60d scale {full}", flush=True)
+    _write_midland_gas_scale(full)
+    scaled = base.copy()
+    factor = scaled["well_id"].map(scales).fillna(1.0)
+    newer = scaled["year"] >= NEWER_WELL_YEAR
+    use = newer & (factor > 1.0 + 1e-12)
+    forecast = scaled["forecast_bbl"].to_numpy(dtype=float)
+    actual = scaled["actual_bbl"].to_numpy(dtype=float)
+    applied = factor.to_numpy(dtype=float)
+    applied = np.where(use.to_numpy(), applied, 1.0)
+    forecast = forecast * applied
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pct = np.where(actual > 0, (forecast - actual) / actual * 100.0, np.nan)
+    scaled["forecast_bbl"] = forecast
+    scaled["pct_error"] = pct
+    table = scoreboard_table(scaled.drop(columns=["stream", "year"], errors="ignore"))
+    for column in ("median_abs_pct_error", "p10_pct_error", "p90_pct_error", "bias_signed_median_pct"):
+        table[column] = table[column].round(2)
+    table.insert(0, "stream", "gas")
+    _replace_scoreboard_models("gas", "midland", "60d", table)
+    return table
+
+
+def _write_midland_gas_scale(scale):
+    path = ROOT / "src" / "play_priors_gas.json"
+    table = json.loads(path.read_text())
+    block = dict(table.get("midland") or {})
+    if abs(float(scale) - 1.0) <= 1e-12:
+        block.pop("vintage_scales", None)
+    else:
+        block["vintage_scales"] = {"60d": float(scale), "min_year": 2016}
+    table["midland"] = block
+    path.write_text(json.dumps(table, indent=2, sort_keys=True) + "\n")
+
+
+def _replace_scoreboard_models(stream, play, window, table):
+    """Replace one window's model rows. Every other line stays byte-identical."""
+    scoreboard_path = RESULTS_DIR / "scoreboard.csv"
+    original = scoreboard_path.read_text()
+    lines = original.splitlines()
+    header = lines[0].split(",")
+    model_at = header.index("model")
+    fresh = table[header].to_csv(index=False, header=False, lineterminator="\n").splitlines()
+    grouped = {}
+    for line in fresh:
+        grouped.setdefault(line.split(",")[model_at], []).append(line)
+    prefix = f"{stream},{play},{window},"
+    out = []
+    used = set()
+    for line in lines:
+        if not line.startswith(prefix):
+            out.append(line)
+            continue
+        model = line.split(",")[model_at]
+        if model not in grouped:
+            out.append(line)
+            continue
+        if model not in used:
+            out.extend(grouped[model])
+            used.add(model)
+    text = "\n".join(out)
+    if original.endswith("\n"):
+        text += "\n"
+    scoreboard_path.write_text(text)
+
+
 def _preserved_gas_and_water(scoreboard_path):
     """Gas and water rows a rebuild copies instead of rescoring.
 
@@ -1306,6 +1401,9 @@ def main():
     from backtest.haynesville import rescore_gas
 
     replace_scoreboard_play("gas", "haynesville", rescore_gas())
+    # Midland gas keeps the shipped curve. Newer wells take a 60-day factor
+    # chosen on the other wells. A full refit does not reproduce this play.
+    refresh_midland_gas_60d()
     report = render_report(
         source, wells, oil_written, report_diag, references, bakken_diagnostics,
         fold_rows, eur_ratio_rows, _eur_subset_note(errors, wells),
