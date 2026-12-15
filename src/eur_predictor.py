@@ -4,7 +4,9 @@ A 90-day Bone Spring fit blends the modified hyperbolic with a modified Duong
 curve. The Duong share, m, and the shrinkage target are a play prior chosen
 on other wells. A 60-day Bone Spring fit stays on the modified hyperbolic
 even when the play prior is Duong, then blends that fit with the 30-day
-anchored type curve. The anchor share is chosen on other wells. When the
+anchored type curve. A gas prior can store a separate structural curve for
+wells with first production in 2015 or earlier and for later wells. On that
+prior a 60-day window stays hyperbolic, including a rising pair. The anchor share is chosen on other wells. When the
 second rate is above the first and the prior has ``peak_60``, that pair is
 not a decline: the forecast is the modified-hyperbolic type curve through
 the second rate, with ``b`` and the first-year effective decline from that
@@ -208,6 +210,38 @@ DEFAULT_PRIOR = {
     "multi": "duong",
 }
 
+# First production in this year or earlier uses the "old" gas curve.
+ERA_CUTOFF = 2015
+_ERA_KEYS = ("m", "a_prior", "k", "multi", "b_one", "de_one", "hyperbolic_60")
+
+
+def apply_era_prior(prior, first_year):
+    """Structural curve for an old or new well, when the prior stores both.
+
+    Old is first production in 2015 or earlier. The selected curve keeps a
+    60-day window on the modified hyperbolic. A well with no year, and a
+    prior with no ``era`` block, are unchanged.
+    """
+    if not isinstance(prior, dict) or first_year is None:
+        return prior
+    block = prior.get("era")
+    if not isinstance(block, dict):
+        return prior
+    try:
+        year = int(first_year)
+        cutoff = int(block.get("cutoff", ERA_CUTOFF))
+    except (TypeError, ValueError):
+        return prior
+    spec = block.get("old" if year <= cutoff else "new")
+    if not isinstance(spec, dict):
+        return prior
+    out = dict(prior)
+    for key in _ERA_KEYS:
+        if key in spec:
+            out[key] = spec[key]
+    out["hyperbolic_60"] = True
+    return out
+
 
 class EURPredictor:
     b_min = 0.01
@@ -343,6 +377,7 @@ class EURPredictor:
         scoreboard leaves this off so its current-app rows stay on the fit
         that was published.
         """
+        prior = apply_era_prior(prior, first_year)
         if _sixty_day_window(early_days):
             peak = _peak_pack(days, rates, prior)
             if peak is not None:

@@ -483,11 +483,13 @@ def _median_signed(values):
     return float(np.median(arr))
 
 
-def _bias_within_cap(candidate, baseline):
-    """True when absolute signed-median EUR bias does not grow by more than 10 points."""
+def _bias_within_cap(candidate, baseline, growth=None):
+    """True when absolute signed-median bias does not grow by more than ``growth`` points."""
     if candidate is None or baseline is None:
         return True
-    return abs(candidate) <= abs(baseline) + BIAS_GROWTH + 1e-9
+    if growth is None:
+        growth = BIAS_GROWTH
+    return abs(candidate) <= abs(baseline) + growth + 1e-9
 
 
 def _blend_errors(train, weight, target):
@@ -507,35 +509,37 @@ def choose_blend_weight(train):
 
     ``train`` is a list of ``{"app": {target: error}, "flow": {target: error}}``.
     The caller passes training wells only. Blended percent error is the same
-    weighted sum, because both errors share an actual. A weight that raises any
-    horizon by more than 2 points, or grows absolute EUR bias by more than 10
-    points, is dropped. The lowest EUR median absolute error wins, and a lighter
-    weight wins a tie, so a heavy weight that breaks the bias cap loses to a
-    lighter one that does not.
+    weighted sum, because both errors share an actual. A weight that raises
+    12-, 24-, or 36-month error at all, or grows absolute bias on those
+    horizons at all, is dropped. Late-life EUR may rise by 2 points and its
+    absolute bias may grow by 10. The lowest EUR median absolute error wins,
+    and a lighter weight wins a tie.
     """
     base = {target: _median_abs(row["app"][target] for row in train) for target in TARGETS}
-    base_bias = _median_signed(row["app"]["eur"] for row in train)
+    base_bias = {target: _median_signed(row["app"][target] for row in train) for target in TARGETS}
     best_w = 0.0
     best_rank = None
     for weight in BLEND_WEIGHTS:
         med = {}
+        signed = {}
         ok = True
-        eur_errors = None
         for target in TARGETS:
             errors = _blend_errors(train, weight, target)
-            if target == "eur":
-                eur_errors = errors
             med[target] = _median_abs(errors)
+            signed[target] = _median_signed(errors)
             if med[target] is None and target != "eur":
                 ok = False
         if not ok or med["eur"] is None:
             continue
-        if not _bias_within_cap(_median_signed(eur_errors), base_bias):
+        if any(
+            not _bias_within_cap(signed[target], base_bias[target], 0.0 if target != "eur" else BIAS_GROWTH)
+            for target in TARGETS
+        ):
             continue
         if any(
             med[target] is not None
             and base[target] is not None
-            and med[target] > base[target] + BLEND_SLACK + 1e-9
+            and med[target] > base[target] + (BLEND_SLACK if target == "eur" else 0.0) + 1e-9
             for target in TARGETS
         ):
             continue
@@ -579,7 +583,6 @@ def winning_model(rows):
     base = _cell_medians(rows, "app")
     if base["eur"] is None:
         return None
-    base_bias = _median_signed(row["app"]["eur"] for row in rows)
     best = None
     for name in ("flow_regime", "flow_blend"):
         key = "flow" if name == "flow_regime" else "blend"
@@ -593,7 +596,7 @@ def winning_model(rows):
             for target in TARGETS
         ):
             continue
-        if not _bias_within_cap(_median_signed(row[key]["eur"] for row in rows), base_bias):
+        if not _bias_within_cap(_median_signed(row[key]["eur"] for row in rows), _median_signed(row["app"]["eur"] for row in rows)):
             continue
         if not _long_history_ok(rows, key):
             continue
