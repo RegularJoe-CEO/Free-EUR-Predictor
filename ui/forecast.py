@@ -229,7 +229,10 @@ def compute_case(
         and forecast_rate[-1] > economic_limit * 1.001
     )
     # qi/di/b are q1/a/m on a Duong fit. The b cap is a hyperbolic limit.
-    b_at_cap = method not in ("modified_duong", "duong_blend", "flow_regime", "flow_blend") and b >= EURPredictor.b_max - 1e-3
+    b_at_cap = method not in (
+        "modified_duong", "duong_blend", "flow_regime", "flow_blend",
+        "partial_decline", "window_type_curve",
+    ) and b >= EURPredictor.b_max - 1e-3
     if method == "modified_hyperbolic" and arps.ok and arps.qi is not None:
         arps.matches_model = bool(
             np.allclose([qi, di, b], [arps.qi, arps.di, arps.b], rtol=1e-4, atol=1e-5)
@@ -708,6 +711,17 @@ def parameter_text(case: ForecastCase) -> str:
             f"90-day blend. qi {case.qi:,.1f} {_rate_unit(case)}, "
             f"Di {case.di:.5f} /day, b {case.b:.3f}, plus Duong "
             f"q1 {case.q1:,.1f}, a {case.a:.3f}, m {case.m:.2f}. "
+            f"{case.n_points} rates in the fit window.{_year_life(case)}"
+        )
+    if case.method == "partial_decline":
+        return (
+            f"Decline from the second month, b {case.b:.2f}. "
+            f"{case.n_points} rates in the fit window.{_year_life(case)}"
+        )
+    if case.method == "window_type_curve" and case.q1 is not None and case.a is not None and case.m is not None:
+        return (
+            f"q1 {case.q1:,.1f} {_rate_unit(case)}, a {case.a:.3f}, "
+            f"m {case.m:.2f} from the play profile, scaled to the volume in the window. "
             f"{case.n_points} rates in the fit window.{_year_life(case)}"
         )
     if case.method == "modified_duong" and case.q1 is not None and case.a is not None and case.m is not None:
@@ -1322,6 +1336,10 @@ def method_note(case: ForecastCase) -> str:
         )
     if case.method == "type_curve_prior":
         return f"Type curve through the observed rate, stop at {limit}."
+    if case.method == "partial_decline":
+        return f"Play decline from the second month, then a 6% terminal decline, stop at {limit}."
+    if case.method == "window_type_curve":
+        return f"Play type curve scaled to the volume in the fit window, stop at {limit}."
     return f"Modified hyperbolic, exponential at a 6% effective annual decline, stop at {limit}."
 
 
