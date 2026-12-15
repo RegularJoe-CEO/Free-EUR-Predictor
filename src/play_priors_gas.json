@@ -112,6 +112,18 @@
       "90d": 1.021818
     }
   },
+  "haynesville": {
+    "a_prior": 4.0,
+    "b_one": 1.2,
+    "de_one": 0.7,
+    "k": 8.0,
+    "m": 1.35,
+    "multi": "duong",
+    "vintage_scales": {
+      "60d": 2.75,
+      "min_year": 2016
+    }
+  },
   "middle_bakken": {
     "a_prior": 4.0,
     "b_one": 0.8,

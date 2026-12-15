@@ -1302,6 +1302,10 @@ def main():
     from backtest.streams import replace_scoreboard_play, score_plays
 
     replace_scoreboard_play("gas", "scoop_stack", score_plays("gas", {"scoop_stack"}))
+    # Haynesville gas is rescored on its own leases. The 60-day window stays Duong.
+    from backtest.haynesville import rescore_gas
+
+    replace_scoreboard_play("gas", "haynesville", rescore_gas())
     report = render_report(
         source, wells, oil_written, report_diag, references, bakken_diagnostics,
         fold_rows, eur_ratio_rows, _eur_subset_note(errors, wells),

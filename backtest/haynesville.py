@@ -6,10 +6,12 @@ kept only when ``OG_WELL_COMPLETION`` lists one API and the horizontal-permit
 file validates that API to the same lease in a Haynesville or Bossier shale
 field. There is no allocation.
 
-Gas is the scored stream. The curve is the default modified Duong prior
-(m = 1.35, a shrunk toward 4 with strength 8). This score does not search a
-Haynesville prior. Condensate is scored on the same curve when the lease
-cycle reports it. The lease-cycle table has no water column.
+Gas is the scored stream. The curve stays the default modified Duong
+(m = 1.35, a shrunk toward 4 with strength 8). A 60-day window is not
+switched to the modified hyperbolic. Wells with first production in 2016
+or later take a tail factor on that window, chosen on the other wells of
+the fold. Condensate is scored on the same curve when the lease cycle
+reports it. The lease-cycle table has no water column.
 """
 
 import json
@@ -577,8 +579,33 @@ def production_frame(production, column):
     return frame
 
 
+def _gas_priors(wells, frame):
+    """Held-out 60-day factor for newer Haynesville wells. Other windows stay Duong."""
+    from backtest.priors import build_cases, choose_newer_well_scale, held_out_newer_scales
+
+    if frame.empty:
+        return {}, 1.0
+    cases = build_cases(wells, frame)
+    base = dict(DEFAULT_PRIOR)
+    priors = held_out_newer_scales(cases, base)
+    full = choose_newer_well_scale(cases, base)
+    print(f"  full-sample newer-well 60d scale {full}", flush=True)
+    return priors, full
+
+
+def _write_gas_prior(scale):
+    """Full-sample factor. The scoreboard uses the held-out factors, not this file."""
+    path = Path(__file__).resolve().parents[1] / "src" / "play_priors_gas.json"
+    table = json.loads(path.read_text()) if path.exists() else {}
+    block = dict(DEFAULT_PRIOR)
+    if abs(float(scale) - 1.0) > 1e-12:
+        block["vintage_scales"] = {"60d": float(scale), "min_year": 2016}
+    table["haynesville"] = block
+    path.write_text(json.dumps(table, indent=2, sort_keys=True) + "\n")
+
+
 def score_stream(wells, production, column):
-    """Held-out only in the fold sense. Every well uses the default prior."""
+    """Held-out Duong. Newer wells use a 60-day factor chosen on the other wells."""
     from backtest.hindcast import scoreboard_table
     from backtest.priors import assign_folds
     from backtest.run_scoreboard import run_hindcast
@@ -588,7 +615,12 @@ def score_stream(wells, production, column):
         return None, None
     keep = set(frame["well_id"].astype(str))
     use = wells[wells["well_id"].astype(str).isin(keep)].copy()
-    priors = {str(well_id): dict(DEFAULT_PRIOR) for well_id in use["well_id"]}
+    use["well_id"] = use["well_id"].astype(str)
+    if column == "gas_mcf":
+        priors, full_scale = _gas_priors(use, frame)
+        _write_gas_prior(full_scale)
+    else:
+        priors = {str(well_id): dict(DEFAULT_PRIOR) for well_id in use["well_id"]}
     folds = assign_folds(list(priors), seed=4860)
     errors, references = run_hindcast(use, frame, app_priors=priors)
     table = scoreboard_table(errors)
@@ -632,15 +664,21 @@ def _append_scoreboard(tables):
     print(f"appended {len(extra)} Haynesville rows to {path}", flush=True)
 
 
-def score():
+def rescore_gas():
+    """Held-out Haynesville gas table. Writes the error file and the full-sample factor."""
     wells, production = load_tables()
-    tables = []
     gas_table, gas_errors = score_stream(wells, production, "gas_mcf")
     if gas_table is None:
-        raise SystemExit("no Haynesville gas rows")
-    tables.append(gas_table)
+        raise RuntimeError("no Haynesville gas rows")
     results = Path(__file__).resolve().parents[1] / "backtest" / "results"
     gas_errors.to_csv(results / "haynesville_errors.csv", index=False)
+    return gas_table
+
+
+def score():
+    _wells, production = load_tables()
+    gas_table = rescore_gas()
+    tables = [gas_table]
     # Condensate is on the lease-cycle file. The oil floor (8,000 bbl in six
     # months) is the same gate the other plays use. Haynesville condensate
     # does not clear it for a scoreable set, so it is not a board.

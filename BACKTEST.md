@@ -1411,10 +1411,10 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | Haynesville | 30d | 24-month | 52.2 | -41.4 | n/a | n/a |  |
 | Haynesville | 30d | 36-month | 53.9 | -37.6 | n/a | n/a |  |
 | Haynesville | 30d | EUR | 57.9 | -0.9 | n/a | n/a |  |
-| Haynesville | 60d | 12-month | 30.3 | -30.2 | 25.8 | 13.1 | yes |
-| Haynesville | 60d | 24-month | 33.5 | -33.0 | 50.7 | 47.2 |  |
-| Haynesville | 60d | 36-month | 34.1 | -33.1 | 80.9 | 80.7 |  |
-| Haynesville | 60d | EUR | 34.2 | -30.8 | 396.3 | 396.3 |  |
+| Haynesville | 60d | 12-month | 27.4 | -21.4 | 25.8 | 13.4 | yes |
+| Haynesville | 60d | 24-month | 30.2 | -23.3 | 50.9 | 47.2 |  |
+| Haynesville | 60d | 36-month | 29.5 | -21.6 | 81.0 | 80.8 |  |
+| Haynesville | 60d | EUR | 32.2 | -20.9 | 401.5 | 401.5 |  |
 | Haynesville | 90d | 12-month | 20.2 | -20.0 | 20.6 | 15.7 |  |
 | Haynesville | 90d | 24-month | 22.6 | -21.1 | 54.7 | 52.4 |  |
 | Haynesville | 90d | 36-month | 22.3 | -19.2 | 85.8 | 85.0 |  |
@@ -1424,7 +1424,7 @@ Median absolute percent error and signed-median bias. `Arps wins` is a scored ce
 | Haynesville | 180d | 36-month | 10.1 | -7.3 | 38.8 | 31.2 |  |
 | Haynesville | 180d | EUR | 20.4 | 1.3 | 101.8 | 101.8 |  |
 
-Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.6 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (29.4 vs 27.7); SCOOP/STACK 60d 24-month (36.5 vs 35.2); SCOOP/STACK 60d 36-month (40.6 vs 40.2); Haynesville 60d 12-month (30.3 vs 25.8).
+Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spring 60d 24-month (40.1 vs 39.7); Bone Spring 60d 36-month (43.8 vs 42.8); Wolfcamp 90d 12-month (28.5 vs 27.3); Wolfcamp 180d 12-month (15.3 vs 14.0); Midland 60d 12-month (32.6 vs 30.4); Midland 90d 12-month (22.4 vs 22.0); DJ Basin 60d 36-month (47.5 vs 47.4); DJ Basin 90d 12-month (28.1 vs 27.1); DJ Basin 90d 36-month (38.5 vs 37.7); DJ Basin 180d 12-month (15.3 vs 14.7); DJ Basin 180d 24-month (31.9 vs 31.4); SCOOP/STACK 60d 12-month (29.4 vs 27.7); SCOOP/STACK 60d 24-month (36.5 vs 35.2); SCOOP/STACK 60d 36-month (40.6 vs 40.2); Haynesville 60d 12-month (27.4 vs 25.8).
 
 ### Gas
 
@@ -1630,8 +1630,8 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Haynesville | 30d | SEPD | 240 | 0 | n/a | n/a |
 | Haynesville | 30d | flow regime | 240 | 0 | n/a | n/a |
 | Haynesville | 30d | flow blend | 240 | 0 | n/a | n/a |
-| Haynesville | 60d | current app | 240 | 240 | 34.1 | -33.1 |
-| Haynesville | 60d | modified Arps | 240 | 236 | 80.9 | 80.7 |
+| Haynesville | 60d | current app | 240 | 240 | 29.5 | -21.6 |
+| Haynesville | 60d | modified Arps | 240 | 237 | 81.0 | 80.8 |
 | Haynesville | 60d | Duong | 240 | 0 | n/a | n/a |
 | Haynesville | 60d | SEPD | 240 | 0 | n/a | n/a |
 | Haynesville | 60d | flow regime | 240 | 0 | n/a | n/a |
@@ -1851,8 +1851,8 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Haynesville | 30d | SEPD | 240 | 0 | n/a | n/a |
 | Haynesville | 30d | flow regime | 240 | 0 | n/a | n/a |
 | Haynesville | 30d | flow blend | 240 | 0 | n/a | n/a |
-| Haynesville | 60d | current app | 240 | 240 | 34.2 | -30.8 |
-| Haynesville | 60d | modified Arps | 240 | 236 | 396.3 | 396.3 |
+| Haynesville | 60d | current app | 240 | 240 | 32.2 | -20.9 |
+| Haynesville | 60d | modified Arps | 240 | 237 | 401.5 | 401.5 |
 | Haynesville | 60d | Duong | 240 | 0 | n/a | n/a |
 | Haynesville | 60d | SEPD | 240 | 0 | n/a | n/a |
 | Haynesville | 60d | flow regime | 240 | 0 | n/a | n/a |
@@ -2066,11 +2066,11 @@ Files and hashes are `haynesville` in `backtest/data/source.json`. The dump SHA-
 * Layout: https://www.rrc.texas.gov/media/50ypu2cg/pdq-dump-user-manual.pdf
 * Permits: https://mft.rrc.texas.gov/link/c725637f-6748-47b9-ad74-e0396879d88b
 
-The curve is the default modified Duong prior: m = 1.35, a shrunk toward 4 with strength 8, one-rate b = 1.2 and first-year effective decline 0.70. There is no Haynesville search, no tail scale, and no EUR ratio. Late-life EUR is the curve integral to 50 Mcf/d. Folds are the usual 5-fold by well, SHA-256, seed 4860, 48 wells each. Every fold uses that same default, so the forecast does not depend on which fold the well is in. Gas scores all 240 wells at 12, 24, and 36 months and on late-life EUR. Modified Arps is not scored at 30 days and skips 4 wells at 60 days. Duong and SEPD need three rates, so they start at 90 days and skip 2 wells there.
+The curve is the default modified Duong prior: m = 1.35, a shrunk toward 4 with strength 8, one-rate b = 1.2 and first-year effective decline 0.70. A 60-day window stays on that Duong curve. Wells with first production in 2016 or later take a tail factor on that window only, chosen on the other wells of the fold. A factor that raises any training horizon's median absolute error, or grows absolute bias at 12, 24, or 36 months, is dropped. The smallest 12-month absolute bias wins. The five folds choose 2.75, 2.70, 2.75, 2.70, and 2.45. The same rule on every well chooses 2.75, the factor in `src/play_priors_gas.json`. The flow-regime rows do not score, so no blend weight is applied. There is no EUR ratio. Late-life EUR is the curve integral to 50 Mcf/d. Folds are the usual 5-fold by well, SHA-256, seed 4860, 48 wells each. Gas scores all 240 wells at 12, 24, and 36 months and on late-life EUR. Modified Arps is not scored at 30 days and skips 3 wells at 60 days. Duong and SEPD need three rates, so they start at 90 days and skip 2 wells there.
 
-Modified Arps beats the app at 60 days and 12 months: 25.8% against 30.3%, bias +13.1 against −30.2. That is the only scored cell where Arps has the lower median absolute error. The app is ahead on 60-day 24-month, 36-month, and late-life EUR, and on every 90-day and 180-day horizon. 36-month gas is 53.9% at 30 days, 34.2% at 60 days against Arps 80.9%, 22.3% at 90 days against Arps 85.8%, and 10.1% at 180 days against Arps 38.8%. The app's bias on those 36-month cells is −37.6, −33.1, −19.2, and −7.3. Arps runs high. Duong beats the app at 12 months once it is scored: 14.8% against 20.2% at 90 days, and 5.7% against 9.5% at 180 days. The app is ahead of Duong at 24 months, 36 months, and late-life EUR on both of those windows.
+Modified Arps beats the app at 60 days and 12 months: 25.8% against 27.4%, bias +13.4 against −21.4. That is the only scored cell where Arps has the lower median absolute error. The app is ahead on 60-day 24-month (30.2% against 50.9%), 36-month (29.5% against 81.0%), and late-life EUR (32.2% against 401.5%), and on every 90-day and 180-day horizon. 36-month gas is 53.9% at 30 days, 29.5% at 60 days against Arps 81.0%, 22.3% at 90 days against Arps 85.8%, and 10.1% at 180 days against Arps 38.8%. The app's bias on those 36-month cells is −37.6, −21.6, −19.2, and −7.3. Arps runs high. Duong beats the app at 12 months once it is scored: 14.8% against 20.2% at 90 days, and 5.7% against 9.5% at 180 days. The app is ahead of Duong at 24 months, 36 months, and late-life EUR on both of those windows.
 
-On the 227 wells with at least 108 months, Arps still wins 60-day 12-month gas, 25.8% against 30.1%. 180-day 36-month gas on that subset is 9.4% against Arps 39.5%, and late-life EUR is 20.1% against Arps 96.0%.
+On the 227 wells with at least 108 months, Arps still wins 60-day 12-month gas, 25.8% against 27.3%. 180-day 36-month gas on that subset is 9.4% against Arps 39.5%, and late-life EUR is 20.1% against Arps 96.0%.
 
 ### Gas against modified Arps
 
