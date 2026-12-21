@@ -55,7 +55,10 @@ well's rate and a flush month is not taken as one either. ``s``, ``w``, and
 the median come from other wells. The factor is capped. When the first
 calendar month has a days-on count shorter than the month, the forecast rate
 during that month is multiplied by days-on / calendar days. Later months stay
-at full uptime. The fit itself still uses the producing-day rate.
+at full uptime. The fit itself still uses the producing-day rate. A DJ Basin
+water prior can also treat a partial first month as a calendar-average rate
+on a 30-day forecast, and it can keep that first-month uptime on a fit with
+two or more rates. Both are chosen on other wells.
 
 EUR is the integral of the forecast rate. For oil that integral is barrels,
 and MBO is barrels / 1,000.
@@ -383,6 +386,9 @@ class EURPredictor:
         that was published.
         """
         prior = apply_era_prior(prior, first_year)
+        days, rates, early_uptime, early_until = _calendar_one_rate(
+            days, rates, prior, early_uptime, early_until, early_days
+        )
         if _sixty_day_window(early_days):
             peak = _peak_pack(days, rates, prior)
             if peak is not None:
@@ -392,6 +398,7 @@ class EURPredictor:
             early_uptime=early_uptime, early_until=early_until, early_days=early_days,
             reject_short_duong=reject_short_duong,
         )
+        packed = _with_multi_uptime(packed, prior, days, early_uptime, early_until)
         packed = _with_vintage_tail(packed, prior, days, early_days, first_year)
         packed = _with_county_tail(packed, prior, days, early_days, county)
         packed = self._with_relevel(packed, days, rates, prior, early_days)
@@ -1892,6 +1899,52 @@ def _window_duong(prior, days, early_days):
         "a_prior": float(spec["a_prior"]),
         "k": float(spec["k"]),
     }
+
+
+def _calendar_one_rate(days, rates, prior, early_uptime, early_until, early_days):
+    """Turn a partial 30-day producing rate into the calendar-average rate.
+
+    A one-day flowback rate is not the rate the rest of the month, or the
+    months after it, will hold. Multiplying by days-on / calendar days keeps
+    the first-month volume and stops the type curve from carrying that
+    producing-day rate into later months. The first-month uptime scale is
+    then left at 1 so the volume is not cut twice.
+    """
+    t = np.asarray(days, dtype=float)
+    q = np.asarray(rates, dtype=float)
+    if not isinstance(prior, dict) or not prior.get("calendar_30"):
+        return t, q, early_uptime, early_until
+    if early_days is None or float(early_days) >= 60.0 or len(q) != 1:
+        return t, q, early_uptime, early_until
+    uptime = float(early_uptime)
+    if not np.isfinite(uptime) or uptime <= 0.0 or uptime >= 0.999:
+        return t, q, early_uptime, early_until
+    return t, q * uptime, 1.0, 0.0
+
+
+def _with_multi_uptime(packed, prior, days, early_uptime, early_until):
+    """Keep first-month uptime on a fit that already has two or more rates.
+
+    The decline is fit on producing-day rates. Integrating that rate across
+    every calendar day of a partial first month counts shut-in days as
+    production. The one-rate forecast already scales that month. This does
+    the same for the multi-point curve when the prior asks for it.
+    """
+    if not isinstance(prior, dict) or not prior.get("multi_uptime"):
+        return packed
+    t = np.asarray(days, dtype=float)
+    if len(t) < 2:
+        return packed
+    uptime = float(early_uptime)
+    until = float(early_until)
+    if not np.isfinite(uptime) or uptime <= 0.0 or uptime >= 0.999 or until <= 0.0:
+        return packed
+    row = list(packed)
+    if len(row) < 5:
+        return packed
+    row[3] = uptime
+    row[4] = until
+    return tuple(row)
 
 
 def _one_rate_duong(prior, early_days):

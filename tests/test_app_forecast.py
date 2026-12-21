@@ -426,9 +426,12 @@ def test_streamlit_gas_stream_shows_the_measured_band():
     assert "Water (BWPD)" in dj.options
     dj.set_value("water").run()
     assert not app.exception
-    hidden = _app_text(app)
-    assert "this model misses 36-month water" not in hidden
-    assert "behind" not in hidden.lower()
+    shown_water = _app_text(app)
+    assert "this model misses 36-month water by a median 44.8%" in shown_water
+    assert "modified Arps misses by 63.5%" in shown_water
+    assert "behind" not in shown_water.lower()
+    assert "warning" not in shown_water.lower()
+    assert "caveat" not in shown_water.lower()
 
 
 def test_scoreboard_line_names_the_band_row():

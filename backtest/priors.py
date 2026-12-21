@@ -355,6 +355,7 @@ def _fit_params(case, prior):
             prior,
             early_uptime=case["early_uptime"],
             early_until=case["early_until"],
+            early_days=WINDOW_DAYS.get(case.get("window")),
         )
     except (RuntimeError, ValueError, FloatingPointError, OverflowError):
         # A rising window can exhaust the hyperbolic solver. That training
@@ -2085,12 +2086,18 @@ def _anchor_curve(case, prior):
     b = float(prior["b_one"])
     de = float(prior["de_one"])
     di = float(dmin_per_day(de))
-    qi = float(q[0]) * (1.0 + b * di * float(t[0])) ** (1.0 / b)
+    until = float(case.get("early_until") or 0.0)
+    uptime = float(case.get("early_uptime") or 1.0)
+    rate = float(q[0])
+    # Same calendar-average conversion the forecast uses on this prior.
+    if prior.get("calendar_30") and 0.0 < uptime < 0.999:
+        rate *= uptime
+        uptime = 1.0
+        until = 0.0
+    qi = rate * (1.0 + b * di * float(t[0])) ** (1.0 / b)
     predictor = EURPredictor()
     grid = np.arange(1, predictor.forecast_days + 1, dtype=float)
     daily = np.asarray(predictor.rate(grid, qi, di, b), dtype=float)
-    until = float(case.get("early_until") or 0.0)
-    uptime = float(case.get("early_uptime") or 1.0)
     if until > 0.0 and uptime < 0.999:
         daily = np.where(grid <= until, daily * uptime, daily)
     volumes = {}
@@ -2567,6 +2574,79 @@ def choose_peak_60(cases, prior, b_grid=None, de_grid=None):
     return best
 
 
+def _window_36m(cases, prior):
+    """Training 36-month median absolute error by fit window."""
+    scored = {}
+    for window in ("30d", "60d", "90d", "180d"):
+        errors = []
+        for case in cases:
+            if case.get("window") != window:
+                continue
+            packed = _fit_params(case, prior)
+            if packed is None:
+                errors.append(np.nan)
+                continue
+            errors.append(_volumes(packed, case).get("36m", np.nan))
+        cell = _cell_stats(errors)
+        if cell is None:
+            return None
+        scored[window] = cell
+    return scored
+
+
+def _keeps_partial_flag(base, scored, windows, gain_window):
+    """True when the flagged curve stays inside 2 points and the named window improves."""
+    if base is None or scored is None:
+        return False
+    if any(scored[window]["med"] > base[window]["med"] + 2.0 + 1e-9 for window in windows):
+        return False
+    return scored[gain_window]["med"] < base[gain_window]["med"] - 0.5
+
+
+def choose_partial_month(cases, prior):
+    """Keep each DJ Basin water partial-month correction when training error falls.
+
+    ``calendar_30`` turns a partial first-month producing rate into the
+    calendar-average rate before the 30-day type curve. ``multi_uptime``
+    scales that same first month on a fit with two or more rates. Each flag
+    is kept only when every training window's 36-month median absolute error
+    stays within 2 points of the curve without it and the window that flag
+    is for falls by more than half a point. ``calendar_30`` is judged on
+    30 days. ``multi_uptime`` is judged on 60 days, and 90-day and 180-day
+    training error cannot rise by more than 2 points.
+    """
+    bare = dict(prior)
+    bare.pop("calendar_30", None)
+    bare.pop("multi_uptime", None)
+    base = _window_36m(cases, bare)
+    if base is None:
+        return None
+    chosen = {}
+    calendar = dict(bare)
+    calendar["calendar_30"] = True
+    if _keeps_partial_flag(base, _window_36m(cases, calendar), ("30d", "60d", "90d", "180d"), "30d"):
+        chosen["calendar_30"] = True
+    multi = dict(bare)
+    multi["multi_uptime"] = True
+    if _keeps_partial_flag(base, _window_36m(cases, multi), ("60d", "90d", "180d"), "60d"):
+        chosen["multi_uptime"] = True
+    return chosen or None
+
+
+def _with_partial_month(play, prior, cases, stream="oil"):
+    """DJ Basin water partial-month correction, chosen on ``cases``."""
+    out = dict(prior)
+    out.pop("calendar_30", None)
+    out.pop("multi_uptime", None)
+    if stream != "water" or play != "dj_basin":
+        return out
+    spec = choose_partial_month(cases, out)
+    if not spec:
+        return out
+    out.update(spec)
+    return out
+
+
 def _with_peak_60(play, prior, cases, stream="oil"):
     """Type curve for a rising Bone Spring oil pair, chosen on ``cases``.
 
@@ -2760,6 +2840,7 @@ def _training_frozen_prior(
     prior = _with_one_rate_profile(prior, train)
     prior = _with_hyperbolic_60(play, prior)
     prior = _with_bone_spring_180(play, prior, train)
+    prior = _with_partial_month(play, prior, train, stream=stream)
     prior = _with_tail_scales(prior, train, strength=tail_strength, keep_grid_cap=keep_grid_cap)
     # s and w are re-chosen on this fold. Keeping the old well-set's anchor
     # under-forecasts the added Bone Spring, Bakken, and Three Forks wells.

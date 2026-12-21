@@ -1908,19 +1908,19 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Three Forks | 180d | modified Arps | 120 | 120 | 35.1 | -3.8 |
 | Three Forks | 180d | Duong | 120 | 119 | 24.2 | 9.0 |
 | Three Forks | 180d | SEPD | 120 | 119 | 36.8 | -8.6 |
-| DJ Basin | 30d | current app | 120 | 120 | 98.9 | 91.9 |
+| DJ Basin | 30d | current app | 120 | 120 | 65.1 | 23.8 |
 | DJ Basin | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | Duong | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | SEPD | 120 | 0 | n/a | n/a |
-| DJ Basin | 60d | current app | 120 | 120 | 75.3 | 37.7 |
+| DJ Basin | 60d | current app | 120 | 120 | 44.8 | -26.7 |
 | DJ Basin | 60d | modified Arps | 120 | 110 | 63.5 | 42.3 |
 | DJ Basin | 60d | Duong | 120 | 0 | n/a | n/a |
 | DJ Basin | 60d | SEPD | 120 | 0 | n/a | n/a |
-| DJ Basin | 90d | current app | 120 | 120 | 38.1 | 27.5 |
+| DJ Basin | 90d | current app | 120 | 120 | 34.5 | -6.9 |
 | DJ Basin | 90d | modified Arps | 120 | 119 | 38.7 | 29.2 |
 | DJ Basin | 90d | Duong | 120 | 103 | 54.6 | 49.4 |
 | DJ Basin | 90d | SEPD | 120 | 103 | 31.7 | 5.7 |
-| DJ Basin | 180d | current app | 120 | 120 | 28.1 | 7.8 |
+| DJ Basin | 180d | current app | 120 | 120 | 27.1 | -14.3 |
 | DJ Basin | 180d | modified Arps | 120 | 120 | 28.6 | 9.9 |
 | DJ Basin | 180d | Duong | 120 | 118 | 38.7 | 28.9 |
 | DJ Basin | 180d | SEPD | 120 | 118 | 24.8 | -6.0 |
@@ -1961,19 +1961,19 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Three Forks | 180d | modified Arps | 120 | 120 | 69.5 | -50.9 |
 | Three Forks | 180d | Duong | 120 | 119 | 67.0 | -29.2 |
 | Three Forks | 180d | SEPD | 120 | 119 | 77.3 | -52.7 |
-| DJ Basin | 30d | current app | 120 | 112 | 95.6 | 67.7 |
+| DJ Basin | 30d | current app | 120 | 112 | 70.2 | 13.8 |
 | DJ Basin | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | Duong | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | SEPD | 120 | 0 | n/a | n/a |
-| DJ Basin | 60d | current app | 120 | 112 | 82.0 | 27.8 |
+| DJ Basin | 60d | current app | 120 | 112 | 51.7 | -30.6 |
 | DJ Basin | 60d | modified Arps | 120 | 102 | 78.1 | -36.8 |
 | DJ Basin | 60d | Duong | 120 | 0 | n/a | n/a |
 | DJ Basin | 60d | SEPD | 120 | 0 | n/a | n/a |
-| DJ Basin | 90d | current app | 120 | 112 | 50.7 | 27.4 |
+| DJ Basin | 90d | current app | 120 | 112 | 43.0 | -1.6 |
 | DJ Basin | 90d | modified Arps | 120 | 111 | 61.2 | -38.1 |
 | DJ Basin | 90d | Duong | 120 | 96 | 66.0 | -33.5 |
 | DJ Basin | 90d | SEPD | 120 | 96 | 61.1 | -46.8 |
-| DJ Basin | 180d | current app | 120 | 112 | 41.5 | 10.3 |
+| DJ Basin | 180d | current app | 120 | 112 | 33.5 | -11.4 |
 | DJ Basin | 180d | modified Arps | 120 | 112 | 57.5 | -44.4 |
 | DJ Basin | 180d | Duong | 120 | 110 | 71.3 | -41.7 |
 | DJ Basin | 180d | SEPD | 120 | 110 | 61.8 | -47.9 |
