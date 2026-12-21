@@ -11,9 +11,9 @@
     "multi": "legacy",
     "multi_uptime": true,
     "one_anchor": {
-      "q_med": 227.57575757575756,
+      "q_med": 85.3225806451613,
       "s": 0.8,
-      "w": 0.4
+      "w": 0.8
     },
     "one_duong": {
       "a": 2.386092960765385,

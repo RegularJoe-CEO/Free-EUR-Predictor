@@ -2112,7 +2112,7 @@ def _anchor_curve(case, prior):
             volumes[name] = np.nan
             continue
         volumes[name] = float(np.trapezoid(daily[:last], grid[:last]))
-    return float(q[0]), grid, daily, volumes
+    return rate, grid, daily, volumes
 
 
 def _eur_volume(grid, daily):
@@ -2618,19 +2618,27 @@ def choose_partial_month(cases, prior):
     bare = dict(prior)
     bare.pop("calendar_30", None)
     bare.pop("multi_uptime", None)
-    base = _window_36m(cases, bare)
+    # Score each candidate on this well set's own tail scale and 30-day anchor.
+    # The shipped full-sample values include wells this choice must not see.
+    base = _window_36m(cases, _candidate_calibration(bare, cases))
     if base is None:
         return None
     chosen = {}
     calendar = dict(bare)
     calendar["calendar_30"] = True
-    if _keeps_partial_flag(base, _window_36m(cases, calendar), ("30d", "60d", "90d", "180d"), "30d"):
+    if _keeps_partial_flag(base, _window_36m(cases, _candidate_calibration(calendar, cases)), ("30d", "60d", "90d", "180d"), "30d"):
         chosen["calendar_30"] = True
     multi = dict(bare)
     multi["multi_uptime"] = True
-    if _keeps_partial_flag(base, _window_36m(cases, multi), ("60d", "90d", "180d"), "60d"):
+    if _keeps_partial_flag(base, _window_36m(cases, _candidate_calibration(multi, cases)), ("60d", "90d", "180d"), "60d"):
         chosen["multi_uptime"] = True
     return chosen or None
+
+
+def _candidate_calibration(prior, cases):
+    """Training tail scale and 30-day anchor for one partial-month candidate."""
+    calibrated = _with_tail_scales(dict(prior), cases)
+    return _with_one_anchor(calibrated, cases)
 
 
 def _with_partial_month(play, prior, cases, stream="oil"):

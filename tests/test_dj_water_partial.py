@@ -25,6 +25,24 @@ def test_shipped_dj_water_prior_keeps_both_partial_month_corrections():
     assert "multi_uptime" not in bakken
 
 
+def test_anchor_search_uses_the_calendar_average_rate():
+    from backtest.priors import _anchor_curve
+
+    prior = dict(_prior())
+    case = {
+        "window": "30d",
+        "t": [15.5],
+        "q": [800.0],
+        "early_uptime": 0.25,
+        "early_until": 31.0,
+        "hday": {"12m": 365.0, "24m": 730.0, "36m": 1095.0},
+        "actual": {"12m": 1.0, "24m": 1.0, "36m": 1.0, "eur": 1.0},
+    }
+    built = _anchor_curve(case, prior)
+    assert built is not None
+    assert built[0] == pytest.approx(200.0)
+
+
 def test_partial_thirty_day_rate_is_the_calendar_average():
     prior = dict(_prior())
     prior.pop("one_anchor", None)

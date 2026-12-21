@@ -1908,7 +1908,7 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Three Forks | 180d | modified Arps | 120 | 120 | 35.1 | -3.8 |
 | Three Forks | 180d | Duong | 120 | 119 | 24.2 | 9.0 |
 | Three Forks | 180d | SEPD | 120 | 119 | 36.8 | -8.6 |
-| DJ Basin | 30d | current app | 120 | 120 | 65.1 | 23.8 |
+| DJ Basin | 30d | current app | 120 | 120 | 40.6 | -10.0 |
 | DJ Basin | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | Duong | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | SEPD | 120 | 0 | n/a | n/a |
@@ -1961,7 +1961,7 @@ Modified Arps beats the app on Bone Spring 60d 12-month (33.6 vs 32.8); Bone Spr
 | Three Forks | 180d | modified Arps | 120 | 120 | 69.5 | -50.9 |
 | Three Forks | 180d | Duong | 120 | 119 | 67.0 | -29.2 |
 | Three Forks | 180d | SEPD | 120 | 119 | 77.3 | -52.7 |
-| DJ Basin | 30d | current app | 120 | 112 | 70.2 | 13.8 |
+| DJ Basin | 30d | current app | 120 | 112 | 33.9 | -17.9 |
 | DJ Basin | 30d | modified Arps | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | Duong | 120 | 0 | n/a | n/a |
 | DJ Basin | 30d | SEPD | 120 | 0 | n/a | n/a |
