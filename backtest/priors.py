@@ -36,6 +36,7 @@ from src.eur_predictor import (
     A_GRID,
     ANCHOR_CAP,
     ANCHOR_S_GRID,
+    ANCHOR_S_GRID_DJ_WATER,
     ANCHOR_W_GRID,
     B_ONE_GRID,
     DE_ONE_GRID,
@@ -2199,8 +2200,15 @@ def choose_one_anchor(cases, prior, s_grid=None, w_grid=None):
     return {"q_med": q_med, "s": best[0], "w": best[1]}
 
 
-def _with_one_anchor(prior, cases):
-    spec = choose_one_anchor(cases, prior)
+def anchor_s_grid(play, stream="oil"):
+    """DJ Basin water searches s on a 0.05 step. Every other play keeps the 0.10 grid."""
+    if stream == "water" and play == "dj_basin":
+        return ANCHOR_S_GRID_DJ_WATER
+    return ANCHOR_S_GRID
+
+
+def _with_one_anchor(prior, cases, s_grid=None):
+    spec = choose_one_anchor(cases, prior, s_grid=s_grid)
     if spec is None:
         return prior
     out = dict(prior)
@@ -2614,7 +2622,8 @@ def _keeps_partial_flag(base, scored, windows, gain_window):
 def _candidate_calibration(prior, cases):
     """Training tail scale and 30-day anchor for one partial-month candidate."""
     calibrated = _with_tail_scales(dict(prior), cases)
-    return _with_one_anchor(calibrated, cases)
+    # This helper is only used for DJ Basin water partial-month flags.
+    return _with_one_anchor(calibrated, cases, s_grid=ANCHOR_S_GRID_DJ_WATER)
 
 
 def choose_partial_month(cases, prior):
@@ -2858,7 +2867,7 @@ def _training_frozen_prior(
     prior = _with_tail_scales(prior, train, strength=tail_strength, keep_grid_cap=keep_grid_cap)
     # s and w are re-chosen on this fold. Keeping the old well-set's anchor
     # under-forecasts the added Bone Spring, Bakken, and Three Forks wells.
-    anchor = choose_one_anchor(train, prior)
+    anchor = choose_one_anchor(train, prior, s_grid=anchor_s_grid(play, stream))
     if anchor is not None:
         prior["one_anchor"] = anchor
     prior.pop("blend_60", None)
@@ -2885,7 +2894,7 @@ def _training_searched_prior(
     prior = _with_bone_spring_180(play, prior, train)
     prior = _with_hyperbolic_60(play, prior)
     prior = _with_tail_scales(prior, train, strength=tail_strength, keep_grid_cap=keep_grid_cap)
-    prior = _with_one_anchor(prior, train)
+    prior = _with_one_anchor(prior, train, s_grid=anchor_s_grid(play, stream))
     prior = _with_blend_60(play, prior, train, objective=blend_objective)
     prior = _with_blend_180(play, prior, train)
     if with_relevel:
@@ -3095,7 +3104,7 @@ def full_sample_priors(cases, grids=None, stream="oil"):
         prior = _with_bone_spring_180(play, prior, play_cases)
         prior = _with_hyperbolic_60(play, prior)
         prior = _with_tail_scales(prior, play_cases)
-        prior = _with_one_anchor(prior, play_cases)
+        prior = _with_one_anchor(prior, play_cases, s_grid=anchor_s_grid(play, stream))
         prior = _with_blend_60(play, prior, play_cases)
         prior = _with_blend_180(play, prior, play_cases)
         table[play] = _with_peak_60(play, prior, play_cases, stream=stream)

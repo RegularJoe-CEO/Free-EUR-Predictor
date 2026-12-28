@@ -140,7 +140,7 @@ def test_live_dj_water_matches_the_board():
                 & (board["model"] == "current_app")
             ].iloc[0]
             assert live[2] == int(cell["n_scored"])
-            # Held-out fold anchors move the 30-day cell. Five points is inside
-            # that gap and far below the old upload mismatch.
-            assert abs(live[0] - float(cell["median_abs_pct_error"])) <= 5.0
-            assert abs(live[1] - float(cell["bias_signed_median_pct"])) <= 6.0
+            # Fold medians still move the 30-day cell. The finer DJ water s
+            # grid brings the live upload inside 3.5 points of the board.
+            assert abs(live[0] - float(cell["median_abs_pct_error"])) <= 3.5
+            assert abs(live[1] - float(cell["bias_signed_median_pct"])) <= 3.5
