@@ -52,7 +52,8 @@ observed rate. A shorter window scales the hyperbolic one-point prior. On that
 shorter window the observed rate is first multiplied by a play scale
 ``s * (q_median / q) ** w``, so a partial or cleanup month is not taken as the
 well's rate and a flush month is not taken as one either. ``s``, ``w``, and
-the median come from other wells. The factor is capped. When the first
+the median come from other wells. DJ Basin water searches ``s`` on a 0.05
+step. The factor is capped. When the first
 calendar month has a days-on count shorter than the month, the forecast rate
 during that month is multiplied by days-on / calendar days. Later months stay
 at full uptime. The fit itself still uses the producing-day rate. A DJ Basin
@@ -203,6 +204,13 @@ CUM36_DAYS = 1095.75
 # these grids. The factor s * (q_median / q) ** w is clipped to this cap so a
 # few barrels in the first month cannot be multiplied without limit.
 ANCHOR_S_GRID = (0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.60, 1.80, 2.00, 2.40)
+# DJ Basin water first-month rates span more than four orders of magnitude, and
+# the 0.10 step pins every training fold at 0.80 while the full sample's
+# 36-month minimum sits between 0.80 and 0.90. The 0.05 step is the same
+# search on a finer grid. Other plays stay on ANCHOR_S_GRID.
+ANCHOR_S_GRID_DJ_WATER = (
+    0.80, 0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.15, 1.20, 1.30, 1.40, 1.60, 1.80, 2.00, 2.40,
+)
 ANCHOR_W_GRID = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8)
 ANCHOR_CAP = 20.0
 
