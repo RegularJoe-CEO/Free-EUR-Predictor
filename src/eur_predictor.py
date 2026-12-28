@@ -55,7 +55,10 @@ well's rate and a flush month is not taken as one either. ``s``, ``w``, and
 the median come from other wells. The factor is capped. When the first
 calendar month has a days-on count shorter than the month, the forecast rate
 during that month is multiplied by days-on / calendar days. Later months stay
-at full uptime. The fit itself still uses the producing-day rate.
+at full uptime. The fit itself still uses the producing-day rate. A DJ Basin
+water prior can also treat a partial first month as a calendar-average rate
+on a 30-day forecast, and it can keep that first-month uptime on a fit with
+two or more rates. Both are chosen on other wells.
 
 EUR is the integral of the forecast rate. For oil that integral is barrels,
 and MBO is barrels / 1,000.
@@ -65,6 +68,7 @@ and ``b`` are the Duong parameters q1, a, and m. ``q1``, ``a``, and ``m`` are
 the same numbers under those names.
 """
 
+import calendar
 import json
 import warnings
 from pathlib import Path
@@ -383,6 +387,9 @@ class EURPredictor:
         that was published.
         """
         prior = apply_era_prior(prior, first_year)
+        days, rates, early_uptime, early_until = _calendar_one_rate(
+            days, rates, prior, early_uptime, early_until, early_days
+        )
         if _sixty_day_window(early_days):
             peak = _peak_pack(days, rates, prior)
             if peak is not None:
@@ -392,6 +399,7 @@ class EURPredictor:
             early_uptime=early_uptime, early_until=early_until, early_days=early_days,
             reject_short_duong=reject_short_duong,
         )
+        packed = _with_multi_uptime(packed, prior, days, early_uptime, early_until)
         packed = _with_vintage_tail(packed, prior, days, early_days, first_year)
         packed = _with_county_tail(packed, prior, days, early_days, county)
         packed = self._with_relevel(packed, days, rates, prior, early_days)
@@ -796,6 +804,12 @@ class EURPredictor:
         if "days" not in df.columns or rate_col not in df.columns:
             empty["reason"] = f"Need columns 'days' and {rate_col!r}."
             return empty
+        # Gas and water score from the first month of that stream. An upload
+        # clock that starts at first oil leaves leading zero-water months in
+        # the window, and a 30-day water fit then has no rate.
+        df = _stream_clock(df, rate_col)
+        if float(early_uptime) == 1.0 and float(early_until) == 0.0:
+            uptime, until = _frame_uptime(df, rate_col)
         t = pd.to_numeric(df["days"], errors="coerce").to_numpy(dtype=float)
         q = pd.to_numeric(df[rate_col], errors="coerce").to_numpy(dtype=float)
         mask = np.isfinite(t) & np.isfinite(q) & (q > 0) & (t > 0) & (t <= float(early_days))
@@ -1676,6 +1690,76 @@ def _with_vintage_tail(packed, prior, days, early_days, first_year):
     return packed[:10] + (scale, after)
 
 
+def _stream_clock(frame, rate_col):
+    """Start gas and water on the first month of that stream.
+
+    Oil keeps the upload clock, which already starts at first oil. The
+    hindcast starts each stream on its own first producing month.
+    """
+    if rate_col not in ("rate_mscfd", "rate_bwpd"):
+        return frame
+    if rate_col not in getattr(frame, "columns", []):
+        return frame
+    rates = pd.to_numeric(frame[rate_col], errors="coerce").to_numpy(dtype=float)
+    positive = np.flatnonzero(np.isfinite(rates) & (rates > 0))
+    if len(positive) == 0 or int(positive[0]) == 0:
+        return frame
+    trimmed = frame.iloc[int(positive[0]) :].copy().reset_index(drop=True)
+    if "date" in trimmed.columns and trimmed["date"].notna().any():
+        dates = pd.to_datetime(trimmed["date"], errors="coerce")
+        first = dates.dropna()
+        if len(first):
+            start = pd.Timestamp(year=int(first.iloc[0].year), month=int(first.iloc[0].month), day=1)
+            days = []
+            for stamp in dates:
+                if pd.isna(stamp):
+                    days.append(np.nan)
+                    continue
+                stamp = pd.Timestamp(stamp)
+                month_start = pd.Timestamp(year=stamp.year, month=stamp.month, day=1)
+                if "days_in_month" in trimmed.columns and pd.notna(trimmed["days_in_month"].iloc[len(days)]):
+                    length = float(trimmed["days_in_month"].iloc[len(days)])
+                else:
+                    length = float(calendar.monthrange(stamp.year, stamp.month)[1])
+                days.append((month_start - start).days + length / 2.0)
+            trimmed["days"] = days
+            return trimmed
+    days = pd.to_numeric(trimmed["days"], errors="coerce").to_numpy(dtype=float)
+    finite = days[np.isfinite(days)]
+    if len(finite):
+        origin = float(finite[0])
+        # Keep the first remaining midpoint near half a month, the same
+        # place the hindcast puts month 1.
+        trimmed["days"] = days - origin + 15.0
+    return trimmed
+
+
+def _frame_uptime(frame, rate_col):
+    """Days-on / calendar length for the first producing month of ``rate_col``."""
+    if "days_produced" not in getattr(frame, "columns", []) or "days_in_month" not in getattr(frame, "columns", []):
+        return 1.0, 0.0
+    rates = pd.to_numeric(frame[rate_col], errors="coerce") if rate_col in frame.columns else None
+    rows = frame
+    if rates is not None:
+        rows = frame[rates.notna() & (rates > 0)]
+    if rows.empty:
+        return 1.0, 0.0
+    row = rows.iloc[0]
+    try:
+        calendar_days = float(row["days_in_month"])
+        produced = float(row["days_produced"])
+    except (TypeError, ValueError):
+        return 1.0, 0.0
+    if not np.isfinite(calendar_days) or calendar_days <= 0:
+        return 1.0, 0.0
+    if not np.isfinite(produced) or produced <= 0 or produced > calendar_days:
+        return 1.0, float(calendar_days)
+    uptime = produced / calendar_days
+    if not np.isfinite(uptime) or uptime <= 0 or uptime > 1:
+        return 1.0, float(calendar_days)
+    return float(uptime), float(calendar_days)
+
+
 def _first_production_year(frame):
     """Year of the first month with oil, or None when the file has no dates.
 
@@ -1829,6 +1913,52 @@ def _stitch_decline(time, early, t_last, q_last, b, di, dmin):
         tail = np.array(tail, copy=True)
         tail[late] = q_sw * np.exp(-dmin * (dt[late] - dt_sw))
     return np.where(time >= float(t_last), tail, early)
+
+
+def _calendar_one_rate(days, rates, prior, early_uptime, early_until, early_days):
+    """Turn a partial 30-day producing rate into the calendar-average rate.
+
+    A one-day flowback rate is not the rate the rest of the month, or the
+    months after it, will hold. Multiplying by days-on / calendar days keeps
+    the first-month volume and stops the type curve from carrying that
+    producing-day rate into later months. The first-month uptime scale is
+    then left at 1 so the volume is not cut twice.
+    """
+    t = np.asarray(days, dtype=float)
+    q = np.asarray(rates, dtype=float)
+    if not isinstance(prior, dict) or not prior.get("calendar_30"):
+        return t, q, early_uptime, early_until
+    if early_days is None or float(early_days) >= 60.0 or len(q) != 1:
+        return t, q, early_uptime, early_until
+    uptime = float(early_uptime)
+    if not np.isfinite(uptime) or uptime <= 0.0 or uptime >= 0.999:
+        return t, q, early_uptime, early_until
+    return t, q * uptime, 1.0, 0.0
+
+
+def _with_multi_uptime(packed, prior, days, early_uptime, early_until):
+    """Keep first-month uptime on a fit that already has two or more rates.
+
+    The decline is fit on producing-day rates. Integrating that rate across
+    every calendar day of a partial first month counts shut-in days as
+    production. The one-rate forecast already scales that month. This does
+    the same for the multi-point curve when the prior asks for it.
+    """
+    if not isinstance(prior, dict) or not prior.get("multi_uptime"):
+        return packed
+    t = np.asarray(days, dtype=float)
+    if len(t) < 2:
+        return packed
+    uptime = float(early_uptime)
+    until = float(early_until)
+    if not np.isfinite(uptime) or uptime <= 0.0 or uptime >= 0.999 or until <= 0.0:
+        return packed
+    row = list(packed)
+    if len(row) < 5:
+        return packed
+    row[3] = uptime
+    row[4] = until
+    return tuple(row)
 
 
 def _peak_pack(days, rates, prior):
