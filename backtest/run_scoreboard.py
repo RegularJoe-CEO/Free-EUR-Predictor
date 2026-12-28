@@ -1539,6 +1539,26 @@ def main():
     from backtest.streams import replace_scoreboard_play, score_plays
 
     replace_scoreboard_play("gas", "scoop_stack", score_plays("gas", {"scoop_stack"}))
+    # DJ Basin water is rescored on the same days-on path the upload uses.
+    # Baseline rows stay on the pinned board. Only the current-app rows move.
+    water_table = score_plays("water", {"dj_basin"})
+    board_now = pd.read_csv(scoreboard_path)
+    kept = board_now[
+        (board_now["stream"] == "water")
+        & (board_now["play"] == "dj_basin")
+        & (board_now["model"] != "current_app")
+    ]
+    fresh = water_table[water_table["model"] == "current_app"]
+    merged = pd.concat([fresh, kept], ignore_index=True)
+    window_order = {"30d": 0, "60d": 1, "90d": 2, "180d": 3}
+    target_order = {"12m": 0, "24m": 1, "36m": 2, "eur": 3}
+    model_order = {"current_app": 0, "modified_arps": 1, "duong": 2, "sepd": 3}
+    merged = merged.assign(
+        _w=merged["fit_window"].map(window_order),
+        _t=merged["target"].map(target_order),
+        _m=merged["model"].map(model_order),
+    ).sort_values(["_w", "_t", "_m"]).drop(columns=["_w", "_t", "_m"])
+    replace_scoreboard_play("water", "dj_basin", merged)
     # Haynesville gas is rescored on its own leases. The 60-day window stays Duong.
     from backtest.haynesville import rescore_gas
 

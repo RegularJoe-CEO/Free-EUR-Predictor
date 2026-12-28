@@ -550,6 +550,8 @@ def _score_held_out(stream, production, streams, plays=None):
     if len(years):
         wells = wells.merge(years, on="well_id", how="left")
     cases = build_cases(wells, frame)
+    for case in cases:
+        case["score_stream"] = stream
     print(f"{stream}: held-out priors", flush=True)
     # Gas keeps a grid-capped tail scale and may hold a first-year scale
     # through day 365. Water still shrinks every scale and has no year scale.

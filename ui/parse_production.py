@@ -2,8 +2,10 @@
 
 The decline model is not involved. Monthly volumes are divided by the days in
 the month, the same split the hindcast uses when a row has no days-on count.
-Each month is placed at its calendar midpoint, counted from the first month
-with oil. Daily volumes are treated as that day's rate.
+When a days-on count is present and shorter than the month, the rate uses
+that count, matching the hindcast. Each month is placed at its calendar
+midpoint, counted from the first month with oil. Daily volumes are treated
+as that day's rate.
 """
 
 from __future__ import annotations
@@ -26,7 +28,18 @@ _MONTHS = {
     )
 }
 
-_DAYS_EXACT = {"days", "day", "t", "time days", "days on", "days since", "days since ip"}
+_DAYS_EXACT = {"days", "day", "t", "time days", "days since", "days since ip"}
+# Producing-day counts. These are not the fit clock. A header such as
+# ``Days Produced`` used to match ``days `` and become the time axis.
+_DAYS_ON_EXACT = {
+    "days produced",
+    "days on",
+    "days on prod",
+    "days on production",
+    "producing days",
+    "prod days",
+    "days producing",
+}
 _DATE_EXACT = {
     "date",
     "prod date",
@@ -190,6 +203,8 @@ def classify_header(name: object) -> str | None:
         return None
     if "cut" in norm or "ratio" in norm or "percent" in norm:
         return None
+    if norm in _DAYS_ON_EXACT:
+        return "days_on"
     if norm in _DAYS_EXACT or norm.startswith("days "):
         return "days"
     if norm in _YEAR_MONTH_EXACT:
@@ -468,6 +483,7 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
     gas = _pick(frame, columns, "gas_rate", "gas_volume")
     water = _pick(frame, columns, "water_rate", "water_volume")
     days_col = next((column for column, _, role in columns if role == "days"), None)
+    days_on_col = next((column for column, _, role in columns if role == "days_on"), None)
     date_col = next((column for column, _, role in columns if role == "date"), None)
     year_col = next((column for column, _, role in columns if role == "year"), None)
     month_named = next((column for column, _, role in columns if role == "month"), None)
@@ -581,6 +597,13 @@ def _parse_table(frame: pd.DataFrame) -> ParseResult:
         built["gas_mcf_month"] = gas_month
     if water_month is not None:
         built["water_bbl_month"] = water_month
+    if cadence == "monthly" and days_on_col is not None:
+        built = _apply_days_on(
+            built,
+            frame[days_on_col].map(parse_number).to_numpy(dtype=float),
+            oil_basis,
+            notes,
+        )
     county_col = next((column for column, _, role in columns if role == "county"), None)
     if county_col is not None:
         names = frame[county_col].map(lambda value: "" if value is None else str(value).strip())
@@ -797,6 +820,74 @@ def _day_gaps(day_values: np.ndarray) -> np.ndarray:
         else:
             assigned.append(lookup.get(float(value), typical))
     return np.asarray(assigned, dtype=float)
+
+
+def _rate_day_count(days_produced, days_in_month):
+    """Days to divide a monthly volume by. Same rule as the hindcast."""
+    calendar_days = float(days_in_month)
+    if not np.isfinite(calendar_days) or calendar_days <= 0:
+        return calendar_days
+    if days_produced is None or not np.isfinite(days_produced):
+        return calendar_days
+    produced = float(days_produced)
+    if produced <= 0 or produced > calendar_days:
+        return calendar_days
+    return produced
+
+
+def _apply_days_on(built, days_on, oil_basis, notes):
+    """Replace calendar-day rates with producing-day rates when the count is usable.
+
+    The hindcast divides DJ and Bakken monthly volumes by days on production.
+    A live upload of the same file has to use that same rate, and it has to
+    keep the count so the forecast can scale a partial first month.
+    """
+    if "date" not in built.columns:
+        return built
+    dates = pd.to_datetime(built["date"], errors="coerce")
+    calendar_days = []
+    for stamp in dates:
+        if pd.isna(stamp):
+            calendar_days.append(np.nan)
+        else:
+            stamp = pd.Timestamp(stamp)
+            calendar_days.append(float(calendar.monthrange(stamp.year, stamp.month)[1]))
+    calendar_days = np.asarray(calendar_days, dtype=float)
+    produced = np.asarray(days_on, dtype=float)
+    if len(produced) != len(built):
+        return built
+    rate_days = np.array(
+        [_rate_day_count(p, c) for p, c in zip(produced, calendar_days)],
+        dtype=float,
+    )
+    built = built.copy()
+    built["days_produced"] = produced
+    built["days_in_month"] = calendar_days
+    volume_for = {
+        "rate_bblpd": "oil_bbl_month",
+        "rate_mscfd": "gas_mcf_month",
+        "rate_bwpd": "water_bbl_month",
+    }
+    changed = False
+    for rate_col, volume_col in volume_for.items():
+        if rate_col not in built.columns or volume_col not in built.columns:
+            continue
+        if rate_col == "rate_bblpd" and oil_basis != "monthly volume":
+            continue
+        volume = pd.to_numeric(built[volume_col], errors="coerce").to_numpy(dtype=float)
+        rate = np.where(
+            np.isfinite(volume) & np.isfinite(rate_days) & (rate_days > 0),
+            volume / rate_days,
+            np.nan,
+        )
+        built[rate_col] = rate
+        changed = True
+    if changed and not any("days on production" in note for note in notes):
+        notes.append(
+            "Monthly volumes were divided by days on production when that count "
+            "was shorter than the month."
+        )
+    return built
 
 
 def _secondary_rates(frame, picked, kind: str, cadence: str, divisor):

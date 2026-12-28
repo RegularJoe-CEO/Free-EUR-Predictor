@@ -116,7 +116,11 @@ def test_arps_comparison_line_matches_the_scoreboard_and_hides_a_loss():
         "modified Arps misses by 68.0%."
     )
     assert arps_comparison_line("wolfcamp", 30, "oil") == ""
-    assert arps_comparison_line("dj_basin", 60, "water") == ""
+    assert arps_comparison_line("dj_basin", 60, "water") == (
+        "On held-out DJ Basin wells with 60 days of data, "
+        "this model misses 36-month water by a median 44.8%; "
+        "modified Arps misses by 63.5%."
+    )
     assert arps_comparison_line("wolfcamp", 90, "water") == ""
 
     banned = ("behind", "worse", "warning", "fail", "caveat")
